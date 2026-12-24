@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Chandil Chronicles — Jeet &amp; Riya 3D Open World</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23162436'/><text x='16' y='22' font-size='18' text-anchor='middle' fill='%23d6a44e'>C</text></svg>" />
+    <link rel="stylesheet" href="./src/styles.css" />
+  </head>
+  <body>
+    <div id="game-root">
+      <canvas id="game-canvas"></canvas>
+
+      <!-- Main Menu / Private 2-Player Lobby -->
+      <div id="lobby-overlay" class="overlay-screen">
+        <div class="lobby-backdrop"></div>
+        <div class="lobby-card">
+          <div class="lobby-header">
+            <span class="badge-tag">PRIVATE CO-OP OPEN WORLD • CHANDIL, JHARKHAND</span>
+            <h1>CHANDIL CHRONICLES</h1>
+            <p class="subtitle">Jeet (18) &amp; Riya (19) — S.S. +2 High School to Chandil Dam</p>
+          </div>
+
+          <div class="lobby-grid">
+            <div class="lobby-section">
+              <label class="field-label">Select Character</label>
+              <div class="char-select">
+                <button id="pick-jeet" class="char-btn active" data-char="jeet">
+                  <span class="char-name">JEET (18)</span>
+                  <span class="char-desc">Papa's Fruit Shop • Maa • Chandil Bazaar</span>
+                </button>
+                <button id="pick-riya" class="char-btn" data-char="riya">
+                  <span class="char-name">RIYA (19)</span>
+                  <span class="char-desc">Upper Floor • Police Papa • Maa • Bhai &amp; 2 Didi</span>
+                </button>
+              </div>
+
+              <label class="field-label" style="margin-top: 14px;">Play Mode</label>
+              <div class="mode-tabs">
+                <button id="mode-host" class="mode-tab active">Host Room (2P)</button>
+                <button id="mode-join" class="mode-tab">Join Room (2P)</button>
+                <button id="mode-solo" class="mode-tab">Solo + AI Partner</button>
+              </div>
+
+              <div id="room-config-box" class="room-box">
+                <div class="input-row">
+                  <div>
+                    <label class="small-label">Private Room Code</label>
+                    <input id="room-code-input" type="text" maxlength="16" placeholder="e.g. JEETRIYA05" value="JEETRIYA05" />
+                  </div>
+                  <div>
+                    <label class="small-label">Secret PIN</label>
+                    <input id="room-pin-input" type="password" maxlength="12" placeholder="0505" value="0505" />
+                  </div>
+                </div>
+                <p id="lobby-status" class="status-text">Create a private room &amp; share Room Code + PIN with your partner.</p>
+              </div>
+            </div>
+
+            <div class="lobby-section info-panel">
+              <h3>World &amp; Controls</h3>
+              <ul class="controls-list">
+                <li><strong>Move / Steer:</strong> W A S D or Arrow Keys (Mouse Drag / Lock to Look)</li>
+                <li><strong>Sprint / Brake:</strong> Shift / Space</li>
+                <li><strong>Enter / Exit Vehicle:</strong> F (Cycle, Bike, Car, Police, Boat, Heli, Plane)</li>
+                <li><strong>Heli / Plane / Scuba Up-Down:</strong> E / Q (or Space / C)</li>
+                <li><strong>Talk / Interact / Enter Room:</strong> E (Characters speak aloud automatically nearby!)</li>
+                <li><strong>Romance Menu (Mutual Consent):</strong> R (Hug, Kiss, Hold Hands, OYO Rest)</li>
+                <li><strong>Smartphone (Messages, Places, Co-op):</strong> M</li>
+                <li><strong>Day / Night Switch:</strong> Top-Right ☀️ Day / 🌙 Night Buttons</li>
+                <li><strong>Horn / Bell / Siren:</strong> H</li>
+              </ul>
+              <div class="story-note">
+                Full Chandil Open World for Jeet &amp; Riya — join together with Room Code &amp; PIN, drive cars/bikes/train/heli/boats, visit College for live Prayer &amp; Classes, or explore Dam &amp; OYO freely!
+              </div>
+            </div>
+          </div>
+
+          <div class="lobby-actions">
+            <button id="btn-launch" class="primary-btn">ENTER CHANDIL</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- In-Game Realistic GTA-Style Minimal HUD -->
+      <div id="hud" class="hud hidden">
+        <!-- Top Left: Tactical Satellite/Topo Radar Minimap & Stealth Meter -->
+        <div class="hud-top-left">
+          <div class="minimap-frame">
+            <div class="minimap-header">
+              <span id="minimap-heading" class="minimap-heading">🧭 N 000°</span>
+              <button id="btn-world-map" class="minimap-expand-btn" title="Open Full Chandil Map (Tab / G)">FULL MAP [TAB]</button>
+            </div>
+            <canvas id="minimap-canvas" width="240" height="240" title="Click to open Full Chandil Map"></canvas>
+            <div class="minimap-label" id="location-label">Chandil Bazaar</div>
+            <div class="minimap-meta-row">
+              <span class="minimap-road" id="road-label">NH-32 • Main Market Rd</span>
+              <span class="minimap-wp-dist hidden" id="minimap-wp-dist">📍 0m</span>
+            </div>
+          </div>
+          <div id="stealth-panel" class="stealth-panel hidden">
+            <div class="stealth-row">
+              <span>NOISE</span>
+              <div class="meter-track"><div id="noise-fill" class="meter-fill"></div></div>
+            </div>
+            <div class="stealth-row">
+              <span>ALERT</span>
+              <div class="meter-track"><div id="alert-fill" class="meter-fill alert"></div></div>
+            </div>
+            <div id="stealth-status" class="stealth-msg">Keep quiet — Riya's family is asleep</div>
+          </div>
+        </div>
+
+        <!-- Top Center: Notification Toasts -->
+        <div class="hud-top-center">
+          <div id="toast-feed" class="toast-feed"></div>
+        </div>
+
+        <!-- Top Right: Day/Night Toggle, Cash, Health, Wanted Stars, Connection -->
+        <div class="hud-top-right">
+          <div class="stat-pill">
+            <div class="daynight-toggle" role="group" aria-label="Day or Night lighting">
+              <button id="btn-mode-day" class="dn-btn day active" title="Lock Bright Daylight">☀️ Day</button>
+              <button id="btn-mode-night" class="dn-btn night" title="Lock Starry Night">🌙 Night</button>
+            </div>
+            <span class="sep">•</span>
+            <span id="mp-dot" class="mp-dot offline" title="Partner Status"></span>
+            <span id="mp-label">SOLO AI</span>
+          </div>
+          <div class="stat-bars">
+            <div class="bar-group">
+              <span class="bar-tag">HP</span>
+              <div class="bar-bg"><div id="hp-bar" class="bar-fill hp"></div></div>
+            </div>
+            <div class="cash-display" id="cash-display">₹ 1,500</div>
+          </div>
+          <div id="wanted-stars" class="wanted-stars hidden">
+            <span class="star" data-idx="1">★</span>
+            <span class="star" data-idx="2">★</span>
+            <span class="star" data-idx="3">★</span>
+          </div>
+          <div class="quick-buttons">
+            <button id="btn-world-map-hud" class="hud-mini-btn" title="Interactive Satellite Map (Tab / G)">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
+              Map [Tab]
+            </button>
+            <button id="btn-phone" class="hud-mini-btn" title="Open Phone (M)">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="12" y1="18" x2="12" y2="18.01"/></svg>
+              Phone [M]
+            </button>
+            <button id="btn-romance" class="hud-mini-btn" title="Romance Actions (R)">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 21s-7-4.5-9.5-9A5.5 5.5 0 0 1 12 6.5 5.5 5.5 0 0 1 21.5 12C19 16.5 12 21 12 21z"/></svg>
+              Together [R]
+            </button>
+            <button id="btn-gfx-toggle" class="hud-mini-btn" title="Switch Smooth 60FPS / High FX">Smooth</button>
+            <button id="btn-sfx-toggle" class="hud-mini-btn" title="Toggle Sound Volume">SFX On</button>
+            <button id="btn-touch-toggle" class="hud-mini-btn" title="Toggle Touch Controls">Touch</button>
+          </div>
+        </div>
+
+        <!-- Bottom Center Vehicle Flight / Drive Hints -->
+        <div id="vehicle-hint" class="vehicle-hint hidden"></div>
+
+        <!-- Center Interaction Prompt -->
+        <div id="interact-prompt" class="interact-prompt hidden">
+          <span id="interact-key" class="keycap">E</span>
+          <span id="interact-label">Talk to Riya</span>
+        </div>
+
+        <!-- Bottom Right: Vehicle Telemetry -->
+        <div id="vehicle-hud" class="vehicle-hud hidden">
+          <div class="veh-name" id="veh-name">SPLENDOR BIKE</div>
+          <div class="veh-stats">
+            <span id="veh-speed">0</span> <small>KM/H</small>
+            <span id="veh-alt-wrap" class="hidden"> • <span id="veh-alt">0</span>m ALT</span>
+          </div>
+          <div class="veh-speed-track"><div id="veh-speed-bar" class="veh-speed-fill"></div></div>
+          <div class="veh-hp-track"><div id="veh-hp-fill" class="veh-hp-fill"></div></div>
+        </div>
+
+        <!-- Dialogue Box (Character Voice Subtitle Card + Optional Type Toggle) -->
+        <div id="dialogue-box" class="dialogue-box hidden">
+          <div class="dlg-head">
+            <div class="dlg-speaker" id="dlg-speaker">Riya</div>
+            <div class="dlg-head-right">
+              <span id="dlg-mood" class="dlg-mood-badge">🙂 CALM</span>
+              <button id="dlg-type-toggle" class="dlg-type-btn" title="Type message">⌨️</button>
+            </div>
+          </div>
+          <div class="dlg-text" id="dlg-text">Hey Jeet! Class ke baad milte hain?</div>
+          <div class="dlg-actions" id="dlg-actions"></div>
+          <div class="dlg-voice-bar hidden" id="dlg-voice-bar">
+            <input id="dlg-input" type="text" placeholder="Yahan likhkar message bhej sakte hain..." />
+            <button id="dlg-send-btn" class="dlg-btn">Send</button>
+          </div>
+        </div>
+
+        <!-- Romance / Together Radial Menu -->
+        <div id="romance-menu" class="modal-panel hidden">
+          <div class="modal-head">
+            <span>Together Actions (Mutual Consent)</span>
+            <button id="close-romance" class="icon-close">✕</button>
+          </div>
+          <p class="modal-sub">Both Jeet and Riya must accept before any romantic action happens.</p>
+          <div class="romance-grid">
+            <button class="rom-btn" data-action="hold_hands">Hold Hands</button>
+            <button class="rom-btn" data-action="hug">Warm Hug</button>
+            <button class="rom-btn" data-action="kiss">Sweet Kiss</button>
+            <button class="rom-btn" data-action="compliment">Sweet Talk</button>
+            <button class="rom-btn hidden" id="btn-room-rest" data-action="room_rest">OYO / PG Cozy Rest</button>
+          </div>
+        </div>
+
+        <!-- College Canteen Order Modal -->
+        <div id="canteen-modal" class="modal-panel hidden">
+          <div class="modal-head">
+            <span>S.S. +2 College Canteen Menu</span>
+            <button id="close-canteen" class="icon-close">✕</button>
+          </div>
+          <p class="modal-sub">Order fresh snacks &amp; meals! Restores HP &amp; stamina.</p>
+          <div id="canteen-list" class="canteen-list"></div>
+        </div>
+
+        <!-- DJ Kabir Live Playlist Request Modal -->
+        <div id="dj-menu-modal" class="modal-panel dj-modal hidden">
+          <div class="modal-head">
+            <span>🎧 DJ KABIR • CLUB CHANDIL PLAYLIST</span>
+            <button id="close-dj-menu" class="icon-close">✕</button>
+          </div>
+          <div id="dj-now-playing" class="dj-now-playing">▶ Now Playing: Track 1</div>
+          <p class="modal-sub">Sequential auto-loop (1 → 5) chal raha hai. Apni pasand ke kisi bhi gaane par click karein:</p>
+          <div id="dj-playlist" class="canteen-list"></div>
+          <button id="dj-menu-done" class="dj-done-btn">Back to Dance Floor [ESC]</button>
+        </div>
+
+        <!-- Incoming Mutual Consent Request -->
+        <div id="consent-modal" class="consent-modal hidden">
+          <div class="consent-title" id="consent-title">Partner Request</div>
+          <div class="consent-body" id="consent-body">Riya wants to share a Warm Hug with you.</div>
+          <div class="consent-btns">
+            <button id="consent-accept" class="btn-accept">Accept</button>
+            <button id="consent-decline" class="btn-decline">Decline</button>
+          </div>
+        </div>
+
+        <!-- In-Game Smartphone UI -->
+        <div id="phone-modal" class="phone-frame hidden">
+          <div class="phone-notch">
+            <span id="phone-clock">☀️ DAY MODE</span>
+            <span>JIO 5G • CHANDIL</span>
+          </div>
+          <div class="phone-tabs">
+            <button class="ptab active" data-tab="chat">Messages</button>
+            <button class="ptab" data-tab="gps">Places</button>
+            <button class="ptab" data-tab="link">Co-op</button>
+          </div>
+
+          <div id="ptab-chat" class="phone-body">
+            <div class="chat-header">
+              <span id="chat-partner-name">Riya</span>
+              <span id="chat-day-badge" class="chat-badge">OPEN WORLD</span>
+            </div>
+            <div id="chat-messages" class="chat-messages"></div>
+            <div id="chat-quick-replies" class="quick-replies"></div>
+            <div class="chat-input-bar">
+              <input id="chat-input" type="text" placeholder="Type message..." />
+              <button id="chat-send">Send</button>
+            </div>
+          </div>
+
+          <div id="ptab-gps" class="phone-body hidden">
+            <div class="gps-list" id="gps-list"></div>
+          </div>
+
+          <div id="ptab-link" class="phone-body hidden">
+            <div class="coop-info" id="phone-coop-info"></div>
+          </div>
+
+          <button id="close-phone" class="phone-home-bar">Close Phone [M]</button>
+        </div>
+
+        <!-- Interactive Full-World Chandil Tactical Satellite Map Modal -->
+        <div id="world-map-modal" class="world-map-modal hidden">
+          <div class="modal-head">
+            <span>🗺️ CHANDIL REGION • SATELLITE &amp; GPS NAVIGATION MAP</span>
+            <button id="close-world-map" class="icon-close">✕</button>
+          </div>
+          <div class="world-map-layout">
+            <div class="world-map-canvas-wrap">
+              <canvas id="world-map-canvas" width="760" height="560"></canvas>
+              <div class="world-map-tip">Click anywhere on map to set live GPS Waypoint • [TAB] / [G] / [ESC] Close</div>
+            </div>
+            <div class="world-map-sidebar">
+              <div id="world-map-status" class="wm-status-card">No active GPS waypoint. Select a location or click map!</div>
+              <div class="wm-legend-row">
+                <span><i class="dot you"></i>You</span>
+                <span><i class="dot gf"></i>Partner</span>
+                <span><i class="dot train"></i>Trains</span>
+                <span><i class="dot air"></i>Flights</span>
+              </div>
+              <div id="world-map-pins" class="wm-pins-list"></div>
+              <button id="world-map-clear" class="dj-done-btn">Clear GPS Waypoint</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Cozy OYO / PG Fade Overlay -->
+        <div id="fade-overlay" class="fade-overlay hidden">
+          <div class="fade-content">
+            <h2 id="fade-title">Private Time Together</h2>
+            <p id="fade-sub">Quiet music, warm lights, and peaceful rest away from Chandil's rush.</p>
+          </div>
+        </div>
+        <div id="damage-vignette" class="damage-vignette hidden"></div>
+
+        <!-- Touch Controls (Mobile Support) -->
+        <div id="touch-controls" class="touch-controls hidden">
+          <div id="touch-joystick-zone" class="joystick-zone">
+            <div id="joystick-base" class="joystick-base">
+              <div id="joystick-knob" class="joystick-knob"></div>
+            </div>
+          </div>
+          <div class="touch-right-btns">
+            <button class="t-btn" data-key="KeyE">USE / TALK</button>
+            <button class="t-btn" data-key="KeyF">VEHICLE</button>
+            <button class="t-btn" data-key="Space">BRAKE / UP</button>
+            <button class="t-btn" data-key="KeyQ">DOWN</button>
+            <button class="t-btn" data-key="KeyR">TOGETHER</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
