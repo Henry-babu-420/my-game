@@ -58,9 +58,12 @@ export class InputController {
     });
 
     if (this.canvas) {
+      this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
       this.canvas.addEventListener('mousedown', (e) => {
-        this.isDragging = true;
-        this.lastMouse = { x: e.clientX, y: e.clientY };
+        if (e.button === 0 || e.button === 2) {
+          this.isDragging = true;
+          this.lastMouse = { x: e.clientX, y: e.clientY };
+        }
       });
       window.addEventListener('mouseup', () => {
         this.isDragging = false;

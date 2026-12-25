@@ -24,6 +24,7 @@ class ChandilGame {
     this.airCockpitCam = false;
     this.minimapTimer = 0;
     this.forwardHoldTime = 0;
+    this.freeLookHoldTimer = 0;
     this.trackCamOnFoot = false;
     this._camFocus = new THREE.Vector3();
     this._camTarget = new THREE.Vector3();
@@ -452,15 +453,9 @@ class ChandilGame {
   }
 
   applyCameraDrag(dx, dy) {
-    this.camYaw -= dx * 0.006;
-    const inFreeLook = this.player.flightIdx >= 0
-      || (this.player.trainCoachIdx > 0 && this.player.trainCamMode !== 'interior')
-      || this.player.vehicle?.type === 'plane'
-      || this.player.vehicle?.type === 'jet'
-      || this.player.vehicle?.type === 'heli';
-    const minPitch = inFreeLook ? -0.82 : 0.05;
-    const maxPitch = inFreeLook ? 0.96 : 1.15;
-    this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.005, minPitch, maxPitch);
+    this.camYaw -= dx * 0.0065;
+    this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.0055, -1.15, 1.25);
+    this.freeLookHoldTimer = 2.6;
     if (this.player.flightIdx >= 0) this.flightLookTimer = 5.5;
     if (this.player.trainCoachIdx > 0) this.trainLookTimer = 5.5;
   }
@@ -1598,6 +1593,7 @@ class ChandilGame {
   updateCamera(dt) {
     if (this.flightLookTimer > 0) this.flightLookTimer = Math.max(0, this.flightLookTimer - dt);
     if (this.trainLookTimer > 0) this.trainLookTimer = Math.max(0, this.trainLookTimer - dt);
+    if (this.freeLookHoldTimer > 0) this.freeLookHoldTimer = Math.max(0, this.freeLookHoldTimer - dt);
     const onTrainSeated = this.player.trainCoachIdx > 0 && !!this.player.trainSeat;
     const onTrainWalking = this.player.trainCoachIdx > 0 && !this.player.trainSeat;
     const onFlightSeated = this.player.flightIdx >= 0 && !!this.player.flightSeat;
@@ -1622,7 +1618,7 @@ class ChandilGame {
       || (onTrainWalking && this.camDist > 6.6);
 
     if (!this.isDragging && !activeFlightManualLook && !activeTrainManualLook) {
-      if (this.player.vehicle) {
+      if (this.player.vehicle && (Math.abs(this.player.vehicle.speed) > 1.0 || this.freeLookHoldTimer <= 0)) {
         const targetYaw = this.player.vehicle.group.rotation.y + Math.PI;
         const diff = Math.atan2(Math.sin(targetYaw - this.camYaw), Math.cos(targetYaw - this.camYaw));
         this.camYaw += diff * (1 - Math.exp(-3.6 * dt));
@@ -1684,7 +1680,7 @@ class ChandilGame {
         const targetYaw = this.player.sittingSpot.yaw + Math.PI + 0.44;
         const diff = Math.atan2(Math.sin(targetYaw - this.camYaw), Math.cos(targetYaw - this.camYaw));
         this.camYaw += diff * (1 - Math.exp(-2.6 * dt));
-      } else if (this.trackCamOnFoot) {
+      } else if (this.trackCamOnFoot && this.freeLookHoldTimer <= 0) {
         const targetYaw = this.player.yaw + Math.PI;
         const diff = Math.atan2(Math.sin(targetYaw - this.camYaw), Math.cos(targetYaw - this.camYaw));
         this.camYaw += diff * (1 - Math.exp(-2.6 * dt));
@@ -1696,7 +1692,7 @@ class ChandilGame {
       : null;
 
     const vehType = this.player.vehicle ? this.player.vehicle.type : null;
-    const dist = (exteriorFlightMode || exteriorTrainMode)
+    const baseDist = (exteriorFlightMode || exteriorTrainMode)
       ? Math.max(16.5, this.camDist * 1.95)
       : onFlightSeated
         ? (this.player.flightCamMode === 'sky' ? 0.65 : 1.55)
@@ -1716,17 +1712,22 @@ class ChandilGame {
                       ? (vehType === 'plane' || vehType === 'jet' || vehType === 'heli' || vehType === 'boat' ? this.camDist + 4.8 : this.camDist + 2.4)
                       : this.camDist;
     const pitch = (onFlightSeated || onFlightWalking || windowTrainMode || roofTrainMode || exteriorTrainMode || vehType === 'plane' || vehType === 'jet' || vehType === 'heli')
-      ? THREE.MathUtils.clamp(this.camPitch, -0.82, 0.96)
+      ? THREE.MathUtils.clamp(this.camPitch, -1.08, 1.05)
       : (onTrainSeated || onTrainWalking)
-        ? THREE.MathUtils.clamp(this.camPitch, 0.02, 0.16)
+        ? THREE.MathUtils.clamp(this.camPitch, -0.45, 0.35)
         : (ceilY !== null || onStationBench)
-          ? THREE.MathUtils.clamp(this.camPitch, 0.05, 0.22)
-          : this.camPitch;
+          ? THREE.MathUtils.clamp(this.camPitch, -0.88, 0.65)
+          : THREE.MathUtils.clamp(this.camPitch, -1.15, 1.25);
+
+    const isSkyPitch = pitch < -0.04 && !(onFlightSeated || onFlightWalking || windowTrainMode || roofTrainMode || onTrainSeated || onTrainWalking || ((vehType === 'plane' || vehType === 'jet' || vehType === 'heli') && this.airCockpitCam));
+    const skyBlend = isSkyPitch ? Math.min(1, (-pitch - 0.04) / 0.92) : 0;
+    const dist = isSkyPitch ? THREE.MathUtils.lerp(baseDist, Math.min(baseDist, 2.45), skyBlend) : baseDist;
+
     const cx = this._camFocus.x + Math.sin(this.camYaw) * Math.cos(pitch) * dist;
-    const minCamY = this.player.inWater ? 0.6 : 0.8;
-    const liftY = (exteriorFlightMode || exteriorTrainMode) ? 2.8 : (onTrainSeated || onTrainWalking || onFlightSeated || onFlightWalking) ? 0.08 : (ceilY !== null || onStationBench) ? 0.16 : (this.player.inWater ? 0.1 : 0.6);
-    let cy = Math.max(minCamY, this._camFocus.y + Math.sin(pitch) * dist + liftY);
-    if (ceilY !== null) cy = Math.min(cy, ceilY - 0.36);
+    const groundCamFloor = this.player.inWater ? 0.55 : Math.max(0.45, this.player.pos.y + 0.42);
+    const liftY = (exteriorFlightMode || exteriorTrainMode) ? 2.8 : (onTrainSeated || onTrainWalking || onFlightSeated || onFlightWalking) ? 0.08 : (ceilY !== null || onStationBench) ? 0.16 : (this.player.inWater ? 0.1 : 0.6 * (1 - skyBlend * 0.75));
+    let cy = Math.max(groundCamFloor, this._camFocus.y + Math.sin(pitch) * dist + liftY);
+    if (ceilY !== null) cy = Math.min(cy, ceilY - 0.32);
     const cz = this._camFocus.z + Math.cos(this.camYaw) * Math.cos(pitch) * dist;
 
     this._camTarget.set(cx, cy, cz);
@@ -1867,6 +1868,18 @@ class ChandilGame {
       }
     } else if (!this.player.vehicle || (vehType !== 'plane' && vehType !== 'jet' && vehType !== 'heli')) {
       this.map.resolveCameraRayCollision?.(this._camFocus, this._camTarget, ceilY);
+    }
+
+    if (isSkyPitch) {
+      const lookFwd = 16.0;
+      const aimX = this._camTarget.x - Math.sin(this.camYaw) * Math.cos(pitch) * lookFwd;
+      const aimY = this._camTarget.y - Math.sin(pitch) * lookFwd;
+      const aimZ = this._camTarget.z - Math.cos(this.camYaw) * Math.cos(pitch) * lookFwd;
+      this._camFocus.set(
+        THREE.MathUtils.lerp(this._camFocus.x, aimX, skyBlend * 0.94),
+        THREE.MathUtils.lerp(this._camFocus.y, aimY, skyBlend * 0.96),
+        THREE.MathUtils.lerp(this._camFocus.z, aimZ, skyBlend * 0.94)
+      );
     }
 
     // Dynamic Wide Aviation & Train FOV + enclosed DJ Club frustum clipping (culls exterior skyline through Club walls)

@@ -715,6 +715,7 @@ export class PlayerPhysics {
         g.player.pos.y += g.player.vy * dt;
         if (g.player.pos.y <= surfY + 0.04 && g.player.vy <= 0) {
           if (g.player.vy < -5.8) g.sound.playFootstep(false, true);
+          if (g.player.vy < -3.6) g.player.landTimer = 0.16;
           g.player.pos.y = surfY;
           g.player.vy = 0;
           g.player.onGround = true;
@@ -722,6 +723,7 @@ export class PlayerPhysics {
           g.player.anim = 'jump';
         }
       } else {
+        if (g.player.landTimer > 0) g.player.landTimer = Math.max(0, g.player.landTimer - dt);
         if (g.player.pos.y > surfY + 0.55) {
           g.player.onGround = false;
           g.player.vy = -0.5;
@@ -730,6 +732,7 @@ export class PlayerPhysics {
           g.player.pos.y = THREE.MathUtils.lerp(g.player.pos.y, surfY, 1 - Math.exp(-20 * dt));
           g.player.vy = 0;
           g.player.onGround = true;
+          if (g.player.landTimer > 0 && g.player.anim === 'idle') g.player.anim = 'land';
         }
       }
     }
@@ -737,7 +740,7 @@ export class PlayerPhysics {
     g.player.rig.group.position.copy(g.player.pos);
     g.player.rig.group.rotation.y = g.player.yaw;
     const runAnimSpd = (this.forwardHoldTime >= 4.5 || (input.sprint && this.forwardHoldTime >= 2.2)) ? 11.8 : (this.forwardHoldTime >= 1.8 || input.sprint) ? 7.8 : 4.8;
-    g.player.rig.animate(g.player.anim, dt, runAnimSpd);
+    g.player.rig.animate(g.player.anim, dt, g.player.anim === 'jump' ? g.player.vy : runAnimSpd);
     g.hud.updateVehicleHUD(null, { inWater: g.player.inWater, y: g.player.pos.y, waterLevel: waterLevel ?? 14.5 });
   }
 

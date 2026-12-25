@@ -1,5 +1,246 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CharacterRig } from '../entities/CharacterRig.js';
+import { getHairMaterial, getSolidHairCapMaterial, SHARED_CLOTH_BUMP, SHARED_SKIN_BUMP } from '../entities/HumanMeshBuilder.js';
+
+let SCHOOL_HUMAN_GEOS = null;
+let SCHOOL_FACE_TEX = null;
+function getSchoolFaceTex() {
+  if (SCHOOL_FACE_TEX) return SCHOOL_FACE_TEX;
+  if (typeof document === 'undefined') return null;
+  const W = 512;
+  const H = 256;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d');
+  const cx = 128; // u = 0.25 -> +Z front pole
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, W, H);
+  // Natural healthy cheekbone glow
+  for (const sx of [-1, 1]) {
+    ctx.fillStyle = 'rgba(228, 172, 166, 0.26)';
+    ctx.beginPath();
+    ctx.ellipse(cx + sx * 30, 136, 16, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Wide human IPD eyes + deep iris + pupil + dual catchlights + arched brows
+  for (const sx of [-1, 1]) {
+    const ex = cx + sx * 24.5;
+    const ey = 123;
+    ctx.fillStyle = '#f2ece5';
+    ctx.beginPath();
+    ctx.ellipse(ex, ey, 8.0, 3.6, sx * -0.04, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#2d180c';
+    ctx.beginPath();
+    ctx.arc(ex, ey, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#080606';
+    ctx.beginPath();
+    ctx.arc(ex, ey, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.94)';
+    ctx.beginPath();
+    ctx.arc(ex - 1.3, ey - 1.1, 0.95, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#18110e';
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(ex - 8.4 * sx, ey + 0.3);
+    ctx.quadraticCurveTo(ex, ey - 4.4, ex + 8.8 * sx, ey + 0.2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#1b1411';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(ex - 8.5 * sx, 110);
+    ctx.quadraticCurveTo(ex + 1.0 * sx, 105, ex + 9.2 * sx, 108.5);
+    ctx.stroke();
+  }
+  // Natural sculpted nose cue & healthy lips
+  for (const sx of [-1, 1]) {
+    ctx.fillStyle = 'rgba(130, 96, 84, 0.22)';
+    ctx.beginPath();
+    ctx.ellipse(cx + sx * 4.5, 144, 2.3, 1.3, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#cb8078';
+  ctx.beginPath();
+  ctx.ellipse(cx, 162, 10.6, 3.8, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(92, 42, 38, 0.45)';
+  ctx.lineWidth = 1.0;
+  ctx.beginPath();
+  ctx.moveTo(cx - 10.5, 162);
+  ctx.quadraticCurveTo(cx, 163, cx + 10.5, 162);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  SCHOOL_FACE_TEX = tex;
+  return tex;
+}
+
+function getSchoolHumanGeos() {
+  if (SCHOOL_HUMAN_GEOS) return SCHOOL_HUMAN_GEOS;
+  const mergeParts = (parts, useColor = false) => {
+    const arr = [];
+    for (const { geo, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1, col = [1, 1, 1] } of parts) {
+      if (!geo.getAttribute('normal')) geo.computeVertexNormals();
+      const g = geo.index ? geo.toNonIndexed() : geo.clone();
+      if (sx !== 1 || sy !== 1 || sz !== 1) g.scale(sx, sy, sz);
+      if (rx) g.rotateX(rx);
+      if (ry) g.rotateY(ry);
+      if (rz) g.rotateZ(rz);
+      if (x || y || z) g.translate(x, y, z);
+      const count = g.getAttribute('position').count;
+      if (!g.getAttribute('uv')) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+      if (useColor) {
+        const colors = new Float32Array(count * 3);
+        for (let k = 0; k < count; k++) {
+          colors[k * 3] = col[0];
+          colors[k * 3 + 1] = col[1];
+          colors[k * 3 + 2] = col[2];
+        }
+        g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      }
+      arr.push(g);
+      geo.dispose();
+    }
+    const merged = mergeGeometries(arr, false);
+    for (const g of arr) g.dispose();
+    return merged;
+  };
+
+  const torsoPts = [
+    new THREE.Vector2(0.0, -0.34),
+    new THREE.Vector2(0.130, -0.32),
+    new THREE.Vector2(0.120, -0.05),
+    new THREE.Vector2(0.148, 0.12),
+    new THREE.Vector2(0.148, 0.21),
+    new THREE.Vector2(0.066, 0.25),
+    new THREE.Vector2(0.0, 0.26),
+  ];
+  // Shirt with tailored fitted sleeves on both shoulders so uniforms frame shoulders cleanly
+  const makeTorsoParts = (includeBothForearms) => {
+    const p = [
+      { geo: new THREE.LatheGeometry(torsoPts, 7), sx: 1.04, sz: 0.72 },
+      { geo: new THREE.CapsuleGeometry(0.039, 0.12, 2, 6), x: -0.152, y: 0.13, rz: -0.08 },
+      { geo: new THREE.CapsuleGeometry(0.039, 0.12, 2, 6), x: 0.152, y: 0.13, rz: 0.08 },
+    ];
+    if (includeBothForearms) {
+      p.push(
+        { geo: new THREE.CapsuleGeometry(0.030, 0.16, 2, 5), x: -0.164, y: -0.03, rz: -0.04 },
+        { geo: new THREE.CapsuleGeometry(0.030, 0.16, 2, 5), x: 0.164, y: -0.03, rz: 0.04 }
+      );
+    }
+    return p;
+  };
+
+  const seatedShirtGeo = mergeParts(makeTorsoParts(true), false);
+  const assemblyShirtGeo = mergeParts(makeTorsoParts(false), false);
+
+  const seatedPantGeo = mergeParts([
+    { geo: new THREE.CylinderGeometry(0.125, 0.135, 0.10, 7), sx: 1.06, sz: 0.76, y: -0.01 },
+    { geo: new THREE.CapsuleGeometry(0.058, 0.24, 2, 6), rx: Math.PI / 2, x: -0.085, y: -0.03, z: 0.11 },
+    { geo: new THREE.CapsuleGeometry(0.058, 0.24, 2, 6), rx: Math.PI / 2, x: 0.085, y: -0.03, z: 0.11 },
+  ], false);
+
+  const thighPts = [
+    new THREE.Vector2(0.0, -0.34),
+    new THREE.Vector2(0.033, -0.32),
+    new THREE.Vector2(0.046, -0.14),
+    new THREE.Vector2(0.056, 0.06),
+    new THREE.Vector2(0.062, 0.29),
+    new THREE.Vector2(0.0, 0.34),
+  ];
+  const standingLegGeo = mergeParts([
+    { geo: new THREE.CylinderGeometry(0.122, 0.128, 0.11, 7), sx: 1.04, sz: 0.75, y: 0.31, col: [1, 1, 1] },
+    { geo: new THREE.LatheGeometry(thighPts, 7), x: -0.085, y: 0.01, col: [1, 1, 1] },
+    { geo: new THREE.LatheGeometry(thighPts, 7), x: 0.085, y: 0.01, col: [1, 1, 1] },
+    { geo: new THREE.CapsuleGeometry(0.038, 0.09, 2, 5), rx: Math.PI / 2, x: -0.085, y: -0.34, z: 0.035, col: [0.16, 0.16, 0.19] },
+    { geo: new THREE.CapsuleGeometry(0.038, 0.09, 2, 5), rx: Math.PI / 2, x: 0.085, y: -0.34, z: 0.035, col: [0.16, 0.16, 0.19] },
+  ], true);
+
+  // High-res sculpted UV skin head + ears + nose bridge + integrated neck
+  const rHead = 0.098;
+  const sculptedSkull = new THREE.SphereGeometry(rHead, 22, 16);
+  const sPos = sculptedSkull.attributes.position;
+  for (let i = 0; i < sPos.count; i++) {
+    let x = sPos.getX(i) * 0.84;
+    let y = sPos.getY(i) * 1.05;
+    let z = sPos.getZ(i) * 1.00;
+    const ny = sPos.getY(i) / rHead;
+    const nx = sPos.getX(i) / rHead;
+    const nz = sPos.getZ(i) / rHead;
+    if (nz > 0.05) {
+      if (ny < -0.15) {
+        const jU = Math.min(1, (-ny - 0.15) / 0.85);
+        x *= 1 - 0.28 * Math.pow(jU, 1.15);
+        z += 0.010 * Math.exp(-Math.pow(nx / 0.25, 2) - Math.pow((ny + 0.78) / 0.20, 2)) * nz;
+      }
+      z -= 0.0038 * Math.exp(-Math.pow((Math.abs(nx) - 0.32) / 0.14, 2) - Math.pow((ny - 0.08) / 0.09, 2)) * nz;
+      z += 0.0045 * Math.exp(-Math.pow((Math.abs(nx) - 0.46) / 0.21, 2) - Math.pow((ny + 0.07) / 0.17, 2)) * nz;
+      const nb = Math.exp(-Math.pow(nx / 0.10, 2) - Math.pow((ny + 0.02) / 0.20, 2));
+      const nt = Math.exp(-Math.pow(nx / 0.095, 2) - Math.pow((ny + 0.16) / 0.085, 2));
+      z += (0.011 * nb + 0.0085 * nt) * nz;
+    }
+    sPos.setXYZ(i, x, y, z);
+  }
+  sculptedSkull.computeVertexNormals();
+  const headGeo = mergeParts([
+    { geo: new THREE.CylinderGeometry(0.044, 0.055, 0.120, 8), y: -0.126 },
+    { geo: sculptedSkull },
+    { geo: new THREE.SphereGeometry(0.016, 6, 5), sx: 0.34, sy: 1.10, sz: 0.70, x: -0.083, y: -0.006, z: -0.006 },
+    { geo: new THREE.SphereGeometry(0.016, 6, 5), sx: 0.34, sy: 1.10, sz: 0.70, x: 0.083, y: -0.006, z: -0.006 },
+  ], false);
+
+  const boyHairGeo = mergeParts([
+    { geo: new THREE.SphereGeometry(0.103, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.50), sx: 0.87, sy: 1.04, sz: 1.04, rx: -0.04, y: 0.028, z: -0.012 },
+    { geo: new THREE.SphereGeometry(0.093, 9, 6), sx: 0.86, sy: 0.88, sz: 0.86, y: 0.005, z: -0.028 },
+    { geo: new THREE.SphereGeometry(0.060, 9, 6), sx: 1.02, sy: 0.34, sz: 1.04, y: 0.091, z: 0.006 },
+  ], false);
+
+  const girlHairGeo = mergeParts([
+    { geo: new THREE.SphereGeometry(0.103, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.50), sx: 0.86, sy: 1.04, sz: 1.04, rx: -0.04, y: 0.028, z: -0.012 },
+    { geo: new THREE.SphereGeometry(0.094, 9, 6), sx: 0.85, sy: 0.90, sz: 0.88, y: 0.005, z: -0.028 },
+    { geo: new THREE.SphereGeometry(0.058, 8, 6), sx: 1.03, sy: 0.32, sz: 1.00, y: 0.090, z: 0.004 },
+  ], false);
+
+  const girlStrands = [];
+  const mkRibbon = (w, len, cFwd, x, y, z, rx, ry) => {
+    const rg = new THREE.PlaneGeometry(w, len, 1, 5);
+    const rp = rg.attributes.position;
+    for (let k = 0; k < rp.count; k++) {
+      const vy = rp.getY(k);
+      const tTip = 0.5 - vy / len;
+      rp.setX(k, rp.getX(k) * (1 - 0.16 * tTip));
+      rp.setZ(k, cFwd * Math.sin(tTip * Math.PI * 0.85));
+    }
+    rg.rotateX(rx);
+    rg.rotateY(ry);
+    rg.translate(x, y, z);
+    rg.computeVertexNormals();
+    girlStrands.push({ geo: rg });
+  };
+  for (const sx of [-1, 1]) {
+    mkRibbon(0.050, 0.21, 0.012, sx * 0.068, -0.010, 0.020, 0.06, sx * 1.15);
+  }
+  for (let li = -1; li <= 1; li++) {
+    mkRibbon(0.062, 0.26, -0.012, li * 0.030, -0.068, -0.085 + Math.abs(li) * 0.005, 0.14, li * 0.20);
+  }
+  const girlStrandGeo = mergeParts(girlStrands, false);
+
+  const armGeo = mergeParts([
+    { geo: new THREE.CapsuleGeometry(0.029, 0.20, 3, 7), y: -0.04 },
+    { geo: new THREE.SphereGeometry(0.023, 6, 5), sx: 0.56, sy: 1.26, sz: 1.0, y: -0.185 },
+  ], false);
+
+  SCHOOL_HUMAN_GEOS = { seatedShirtGeo, assemblyShirtGeo, seatedPantGeo, standingLegGeo, headGeo, boyHairGeo, girlHairGeo, girlStrandGeo, armGeo };
+  return SCHOOL_HUMAN_GEOS;
+}
 
 const CANTEEN_MENU = [
   { id: 'samosa', name: 'Hot Samosa Plate (2 pcs)', price: 15, hp: 14 },
@@ -305,8 +546,12 @@ export class SchoolCampus {
       }
     }
     const ec = eatPositions.length;
-    const eShirt = new THREE.InstancedMesh(new THREE.BoxGeometry(0.40, 0.46, 0.24), new THREE.MeshStandardMaterial({ roughness: 0.7 }), ec);
-    const eHead = new THREE.InstancedMesh(new THREE.SphereGeometry(0.14, 7, 6), new THREE.MeshStandardMaterial({ color: 0xc9936c, roughness: 0.65 }), ec);
+    const hGeos = getSchoolHumanGeos();
+    const faceMat = new THREE.MeshStandardMaterial({ map: getSchoolFaceTex(), roughness: 0.48 });
+    const hairMat = new THREE.MeshStandardMaterial({ color: 0x1c1715, roughness: 0.42, metalness: 0.06 });
+    const eShirt = new THREE.InstancedMesh(hGeos.seatedShirtGeo, new THREE.MeshStandardMaterial({ roughness: 0.72 }), ec);
+    const eHead = new THREE.InstancedMesh(hGeos.headGeo, new THREE.MeshStandardMaterial({ color: 0xc9936c, map: getSchoolFaceTex(), roughness: 0.48 }), ec);
+    const eHair = new THREE.InstancedMesh(hGeos.boyHairGeo, hairMat, ec);
     const d = new THREE.Object3D();
     for (let i = 0; i < ec; i++) {
       d.position.set(eatPositions[i].x, 0.68, eatPositions[i].z);
@@ -316,8 +561,9 @@ export class SchoolCampus {
       d.position.set(eatPositions[i].x, 1.05, eatPositions[i].z);
       d.updateMatrix();
       eHead.setMatrixAt(i, d.matrix);
+      eHair.setMatrixAt(i, d.matrix);
     }
-    this.scene.add(eShirt, eHead);
+    this.scene.add(eShirt, eHead, eHair);
   }
 
   buildPrincipalOffice(floorMat) {
@@ -587,9 +833,11 @@ export class SchoolCampus {
     this.scene.add(bagsMesh);
 
     const count = seatStudentTransforms.length;
-    const shirtInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.40, 0.46, 0.24), new THREE.MeshStandardMaterial({ roughness: 0.72 }), count);
-    const pantInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.36, 0.34, 0.38), new THREE.MeshStandardMaterial({ roughness: 0.8 }), count);
-    const headInst = new THREE.InstancedMesh(new THREE.SphereGeometry(0.14, 7, 6), new THREE.MeshStandardMaterial({ roughness: 0.65 }), count);
+    const hGeos = getSchoolHumanGeos();
+    const shirtInst = new THREE.InstancedMesh(hGeos.seatedShirtGeo, new THREE.MeshStandardMaterial({ roughness: 0.74 }), count);
+    const pantInst = new THREE.InstancedMesh(hGeos.seatedPantGeo, new THREE.MeshStandardMaterial({ roughness: 0.82 }), count);
+    const headInst = new THREE.InstancedMesh(hGeos.headGeo, new THREE.MeshStandardMaterial({ map: getSchoolFaceTex(), roughness: 0.48 }), count);
+    const hairInst = new THREE.InstancedMesh(hGeos.boyHairGeo, new THREE.MeshStandardMaterial({ color: 0x1c1715, roughness: 0.42 }), count);
     const skins = [0xdba982, 0xc78f65, 0xe3b996, 0xb57952];
 
     for (let i = 0; i < count; i++) {
@@ -609,9 +857,10 @@ export class SchoolCampus {
       d.updateMatrix();
       headInst.setMatrixAt(i, d.matrix);
       headInst.setColorAt(i, new THREE.Color(skins[i % skins.length]));
+      hairInst.setMatrixAt(i, d.matrix);
     }
-    this.seatedMeshes = [shirtInst, pantInst, headInst];
-    this.scene.add(shirtInst, pantInst, headInst);
+    this.seatedMeshes = [shirtInst, pantInst, headInst, hairInst];
+    this.scene.add(shirtInst, pantInst, headInst, hairInst);
   }
 
   buildCeilingFans() {
@@ -661,21 +910,32 @@ export class SchoolCampus {
     }
 
     const n = this.assemblyData.length;
-    const body = new THREE.InstancedMesh(new THREE.BoxGeometry(0.42, 0.54, 0.24), new THREE.MeshStandardMaterial({ roughness: 0.72 }), n);
-    const legs = new THREE.InstancedMesh(new THREE.BoxGeometry(0.36, 0.72, 0.24), new THREE.MeshStandardMaterial({ roughness: 0.8 }), n);
-    const head = new THREE.InstancedMesh(new THREE.SphereGeometry(0.145, 7, 6), new THREE.MeshStandardMaterial({ roughness: 0.65 }), n);
-    const armR = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 0.48, 0.14), new THREE.MeshStandardMaterial({ roughness: 0.7 }), n);
+    const boyCount = this.assemblyData.filter((s) => !s.isGirl).length;
+    const girlCount = n - boyCount;
+    const hGeos = getSchoolHumanGeos();
+    const hairSolidMat = getSolidHairCapMaterial(0x1a1513);
+    const hairStrandMat = getHairMaterial(0x1a1513);
+    const body = new THREE.InstancedMesh(hGeos.assemblyShirtGeo, new THREE.MeshStandardMaterial({ roughness: 0.76, bumpMap: SHARED_CLOTH_BUMP, bumpScale: 0.005 }), n);
+    const legs = new THREE.InstancedMesh(hGeos.standingLegGeo, new THREE.MeshStandardMaterial({ roughness: 0.84, vertexColors: true, bumpMap: SHARED_CLOTH_BUMP, bumpScale: 0.005 }), n);
+    const head = new THREE.InstancedMesh(hGeos.headGeo, new THREE.MeshStandardMaterial({ map: getSchoolFaceTex(), roughness: 0.44, bumpMap: SHARED_SKIN_BUMP, bumpScale: 0.0012 }), n);
+    const armL = new THREE.InstancedMesh(hGeos.armGeo, new THREE.MeshStandardMaterial({ roughness: 0.46, bumpMap: SHARED_SKIN_BUMP, bumpScale: 0.0012 }), n);
+    const armR = new THREE.InstancedMesh(hGeos.armGeo, new THREE.MeshStandardMaterial({ roughness: 0.46, bumpMap: SHARED_SKIN_BUMP, bumpScale: 0.0012 }), n);
+    const hairB = new THREE.InstancedMesh(hGeos.boyHairGeo, hairSolidMat, Math.max(1, boyCount));
+    const hairG = new THREE.InstancedMesh(hGeos.girlHairGeo, hairSolidMat, Math.max(1, girlCount));
+    const hairGS = new THREE.InstancedMesh(hGeos.girlStrandGeo, hairStrandMat, Math.max(1, girlCount));
 
     for (let i = 0; i < n; i++) {
       const st = this.assemblyData[i];
+      const skinCol = new THREE.Color(st.skin);
       body.setColorAt(i, new THREE.Color(st.shirt));
       legs.setColorAt(i, new THREE.Color(st.pant));
-      head.setColorAt(i, new THREE.Color(st.skin));
-      armR.setColorAt(i, new THREE.Color(st.shirt));
+      head.setColorAt(i, skinCol);
+      armL.setColorAt(i, skinCol);
+      armR.setColorAt(i, skinCol);
     }
-    this.assemblyMeshes = [body, legs, head, armR];
+    this.assemblyMeshes = [body, legs, head, armL, armR, hairB, hairG, hairGS];
     this.updateAssemblyPose(0, 'savdhaan');
-    this.scene.add(body, legs, head, armR);
+    this.scene.add(body, legs, head, armL, armR, hairB, hairG, hairGS);
 
     const roles = ['science', 'arts', 'commerce', 'senior910'];
     for (let i = 0; i < 4; i++) {
@@ -690,8 +950,10 @@ export class SchoolCampus {
 
   updateAssemblyPose(t, stance = 'savdhaan', marchProgress = 0) {
     if (!this.assemblyMeshes) return;
-    const [body, legs, head, armR] = this.assemblyMeshes;
+    const [body, legs, head, armL, armR, hairB, hairG, hairGS] = this.assemblyMeshes;
     const d = new THREE.Object3D();
+    let bi = 0;
+    let gi = 0;
     for (let i = 0; i < this.assemblyData.length; i++) {
       const st = this.assemblyData[i];
       const px = THREE.MathUtils.lerp(st.baseX, st.isGirl ? 2.5 : -2.5, marchProgress);
@@ -712,16 +974,28 @@ export class SchoolCampus {
       d.position.set(px, 1.48 + walkBob, pz);
       d.updateMatrix();
       head.setMatrixAt(i, d.matrix);
+      if (!st.isGirl && hairB && bi < hairB.count) {
+        hairB.setMatrixAt(bi++, d.matrix);
+      } else if (st.isGirl && hairG && gi < hairG.count) {
+        if (hairGS) hairGS.setMatrixAt(gi, d.matrix);
+        hairG.setMatrixAt(gi++, d.matrix);
+      }
+
+      const walkSwing = marchProgress > 0.01 ? Math.sin(t * 7 + i) * 0.32 : 0;
+      d.rotation.set(-walkSwing, 0, -0.05);
+      d.position.set(px - 0.158, 1.10 + walkBob, pz);
+      d.updateMatrix();
+      armL.setMatrixAt(i, d.matrix);
 
       if (stance === 'jai') {
         d.rotation.set(-2.7, 0, 0);
-        d.position.set(px + 0.26, 1.56, pz + 0.14);
+        d.position.set(px + 0.158, 1.50, pz + 0.12);
       } else if (stance === 'vishram') {
-        d.rotation.set(0.16, 0, -0.18);
-        d.position.set(px + 0.26, 0.96, pz - 0.08);
+        d.rotation.set(0.14, 0, 0.12);
+        d.position.set(px + 0.158, 1.04, pz - 0.05);
       } else {
-        d.rotation.set(marchProgress > 0.01 ? Math.sin(t * 7 + i) * 0.35 : 0, 0, 0);
-        d.position.set(px + 0.26, 1.02 + walkBob, pz);
+        d.rotation.set(walkSwing, 0, 0.05);
+        d.position.set(px + 0.158, 1.10 + walkBob, pz);
       }
       d.updateMatrix();
       armR.setMatrixAt(i, d.matrix);
@@ -729,7 +1003,11 @@ export class SchoolCampus {
     body.instanceMatrix.needsUpdate = true;
     legs.instanceMatrix.needsUpdate = true;
     head.instanceMatrix.needsUpdate = true;
+    armL.instanceMatrix.needsUpdate = true;
     armR.instanceMatrix.needsUpdate = true;
+    if (hairB) hairB.instanceMatrix.needsUpdate = true;
+    if (hairG) hairG.instanceMatrix.needsUpdate = true;
+    if (hairGS) hairGS.instanceMatrix.needsUpdate = true;
   }
 
   buildTeachersAndSpecialNPCs() {

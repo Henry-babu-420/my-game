@@ -1,76 +1,22 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-
-const SHARED_BAKED_SKIN_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.64, metalness: 0.04 });
-const SHARED_BAKED_CLOTH_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.80, metalness: 0.06 });
-const SHARED_MOUTH_MAT = new THREE.MeshStandardMaterial({ color: 0x8c4743, roughness: 0.55 });
-const SHARED_CUP_MAT = new THREE.MeshStandardMaterial({ color: 0x111520, emissive: 0x00d8ff, emissiveIntensity: 0.8, roughness: 0.25 });
-const HAIR_MAT_CACHE = new Map();
-const PANTS_MAT_CACHE = new Map();
-function getHairMat(hex) {
-  let m = HAIR_MAT_CACHE.get(hex);
-  if (!m) { m = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.68, metalness: 0.12 }); HAIR_MAT_CACHE.set(hex, m); }
-  return m;
-}
-function getPantsMat(hexStr) {
-  let m = PANTS_MAT_CACHE.get(hexStr);
-  if (!m) { m = new THREE.MeshStandardMaterial({ map: makeDenimTex(hexStr), roughness: 0.84, metalness: 0.04 }); PANTS_MAT_CACHE.set(hexStr, m); }
-  return m;
-}
-const SHARED_CONTACT_GEO = new THREE.PlaneGeometry(0.85, 0.85);
+import {
+  getSculptedHumanHeadGeo,
+  getHumanFaceMat,
+  getHumanBodyMaterial,
+  getSkinnedHumanBodyGeo,
+  getHeadHairAndEars,
+  getHairMaterial,
+  getSolidHairCapMaterial,
+  SHARED_SKIN_MAT,
+} from './HumanMeshBuilder.js';
+const SHARED_CONTACT_GEO = new THREE.PlaneGeometry(0.82, 0.82);
 SHARED_CONTACT_GEO.rotateX(-Math.PI / 2);
+const EARRING_MAT = new THREE.MeshStandardMaterial({ color: 0xeec45c, roughness: 0.22, metalness: 0.88 });
+const SHARED_ACC_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.16, envMapIntensity: 0.85 });
 const SHARED_SCUBA_TANK_MAT = new THREE.MeshStandardMaterial({ color: 0xe6b82e, roughness: 0.35, metalness: 0.55 });
 const SHARED_SCUBA_STRAP_MAT = new THREE.MeshStandardMaterial({ color: 0x181a1d, roughness: 0.8 });
 const SHARED_MASK_FRAME_MAT = new THREE.MeshStandardMaterial({ color: 0x1b232b, roughness: 0.5 });
 const SHARED_MASK_LENS_MAT = new THREE.MeshStandardMaterial({ color: 0x4fd1ff, roughness: 0.1, metalness: 0.3, transparent: true, opacity: 0.72 });
-const BAKED_GEO_CACHE = new Map();
-const CAPSULE_GEO_CACHE = new Map();
-function getCachedBake(key, buildFn) {
-  let g = BAKED_GEO_CACHE.get(key);
-  if (!g) {
-    g = buildFn();
-    BAKED_GEO_CACHE.set(key, g);
-  }
-  return g;
-}
-function getCachedCapsule(r, l, cap, rad) {
-  const k = `${r}:${l}:${cap}:${rad}`;
-  let g = CAPSULE_GEO_CACHE.get(k);
-  if (!g) {
-    g = new THREE.CapsuleGeometry(r, l, cap, rad);
-    CAPSULE_GEO_CACHE.set(k, g);
-  }
-  return g;
-}
-
-function bakeRigParts(parts) {
-  const geos = [];
-  const tmpCol = new THREE.Color();
-  for (let i = 0; i < parts.length; i++) {
-    const { geo, hex, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1, disposeGeo = true } = parts[i];
-    const g = geo.index ? geo.toNonIndexed() : geo.clone();
-    if (g.getAttribute('uv')) g.deleteAttribute('uv');
-    if (sx !== 1 || sy !== 1 || sz !== 1) g.scale(sx, sy, sz);
-    if (rx) g.rotateX(rx);
-    if (ry) g.rotateY(ry);
-    if (rz) g.rotateZ(rz);
-    if (x || y || z) g.translate(x, y, z);
-    const pos = g.getAttribute('position');
-    const colors = new Float32Array(pos.count * 3);
-    tmpCol.setHex(hex);
-    for (let k = 0; k < pos.count; k++) {
-      colors[k * 3] = tmpCol.r;
-      colors[k * 3 + 1] = tmpCol.g;
-      colors[k * 3 + 2] = tmpCol.b;
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    geos.push(g);
-    if (disposeGeo) geo.dispose();
-  }
-  const merged = mergeGeometries(geos, false);
-  for (const g of geos) g.dispose();
-  return merged;
-}
 
 function createLabelSprite(text) {
   const c = document.createElement('canvas');
@@ -148,8 +94,13 @@ function makeContactShadowTex() {
   return new THREE.CanvasTexture(c);
 }
 
-const SHARED_FABRIC_BUMP = makeFabricBump();
 const SHARED_SHADOW_TEX = makeContactShadowTex();
+const SHARED_CONTACT_MAT = new THREE.MeshBasicMaterial({ map: SHARED_SHADOW_TEX, transparent: true, depthWrite: false });
+const SHARED_MOUTH_MAT = new THREE.MeshStandardMaterial({
+  color: 0xa45850,
+  roughness: 0.36,
+});
+const SHARED_CUP_MAT = new THREE.MeshStandardMaterial({ color: 0x111520, emissive: 0x00d8ff, emissiveIntensity: 0.8, roughness: 0.25 });
 
 export const CHARACTER_PRESETS = {
   jeet: {
@@ -442,210 +393,145 @@ export class CharacterRig {
     const p = CHARACTER_PRESETS[presetKey] || CHARACTER_PRESETS.jeet;
     this.preset = p;
     this.group = new THREE.Group();
-    this.bodyPivot = new THREE.Group();
-    this.group.add(this.bodyPivot);
 
-    const hairMat = getHairMat(p.hair);
-    const pantsMat = getPantsMat(p.pants);
+    const hairSolidMat = getSolidHairCapMaterial(p.hair);
+    const hairStrandMat = getHairMaterial(p.hair);
     const isClubCrowd = presetKey.startsWith('club_');
-    const isHero = isLocalPlayer || presetKey === 'jeet' || presetKey === 'riya';
-    const latheSeg = isHero ? 14 : 9;
-    const cylSeg = isHero ? 12 : 8;
-    const capSeg = isHero ? 4 : 2;
-    const radSeg = isHero ? 8 : 6;
+    const isHero = true;
+    const isFemale = p.gender === 'female';
+    const fullSleeves = !!(p.tie || p.aartiPlate || presetKey === 'bouncer' || presetKey === 'dj_pro' || presetKey === 'maa' || presetKey === 'badi_didi' || presetKey === 'bhakt_f');
+    const shoulderX = isFemale ? 0.140 : 0.156;
+    const hipX = isFemale ? 0.088 : 0.096;
 
     // Grounded Contact Shadow
-    const contactShadow = new THREE.Mesh(
-      SHARED_CONTACT_GEO,
-      new THREE.MeshBasicMaterial({ map: SHARED_SHADOW_TEX, transparent: true, depthWrite: false })
-    );
-    contactShadow.position.y = 0.025;
+    const contactShadow = new THREE.Mesh(SHARED_CONTACT_GEO, SHARED_CONTACT_MAT);
+    contactShadow.position.y = 0.024;
     contactShadow.userData.noSSAO = true;
     this.group.add(contactShadow);
 
-    // 1. Baked Single-Mesh Anatomical Torso + Tailored Shirt Collar, Lapels, Pocket, Belt, Buckle, Tie/Apron
-    const isFemale = p.gender === 'female';
-    const torsoPts = isFemale
-      ? [
-          new THREE.Vector2(0.0, -0.32),
-          new THREE.Vector2(0.16, -0.30),
-          new THREE.Vector2(0.15, -0.14),
-          new THREE.Vector2(0.12, 0.02),
-          new THREE.Vector2(0.15, 0.18),
-          new THREE.Vector2(0.17, 0.27),
-          new THREE.Vector2(0.06, 0.31),
-          new THREE.Vector2(0.0, 0.32),
-        ]
-      : [
-          new THREE.Vector2(0.0, -0.30),
-          new THREE.Vector2(0.16, -0.28),
-          new THREE.Vector2(0.155, -0.05),
-          new THREE.Vector2(0.175, 0.12),
-          new THREE.Vector2(0.20, 0.26),
-          new THREE.Vector2(0.07, 0.31),
-          new THREE.Vector2(0.0, 0.32),
-        ];
+    // 1. 11-Bone Continuous Humanoid Skeleton (Bones extend Object3D -> zero break with animations or tests!)
+    this.bodyPivot = new THREE.Bone();
+    this.group.add(this.bodyPivot);
 
-    const torsoGeo = getCachedBake(`${presetKey}:${isHero ? 1 : 0}:torso`, () => {
-      const torsoParts = [
-        { geo: new THREE.LatheGeometry(torsoPts, latheSeg), hex: p.shirt, sx: 1.18, sy: 1.0, sz: 0.72 },
-        { geo: new THREE.CylinderGeometry(0.055, 0.062, 0.14, isHero ? 10 : 8), hex: p.skin, y: 0.34 },
-        { geo: new THREE.TorusGeometry(0.072, 0.016, isHero ? 6 : 4, cylSeg), hex: 0xe6eaf0, rx: Math.PI / 2, y: 0.285, z: 0.01 },
-        { geo: new THREE.BoxGeometry(0.038, 0.09, 0.02), hex: p.shirt, x: -0.055, y: 0.225, z: 0.125, rz: 0.26 },
-        { geo: new THREE.BoxGeometry(0.038, 0.09, 0.02), hex: p.shirt, x: 0.055, y: 0.225, z: 0.125, rz: -0.26 },
-        { geo: new THREE.BoxGeometry(0.064, 0.072, 0.014), hex: p.shirt, x: 0.095, y: 0.11, z: 0.132 },
-        { geo: new THREE.CylinderGeometry(0.162, 0.162, 0.045, cylSeg), hex: 0x1a1614, sx: 1.18, sy: 1.0, sz: 0.74, y: -0.25 },
-        { geo: new THREE.BoxGeometry(0.056, 0.048, 0.025), hex: 0xd0d7de, y: -0.25, z: 0.12 },
-      ];
-      if (isFemale) {
-        torsoParts.push({ geo: new THREE.CylinderGeometry(0.155, 0.195, 0.26, cylSeg), hex: p.shirt, sx: 1.12, sy: 1.0, sz: 0.76, y: -0.36 });
-      }
-      if (p.tie) {
-        torsoParts.push({ geo: new THREE.ConeGeometry(0.026, 0.24, 4), hex: p.tie, rz: Math.PI, y: 0.13, z: 0.135 });
-      }
-      if (p.apron) {
-        torsoParts.push({ geo: new THREE.BoxGeometry(0.28, 0.46, 0.04), hex: p.apron, y: 0.01, z: 0.132 });
-      }
-      return bakeRigParts(torsoParts);
-    });
-    this.torso = new THREE.Mesh(torsoGeo, SHARED_BAKED_CLOTH_MAT);
-    this.torso.position.y = 1.12;
-    this.torso.castShadow = isLocalPlayer;
-    this.torso.receiveShadow = true;
+    this.torso = new THREE.Bone();
+    this.torso.position.set(0, 1.12, 0);
     this.bodyPivot.add(this.torso);
 
-    // 2. Baked Single-Mesh Sculpted Head + Eyes/Glints + Hair + Hat/Cap/Shades (+ dynamic mouth & brows for mood!)
-    this.headGroup = new THREE.Group();
-    this.headGroup.position.set(0, 0.48, 0.01);
+    this.headGroup = new THREE.Bone();
+    this.headGroup.position.set(0, 0.462, 0.012);
     this.torso.add(this.headGroup);
 
-    const headGeo = getCachedBake(`${presetKey}:${isHero ? 1 : 0}:head`, () => {
-      const headParts = [
-        { geo: new THREE.SphereGeometry(0.118, isHero ? 16 : 10, isHero ? 12 : 8), hex: p.skin, sx: 0.9, sy: 1.08, sz: 0.98 },
-        { geo: new THREE.SphereGeometry(0.088, isHero ? 12 : 8, isHero ? 10 : 6), hex: p.skin, sx: 0.9, sy: 0.85, sz: 0.95, y: -0.045, z: 0.02 },
-        { geo: new THREE.BoxGeometry(0.015, 0.036, 0.016), hex: p.skin, y: 0.008, z: 0.112 },
-        { geo: new THREE.ConeGeometry(0.016, 0.044, isHero ? 8 : 5), hex: p.skin, rx: Math.PI * 0.42, y: -0.01, z: 0.118 },
-        { geo: new THREE.SphereGeometry(0.024, isHero ? 8 : 6, isHero ? 6 : 5), hex: p.skin, sx: 0.5, sy: 1.1, sz: 0.8, x: -0.108, y: -0.005, z: -0.005 },
-        { geo: new THREE.SphereGeometry(0.024, isHero ? 8 : 6, isHero ? 6 : 5), hex: p.skin, sx: 0.5, sy: 1.1, sz: 0.8, x: 0.108, y: -0.005, z: -0.005 },
-        { geo: new THREE.SphereGeometry(0.124, isHero ? 14 : 10, isHero ? 10 : 7, 0, Math.PI * 2, 0, Math.PI * 0.48), hex: p.hair, sx: 0.92, sy: 1.04, sz: 1.0, rx: 0.24, y: 0.024, z: -0.012 },
-      ];
+    this.leftArmPivot = new THREE.Bone();
+    this.leftArmPivot.position.set(-shoulderX, 0.212, 0);
+    this.torso.add(this.leftArmPivot);
+
+    this.leftElbowPivot = new THREE.Bone();
+    this.leftElbowPivot.position.set(0, -0.214, 0);
+    this.leftArmPivot.add(this.leftElbowPivot);
+
+    this.rightArmPivot = new THREE.Bone();
+    this.rightArmPivot.position.set(shoulderX, 0.212, 0);
+    this.torso.add(this.rightArmPivot);
+
+    this.rightElbowPivot = new THREE.Bone();
+    this.rightElbowPivot.position.set(0, -0.214, 0);
+    this.rightArmPivot.add(this.rightElbowPivot);
+
+    this.leftLegPivot = new THREE.Bone();
+    this.leftLegPivot.position.set(-hipX, 0.82, 0);
+    this.bodyPivot.add(this.leftLegPivot);
+
+    this.leftKneePivot = new THREE.Bone();
+    this.leftKneePivot.position.set(0, -0.375, 0);
+    this.leftLegPivot.add(this.leftKneePivot);
+
+    this.rightLegPivot = new THREE.Bone();
+    this.rightLegPivot.position.set(hipX, 0.82, 0);
+    this.bodyPivot.add(this.rightLegPivot);
+
+    this.rightKneePivot = new THREE.Bone();
+    this.rightKneePivot.position.set(0, -0.375, 0);
+    this.rightLegPivot.add(this.rightKneePivot);
+
+    // 2. Single Seamless Watertight Anatomical SkinnedMesh Body (Torso + Neck + Arms + Hands + Legs + Footwear!)
+    const bodyGeo = getSkinnedHumanBodyGeo(isFemale, fullSleeves);
+    const bodyMat = getHumanBodyMaterial(p, presetKey);
+    const bodyMesh = new THREE.SkinnedMesh(bodyGeo, bodyMat);
+    const bones = [
+      this.bodyPivot,
+      this.torso,
+      this.headGroup,
+      this.leftArmPivot,
+      this.leftElbowPivot,
+      this.rightArmPivot,
+      this.rightElbowPivot,
+      this.leftLegPivot,
+      this.leftKneePivot,
+      this.rightLegPivot,
+      this.rightKneePivot,
+    ];
+    this.group.updateMatrixWorld(true);
+    bodyMesh.bind(new THREE.Skeleton(bones));
+    bodyMesh.castShadow = isLocalPlayer;
+    bodyMesh.receiveShadow = true;
+    bodyMesh.frustumCulled = false; // Visibility handled smoothly at character level in NPCManager
+    this.group.add(bodyMesh);
+    this.bodySkinnedMesh = bodyMesh;
+
+    // 3. High-Resolution Sculpted Head (34x26) + Cornea Eye Gloss + Ears + Layered Hair Strand Cards
+    const headGeo = getSculptedHumanHeadGeo(isFemale);
+    const headMesh = new THREE.Mesh(headGeo, getHumanFaceMat(p, presetKey));
+    headMesh.castShadow = isLocalPlayer;
+    headMesh.receiveShadow = true;
+    this.headGroup.add(headMesh);
+
+    const { earGeo, capGeo, strandGeo, accGeo } = getHeadHairAndEars(presetKey, p);
+    const earMesh = new THREE.Mesh(earGeo, SHARED_SKIN_MAT);
+    const hairCapMesh = new THREE.Mesh(capGeo, hairSolidMat);
+    const hairStrandMesh = new THREE.Mesh(strandGeo, hairStrandMat);
+    this.headGroup.add(earMesh, hairCapMesh, hairStrandMesh);
+
+    if (accGeo) {
+      this.headGroup.add(new THREE.Mesh(accGeo, SHARED_ACC_MAT));
+    }
+    if (isFemale && !p.hat) {
       for (const sx of [-1, 1]) {
-        headParts.push(
-          { geo: new THREE.SphereGeometry(0.016, isHero ? 8 : 6, isHero ? 6 : 5), hex: 0xf0ece8, sx: 1.22, sy: 0.72, sz: 0.5, x: sx * 0.04, y: 0.018, z: 0.103 },
-          { geo: new THREE.SphereGeometry(0.009, isHero ? 6 : 5, isHero ? 6 : 4), hex: 0x221812, x: sx * 0.04, y: 0.018, z: 0.11 }
-        );
-        if (isHero) {
-          headParts.push({ geo: new THREE.SphereGeometry(0.003, 5, 5), hex: 0xffffff, x: sx * 0.043, y: 0.021, z: 0.116 });
-        }
+        const earStud = new THREE.Mesh(new THREE.SphereGeometry(0.0065, 6, 5), EARRING_MAT);
+        earStud.position.set(sx * 0.087, -0.022, -0.004);
+        this.headGroup.add(earStud);
       }
-      if (isFemale) {
-        headParts.push(
-          { geo: new THREE.CapsuleGeometry(0.068, 0.22, capSeg, isHero ? 10 : 7), hex: p.hair, rx: 0.2, y: -0.12, z: -0.095 },
-          { geo: new THREE.CapsuleGeometry(0.032, 0.08, capSeg, isHero ? 6 : 5), hex: p.hair, rx: 0.3, rz: -0.32, x: -0.072, y: 0.045, z: 0.062 },
-          { geo: new THREE.CapsuleGeometry(0.032, 0.08, capSeg, isHero ? 6 : 5), hex: p.hair, rx: 0.3, rz: 0.32, x: 0.072, y: 0.045, z: 0.062 }
-        );
-      } else {
-        headParts.push(
-          { geo: new THREE.SphereGeometry(0.086, isHero ? 12 : 8, isHero ? 8 : 6), hex: p.hair, sx: 1.12, sy: 0.54, sz: 1.12, y: 0.104, z: 0.014 },
-          { geo: new THREE.CapsuleGeometry(0.024, 0.064, capSeg, isHero ? 6 : 5), hex: p.hair, sx: 0.85, sy: 1.0, sz: 0.72, rz: Math.PI / 2, y: 0.104, z: 0.056 },
-          { geo: new THREE.BoxGeometry(0.014, 0.048, 0.022), hex: p.hair, x: -0.104, y: 0.022, z: 0.022 },
-          { geo: new THREE.BoxGeometry(0.014, 0.048, 0.022), hex: p.hair, x: 0.104, y: 0.022, z: 0.022 }
-        );
-      }
-      if (p.hat) {
-        headParts.push(
-          { geo: new THREE.CylinderGeometry(0.12, 0.11, 0.08, cylSeg), hex: 0x3b3528, y: 0.12 },
-          { geo: new THREE.CylinderGeometry(0.125, 0.125, 0.016, isHero ? 10 : 8, 1, false, -Math.PI * 0.4, Math.PI * 0.8), hex: 0x161618, y: 0.085, z: 0.03 }
-        );
-      } else if (p.chefCap) {
-        headParts.push({ geo: new THREE.CylinderGeometry(0.105, 0.095, 0.12, cylSeg), hex: 0xf4f5f7, y: 0.135 });
-      }
-      if (p.headphones) {
-        headParts.push({ geo: new THREE.TorusGeometry(0.126, 0.015, isHero ? 6 : 4, isHero ? 14 : 10, Math.PI), hex: 0x161820, y: 0.03, z: -0.01 });
-      }
-      if (p.sunglasses) {
-        headParts.push({ geo: new THREE.BoxGeometry(0.145, 0.028, 0.024), hex: 0x0d1018, y: 0.018, z: 0.114 });
-      }
-      if (isClubCrowd) {
-        headParts.push(
-          { geo: new THREE.BoxGeometry(0.036, 0.008, 0.012), hex: p.hair, x: -0.04, y: 0.04, z: 0.105 },
-          { geo: new THREE.BoxGeometry(0.036, 0.008, 0.012), hex: p.hair, x: 0.04, y: 0.04, z: 0.105 },
-          { geo: new THREE.BoxGeometry(0.046, 0.011, 0.014), hex: 0x8c4743, y: -0.049, z: 0.098 }
-        );
-      }
-      return bakeRigParts(headParts);
-    });
+    }
     if (p.headphones) {
       for (const sx of [-1, 1]) {
-        const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.03, isHero ? 10 : 8), SHARED_CUP_MAT);
+        const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.026, 10), SHARED_CUP_MAT);
         cup.rotation.z = Math.PI / 2;
-        cup.position.set(sx * 0.122, 0.015, -0.01);
+        cup.position.set(sx * 0.108, 0.012, -0.01);
         this.headGroup.add(cup);
       }
     }
 
-    const headMesh = new THREE.Mesh(headGeo, SHARED_BAKED_SKIN_MAT);
-    this.headGroup.add(headMesh);
-
+    // Dynamic facial mood & speech overlays (hidden cleanly at rest so high-res UV face shines!)
     this.brows = [];
     this.mouthMesh = null;
     if (!isClubCrowd) {
+      const browGeo = new THREE.CapsuleGeometry(0.0030, 0.022, 2, 5);
+      browGeo.rotateZ(Math.PI / 2);
       for (const sx of [-1, 1]) {
-        const brow = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.008, 0.012), hairMat);
-        brow.position.set(sx * 0.04, 0.04, 0.105);
+        const brow = new THREE.Mesh(browGeo, hairSolidMat);
+        brow.position.set(sx * 0.033, 0.036, 0.097);
+        brow.visible = false;
         this.brows.push({ mesh: brow, sx });
         this.headGroup.add(brow);
       }
-      this.mouthMesh = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.009, 0.014), SHARED_MOUTH_MAT);
-      this.mouthMesh.position.set(0, -0.052, 0.098);
+      const mouthGeo = new THREE.CapsuleGeometry(0.0052, 0.020, 2, 6);
+      mouthGeo.rotateZ(Math.PI / 2);
+      this.mouthMesh = new THREE.Mesh(mouthGeo, SHARED_MOUTH_MAT);
+      this.mouthMesh.scale.set(1, 0.74, 0.84);
+      this.mouthMesh.position.set(0, -0.048, 0.097);
+      this.mouthMesh.visible = false;
       this.headGroup.add(this.mouthMesh);
     }
     this.currentMood = 'neutral';
-
-    // 3. Articulated Arms (1 Baked Mesh for Upper Shoulder+Sleeve, 1 Baked Mesh for Forearm+Hand+Thumb+Watch)
-    const buildArm = (xOffset) => {
-      const pivot = new THREE.Group();
-      pivot.position.set(xOffset, 0.24, 0);
-      this.torso.add(pivot);
-
-      const sideTag = xOffset < 0 ? 'L' : 'R';
-      const upperMesh = new THREE.Mesh(
-        getCachedBake(`${p.shirt}:${isHero ? 1 : 0}:au`, () =>
-          bakeRigParts([
-            { geo: new THREE.SphereGeometry(0.062, isHero ? 10 : 7, isHero ? 8 : 6), hex: p.shirt },
-            { geo: new THREE.CapsuleGeometry(0.052, 0.16, capSeg, radSeg), hex: p.shirt, y: -0.11 },
-          ])
-        ),
-        SHARED_BAKED_CLOTH_MAT
-      );
-      pivot.add(upperMesh);
-
-      const elbowPivot = new THREE.Group();
-      elbowPivot.position.y = -0.22;
-      pivot.add(elbowPivot);
-
-      const lowerGeo = getCachedBake(`${p.skin}:${p.hat ? 1 : 0}:${isHero ? 1 : 0}:al:${sideTag}`, () => {
-        const lowerParts = [
-          { geo: new THREE.CapsuleGeometry(0.042, 0.19, capSeg, radSeg), hex: p.skin, y: -0.11 },
-          { geo: new THREE.SphereGeometry(0.044, isHero ? 8 : 6, isHero ? 8 : 5), hex: p.skin, sx: 0.85, sy: 1.25, sz: 0.72, y: -0.25 },
-          { geo: new THREE.CapsuleGeometry(0.012, 0.022, capSeg, isHero ? 6 : 5), hex: p.skin, x: xOffset < 0 ? 0.032 : -0.032, y: -0.245, z: 0.022, rz: xOffset < 0 ? -0.45 : 0.45 },
-        ];
-        if (xOffset < 0 && !p.hat) {
-          lowerParts.push({ geo: new THREE.CylinderGeometry(0.046, 0.046, 0.024, isHero ? 10 : 7), hex: 0x22262d, y: -0.20 });
-        }
-        return bakeRigParts(lowerParts);
-      });
-      const lowerMesh = new THREE.Mesh(lowerGeo, SHARED_BAKED_SKIN_MAT);
-      elbowPivot.add(lowerMesh);
-
-      return { pivot, elbowPivot };
-    };
-    const leftArmBuilt = buildArm(-0.23);
-    const rightArmBuilt = buildArm(0.23);
-    this.leftArmPivot = leftArmBuilt.pivot;
-    this.leftElbowPivot = leftArmBuilt.elbowPivot;
-    this.rightArmPivot = rightArmBuilt.pivot;
-    this.rightElbowPivot = rightArmBuilt.elbowPivot;
 
     if (p.aartiPlate) {
       const aartiGroup = new THREE.Group();
@@ -667,67 +553,11 @@ export class CharacterRig {
       this.aartiGroup = aartiGroup;
     }
 
-    // 4. Articulated Legs (Denim Textured Thigh/Calf + 1 Baked Sneaker Mesh per Foot!)
-    const shadowMeshes = [this.torso];
-    const buildLeg = (xOffset) => {
-      const pivot = new THREE.Group();
-      pivot.position.set(xOffset, 0.82, 0);
-      this.bodyPivot.add(pivot);
-
-      const thigh = new THREE.Mesh(getCachedCapsule(0.072, 0.28, capSeg, radSeg), pantsMat);
-      thigh.position.y = -0.19;
-      thigh.castShadow = isLocalPlayer;
-      pivot.add(thigh);
-      shadowMeshes.push(thigh);
-
-      const kneePivot = new THREE.Group();
-      kneePivot.position.y = -0.37;
-      pivot.add(kneePivot);
-
-      if (isClubCrowd) {
-        const pantsHex = parseInt(String(p.pants).replace('#', ''), 16) || 0x202632;
-        const legMerged = new THREE.Mesh(
-          getCachedBake(`${presetKey}:${isHero ? 1 : 0}:legm`, () =>
-            bakeRigParts([
-              { geo: new THREE.CapsuleGeometry(0.058, 0.29, capSeg, radSeg), hex: pantsHex, y: -0.15 },
-              { geo: new THREE.CapsuleGeometry(0.054, 0.11, capSeg, radSeg), hex: p.shoes, rx: Math.PI / 2, y: -0.37, z: 0.04 },
-              { geo: new THREE.BoxGeometry(0.11, 0.032, 0.22), hex: 0xd4d7db, y: -0.415, z: 0.04 },
-              { geo: new THREE.CapsuleGeometry(0.048, 0.04, capSeg, isHero ? 6 : 5), hex: 0xd4d7db, rx: Math.PI / 2, y: -0.375, z: 0.11 },
-            ])
-          ),
-          SHARED_BAKED_CLOTH_MAT
-        );
-        kneePivot.add(legMerged);
-      } else {
-        const calf = new THREE.Mesh(getCachedCapsule(0.058, 0.29, capSeg, radSeg), pantsMat);
-        calf.position.y = -0.15;
-        kneePivot.add(calf);
-
-        const shoeMesh = new THREE.Mesh(
-          getCachedBake(`${p.shoes}:${isHero ? 1 : 0}:shoe`, () =>
-            bakeRigParts([
-              { geo: new THREE.CapsuleGeometry(0.054, 0.11, capSeg, radSeg), hex: p.shoes, rx: Math.PI / 2, y: -0.37, z: 0.04 },
-              { geo: new THREE.BoxGeometry(0.11, 0.032, 0.22), hex: 0xd4d7db, y: -0.415, z: 0.04 },
-              { geo: new THREE.CapsuleGeometry(0.048, 0.04, capSeg, isHero ? 6 : 5), hex: 0xd4d7db, rx: Math.PI / 2, y: -0.375, z: 0.11 },
-            ])
-          ),
-          SHARED_BAKED_CLOTH_MAT
-        );
-        kneePivot.add(shoeMesh);
-      }
-
-      return { pivot, kneePivot };
-    };
-    const leftLegBuilt = buildLeg(-0.105);
-    const rightLegBuilt = buildLeg(0.105);
-    this.leftLegPivot = leftLegBuilt.pivot;
-    this.leftKneePivot = leftLegBuilt.kneePivot;
-    this.rightLegPivot = rightLegBuilt.pivot;
-    this.rightKneePivot = rightLegBuilt.kneePivot;
+    const shadowMeshes = [bodyMesh, headMesh];
     this._shadowMeshes = shadowMeshes;
     this._lastShadowCast = isLocalPlayer;
 
-    // Toggleable Scuba Diving Gear (only built for hero rigs so background NPCs allocate zero scuba materials/meshes!)
+    // Toggleable Scuba Diving Gear
     this.scubaTankGroup = null;
     this.scubaMaskGroup = null;
     if (isHero) {
@@ -773,6 +603,16 @@ export class CharacterRig {
     this.talkTime = 0;
     this.dancePhase = Math.random() * Math.PI * 2;
     this.danceStyle = Math.floor(Math.random() * 6);
+    this._lastAnimState = null;
+    this._pose = {
+      by: 0, brx: 0,
+      tx: 0, ty: 0, tz: 0,
+      hx: 0, hy: 0, hz: 0,
+      llx: 0, llz: -0.025, lkx: 0,
+      rlx: 0, rlz: 0.025, rkx: 0,
+      lax: 0, lay: 0, laz: -0.085, lex: -0.22,
+      rax: 0, ray: 0, raz: 0.085, rex: -0.22,
+    };
   }
 
   setCastShadow(enabled) {
@@ -801,198 +641,296 @@ export class CharacterRig {
 
   setMood(mood = 'neutral') {
     this.currentMood = mood;
+    const showDynamicBrows = mood === 'angry' || mood === 'sad' || mood === 'happy' || mood === 'proud';
     for (const b of this.brows || []) {
+      b.mesh.visible = showDynamicBrows;
       if (mood === 'angry') {
         b.mesh.rotation.z = -b.sx * 0.35;
-        b.mesh.position.y = 0.034;
+        b.mesh.position.y = 0.030;
       } else if (mood === 'sad') {
         b.mesh.rotation.z = b.sx * 0.28;
-        b.mesh.position.y = 0.037;
+        b.mesh.position.y = 0.033;
       } else if (mood === 'happy' || mood === 'proud') {
         b.mesh.rotation.z = 0;
-        b.mesh.position.y = 0.046;
+        b.mesh.position.y = 0.042;
       } else {
         b.mesh.rotation.z = 0;
-        b.mesh.position.y = 0.04;
+        b.mesh.position.y = 0.036;
       }
     }
     if (this.mouthMesh) {
+      this.mouthMesh.visible = this.isSpeaking || mood !== 'neutral';
       if (mood === 'happy' || mood === 'proud') {
-        this.mouthMesh.scale.set(1.25, 1.35, 1);
-        this.mouthMesh.position.y = -0.049;
+        this.mouthMesh.scale.set(1.22, 1.05, 0.9);
+        this.mouthMesh.position.y = -0.046;
       } else if (mood === 'angry') {
-        this.mouthMesh.scale.set(0.85, 1.2, 1);
-        this.mouthMesh.position.y = -0.055;
-      } else if (mood === 'sad') {
-        this.mouthMesh.scale.set(0.8, 0.9, 1);
-        this.mouthMesh.position.y = -0.056;
-      } else {
-        this.mouthMesh.scale.set(1, 1, 1);
+        this.mouthMesh.scale.set(0.85, 0.88, 0.85);
         this.mouthMesh.position.y = -0.052;
+      } else if (mood === 'sad') {
+        this.mouthMesh.scale.set(0.82, 0.70, 0.82);
+        this.mouthMesh.position.y = -0.053;
+      } else {
+        this.mouthMesh.scale.set(1, 0.74, 0.84);
+        this.mouthMesh.position.y = -0.048;
       }
     }
   }
 
   animate(state, dt, speed = 0) {
-    const rate = state === 'run' ? 11 : state === 'pedal' || state === 'swim' ? 9 : 7;
+    const rate = state === 'run' ? (9.4 + Math.min(3.6, speed * 0.22)) : state === 'walk' ? (5.8 + Math.min(2.2, speed * 0.35)) : (state === 'pedal' || state === 'swim') ? 9 : 6.4;
     this.animTime += dt * rate;
     this.talkTime += dt;
     const t = this.talkTime;
 
-    this.bodyPivot.position.y = 0;
-    this.bodyPivot.rotation.x = 0;
-    this.torso.rotation.set(0, 0, 0);
-    this.leftLegPivot.rotation.set(0, 0, 0);
-    this.rightLegPivot.rotation.set(0, 0, 0);
-    this.leftKneePivot.rotation.x = 0;
-    this.rightKneePivot.rotation.x = 0;
-    this.leftArmPivot.rotation.set(0, 0, 0);
-    this.rightArmPivot.rotation.set(0, 0, 0);
-    this.leftElbowPivot.rotation.x = 0;
-    this.rightElbowPivot.rotation.x = 0;
-    this.headGroup.rotation.set(0, 0, 0);
     if (this.gestureTimer > 0) {
       this.gestureTimer = Math.max(0, this.gestureTimer - dt);
       if (this.gestureTimer <= 0) this.gesture = null;
     }
 
+    // Check whether state requires crisp biomechanical damping vs immediate posture transition
+    const immediateStates = state === 'swim' || state === 'dive' || state === 'sit' || state === 'beg' || state === 'hug' || state === 'kiss' || state === 'namaste' || state === 'aarti' || state === 'dj_mix' || state === 'bartender_pour';
+    const prevImmediate = this._lastAnimState === 'swim' || this._lastAnimState === 'dive' || this._lastAnimState === 'sit' || this._lastAnimState === 'beg';
+    const hardSnap = this._lastAnimState === null || dt <= 0 || immediateStates || prevImmediate || !!this.gesture || this.isSpeaking;
+    const damp = hardSnap ? 1 : 1 - Math.exp(-14.5 * Math.min(0.1, dt));
+    this._lastAnimState = state;
+
+    let by = 0, brx = 0;
+    let tx = 0, ty = 0, tz = 0;
+    let hx = 0, hy = 0, hz = 0;
+    let llx = 0, lly = 0, llz = -0.025, lkx = 0;
+    let rlx = 0, rly = 0, rlz = 0.025, rkx = 0;
+    let lax = 0, lay = 0, laz = -0.085, lex = -0.22;
+    let rax = 0, ray = 0, raz = 0.085, rex = -0.22;
+
     if (state === 'walk' || state === 'run') {
-      const amp = state === 'run' ? 0.85 : Math.min(0.55, 0.25 + speed * 0.06);
+      const isRun = state === 'run';
+      const amp = isRun ? Math.min(1.06, 0.82 + speed * 0.020) : Math.min(0.56, 0.28 + speed * 0.055);
       const s = Math.sin(this.animTime);
-      this.leftLegPivot.rotation.x = s * amp;
-      this.rightLegPivot.rotation.x = -s * amp;
-      this.leftKneePivot.rotation.x = Math.max(0, -s * (state === 'run' ? 0.85 : 0.42));
-      this.rightKneePivot.rotation.x = Math.max(0, s * (state === 'run' ? 0.85 : 0.42));
-      this.leftArmPivot.rotation.x = -s * amp * 0.8;
-      this.rightArmPivot.rotation.x = s * amp * 0.8;
-      this.leftElbowPivot.rotation.x = state === 'run' ? -0.95 : -0.32;
-      this.rightElbowPivot.rotation.x = state === 'run' ? -0.95 : -0.32;
-      this.leftArmPivot.rotation.z = 0.08;
-      this.rightArmPivot.rotation.z = -0.08;
-      this.torso.rotation.x = state === 'run' ? 0.14 : 0.04;
-      this.bodyPivot.position.y = Math.abs(Math.cos(this.animTime)) * 0.04;
+      const c = Math.cos(this.animTime);
+      if (isRun) {
+        // Motion-capture inspired sprint/run biomechanics: high knee drive, late-recovery heel kick, cross-chest arm pump, steady forward gaze
+        const lKick = Math.max(0, -s);
+        const rKick = Math.max(0, s);
+        const lFollow = Math.max(0, -c);
+        const rFollow = Math.max(0, c);
+        llx = s * amp;
+        rlx = -s * amp;
+        llz = -0.03;
+        rlz = 0.03;
+        lkx = 0.14 + Math.pow(lKick, 0.85) * 1.44 + lFollow * 0.24;
+        rkx = 0.14 + Math.pow(rKick, 0.85) * 1.44 + rFollow * 0.24;
+        const armAmp = amp * 0.94;
+        lax = -s * armAmp;
+        rax = s * armAmp;
+        lay = -s * 0.22;
+        ray = -s * 0.22;
+        lex = -1.32 - rKick * 0.56;
+        rex = -1.32 - lKick * 0.56;
+        laz = -0.15;
+        raz = 0.15;
+        tx = 0.22 + Math.min(0.08, Math.max(0, speed - 6) * 0.012);
+        ty = s * 0.19;
+        tz = c * 0.048;
+        hy = -s * 0.12;
+        hx = -tx * 0.85;
+        by = Math.abs(c) * 0.058 - 0.026;
+      } else {
+        llx = s * amp;
+        rlx = -s * amp;
+        llz = -0.025;
+        rlz = 0.025;
+        lkx = s < 0 ? Math.max(0.08, -s * 0.70) : 0.06 + s * 0.08;
+        rkx = s > 0 ? Math.max(0.08, s * 0.70) : 0.06 - s * 0.08;
+        const armAmp = amp * 0.72;
+        lax = -s * armAmp;
+        rax = s * armAmp;
+        lex = -0.28 - Math.max(0, -s) * 0.36;
+        rex = -0.28 - Math.max(0, s) * 0.36;
+        laz = -0.085;
+        raz = 0.085;
+        tx = 0.045;
+        ty = s * 0.09;
+        tz = c * 0.028;
+        hy = -s * 0.045;
+        hx = -tx * 0.35;
+        by = 0.026 * Math.abs(c) - 0.010;
+      }
     } else if (state === 'jump') {
-      this.bodyPivot.position.y = 0.06;
-      this.torso.rotation.x = 0.12;
-      this.leftLegPivot.rotation.x = -0.72;
-      this.rightLegPivot.rotation.x = -0.34;
-      this.leftKneePivot.rotation.x = 1.12;
-      this.rightKneePivot.rotation.x = 0.62;
-      this.leftArmPivot.rotation.x = -0.92;
-      this.rightArmPivot.rotation.x = -0.52;
-      this.leftElbowPivot.rotation.x = -0.68;
-      this.rightElbowPivot.rotation.x = -0.45;
-      this.leftArmPivot.rotation.z = 0.24;
-      this.rightArmPivot.rotation.z = -0.24;
+      const vy = Number.isFinite(speed) ? speed : 0;
+      if (vy > 1.8) {
+        // Ascending takeoff drive
+        by = 0.05;
+        tx = -0.05;
+        llx = -0.84;
+        rlx = 0.26;
+        lkx = 1.24;
+        rkx = 0.38;
+        lax = -1.08;
+        rax = -0.78;
+        lex = -0.82;
+        rex = -0.58;
+        laz = -0.24;
+        raz = 0.24;
+      } else if (vy < -1.8) {
+        // Descending landing preparation
+        by = 0.02;
+        tx = 0.16;
+        hx = 0.10;
+        llx = -0.48;
+        rlx = -0.26;
+        lkx = 0.94;
+        rkx = 0.48;
+        lax = -0.74;
+        rax = -0.48;
+        lex = -0.52;
+        rex = -0.42;
+        laz = -0.34;
+        raz = 0.34;
+      } else {
+        // Athletic mid-air apex poise
+        by = 0.06;
+        tx = 0.10;
+        llx = -0.72;
+        rlx = -0.32;
+        lkx = 1.12;
+        rkx = 0.60;
+        lax = -0.92;
+        rax = -0.54;
+        lex = -0.68;
+        rex = -0.46;
+        laz = -0.26;
+        raz = 0.26;
+      }
+    } else if (state === 'land') {
+      by = -0.14;
+      tx = 0.24;
+      hx = -0.10;
+      llx = -0.48;
+      rlx = -0.44;
+      lkx = 0.64;
+      rkx = 0.60;
+      lax = -0.32;
+      rax = -0.36;
+      lex = -0.56;
+      rex = -0.52;
+      laz = -0.20;
+      raz = 0.20;
     } else if (state === 'crouch') {
-      this.bodyPivot.position.y = -0.32;
-      this.torso.rotation.x = 0.35;
-      this.leftLegPivot.rotation.x = -0.65;
-      this.rightLegPivot.rotation.x = -0.55;
-      this.leftKneePivot.rotation.x = 0.95;
-      this.rightKneePivot.rotation.x = 0.85;
-      this.leftArmPivot.rotation.x = -0.35;
-      this.rightArmPivot.rotation.x = -0.35;
+      by = -0.32;
+      tx = 0.32;
+      hx = -0.14;
+      llx = -0.65;
+      rlx = -0.52;
+      lkx = 0.96;
+      rkx = 0.84;
+      lax = -0.36;
+      rax = -0.34;
+      lex = -0.72;
+      rex = -0.68;
+      laz = -0.10;
+      raz = 0.10;
     } else if (state === 'sit') {
-      // Natural relaxed seated posture: thighs flat across cushion, 86-deg knee bend down, shoes on floor, back on cushion
-      this.bodyPivot.position.y = -0.44;
-      this.torso.rotation.x = -0.09;
-      this.leftLegPivot.rotation.x = -1.50;
-      this.rightLegPivot.rotation.x = -1.50;
-      this.leftKneePivot.rotation.x = 1.46;
-      this.rightKneePivot.rotation.x = 1.46;
-      this.leftArmPivot.rotation.x = -0.22;
-      this.rightArmPivot.rotation.x = -0.22;
-      this.leftElbowPivot.rotation.x = -0.96;
-      this.rightElbowPivot.rotation.x = -0.96;
-      this.leftArmPivot.rotation.z = -0.06;
-      this.rightArmPivot.rotation.z = 0.06;
-      this.headGroup.rotation.y = Math.sin(t * 0.42) * 0.07;
+      // Natural relaxed seated human posture: slight outward knee splay, soft torso lean, casual lap arms
+      by = -0.44;
+      tx = -0.07 + Math.sin(t * 1.6) * 0.012;
+      llx = -1.50;
+      rlx = -1.50;
+      llz = -0.065;
+      rlz = 0.065;
+      lkx = 1.46;
+      rkx = 1.46;
+      lax = -0.24;
+      rax = -0.20;
+      lex = -1.04;
+      rex = -0.94;
+      laz = -0.06;
+      raz = 0.06;
+      hy = Math.sin(t * 0.45) * 0.09;
+      hx = 0.03 + Math.sin(t * 1.1) * 0.02;
     } else if (state === 'pedal') {
-      this.bodyPivot.position.y = -0.35;
-      this.torso.rotation.x = 0.28;
+      by = -0.35;
+      tx = 0.28;
       const p = Math.sin(this.animTime);
-      this.leftLegPivot.rotation.x = -1.0 + p * 0.45;
-      this.rightLegPivot.rotation.x = -1.0 - p * 0.45;
-      this.leftKneePivot.rotation.x = 0.95;
-      this.rightKneePivot.rotation.x = 0.95;
-      this.leftArmPivot.rotation.x = -0.85;
-      this.rightArmPivot.rotation.x = -0.85;
+      llx = -1.0 + p * 0.45;
+      rlx = -1.0 - p * 0.45;
+      lkx = 0.95 + Math.max(0, -p) * 0.25;
+      rkx = 0.95 + Math.max(0, p) * 0.25;
+      lax = -0.85;
+      rax = -0.85;
+      lex = -0.32;
+      rex = -0.32;
+      laz = -0.08;
+      raz = 0.08;
     } else if (state === 'hug') {
-      this.leftArmPivot.rotation.x = -1.25;
-      this.rightArmPivot.rotation.x = -1.25;
-      this.leftArmPivot.rotation.z = -0.35;
-      this.rightArmPivot.rotation.z = 0.35;
-      this.leftLegPivot.rotation.x = 0;
-      this.rightLegPivot.rotation.x = 0;
-      this.torso.rotation.x = 0.08;
+      lax = -1.25;
+      rax = -1.25;
+      laz = 0.35;
+      raz = -0.35;
+      lex = -0.45;
+      rex = -0.45;
+      tx = 0.08;
     } else if (state === 'kiss') {
-      this.leftArmPivot.rotation.x = -1.05;
-      this.rightArmPivot.rotation.x = -1.05;
-      this.leftArmPivot.rotation.z = -0.25;
-      this.rightArmPivot.rotation.z = 0.25;
-      this.headGroup.rotation.x = -0.18;
-      this.torso.rotation.x = 0.12;
-      this.leftLegPivot.rotation.x = 0;
-      this.rightLegPivot.rotation.x = 0;
+      lax = -1.05;
+      rax = -1.05;
+      laz = 0.25;
+      raz = -0.25;
+      lex = -0.52;
+      rex = -0.52;
+      hx = -0.18;
+      tx = 0.12;
     } else if (state === 'swim' || state === 'dive') {
       const kick = Math.sin(this.animTime * 1.4);
       const stroke = Math.sin(this.animTime * 0.75);
-      this.bodyPivot.position.y = state === 'dive' ? 0.42 : 0.32;
-      this.bodyPivot.rotation.x = state === 'dive' ? Math.PI * 0.48 : Math.PI * 0.42;
-      this.headGroup.rotation.x = -0.45;
-      this.leftLegPivot.rotation.x = kick * 0.55;
-      this.rightLegPivot.rotation.x = -kick * 0.55;
-      this.leftArmPivot.rotation.x = -2.2 + stroke * 0.9;
-      this.rightArmPivot.rotation.x = -2.2 - stroke * 0.9;
-      this.leftArmPivot.rotation.z = 0.25;
-      this.rightArmPivot.rotation.z = -0.25;
+      by = state === 'dive' ? 0.42 : 0.32;
+      brx = state === 'dive' ? Math.PI * 0.48 : Math.PI * 0.42;
+      hx = -0.45;
+      llx = kick * 0.55;
+      rlx = -kick * 0.55;
+      lkx = Math.max(0.05, -kick * 0.35);
+      rkx = Math.max(0.05, kick * 0.35);
+      lax = -2.2 + stroke * 0.9;
+      rax = -2.2 - stroke * 0.9;
+      laz = -0.25;
+      raz = 0.25;
     } else if (state === 'hold_hands') {
-      this.rightArmPivot.rotation.x = -0.5;
-      this.rightArmPivot.rotation.z = -0.28;
-      this.leftArmPivot.rotation.x = 0.05;
-      this.leftLegPivot.rotation.x = 0;
-      this.rightLegPivot.rotation.x = 0;
+      rax = -0.5;
+      raz = 0.28;
+      lax = 0.02;
+      laz = -0.08;
     } else if (state === 'aarti') {
-      // Pandit Ji performing rhythmic sacred circular Aarti before Bhagwan Ram Lalla
-      this.bodyPivot.position.y = 0;
-      this.leftLegPivot.rotation.x = 0;
-      this.rightLegPivot.rotation.x = 0;
-      this.torso.rotation.x = 0.05;
-      this.torso.rotation.y = Math.sin(t * 2.1) * 0.08;
-      this.rightArmPivot.rotation.set(-1.02 + Math.sin(t * 2.8) * 0.22, -0.15, -0.22 + Math.cos(t * 2.8) * 0.20);
-      this.rightElbowPivot.rotation.x = -0.68;
-      this.leftArmPivot.rotation.set(-0.92, 0.24, 0.34);
-      this.leftElbowPivot.rotation.x = -0.95;
-      this.headGroup.rotation.x = 0.08 + Math.sin(t * 2.0) * 0.04;
+      tx = 0.05;
+      ty = Math.sin(t * 2.1) * 0.08;
+      rax = -1.02 + Math.sin(t * 2.8) * 0.22;
+      ray = -0.15;
+      raz = -0.22 + Math.cos(t * 2.8) * 0.20;
+      rex = -0.68;
+      lax = -0.92;
+      lay = 0.24;
+      laz = 0.34;
+      lex = -0.95;
+      hx = 0.08 + Math.sin(t * 2.0) * 0.04;
       if (this.aartiFlame) {
         this.aartiFlame.scale.setScalar(0.88 + Math.sin(t * 14.0) * 0.14);
       }
     } else if (state === 'namaste') {
-      this.leftLegPivot.rotation.x = 0;
-      this.rightLegPivot.rotation.x = 0;
-      this.torso.rotation.x = 0.08;
-      this.leftArmPivot.rotation.set(-1.12, 0.25, 0.54);
-      this.rightArmPivot.rotation.set(-1.12, -0.25, -0.54);
-      this.leftElbowPivot.rotation.x = -1.28;
-      this.rightElbowPivot.rotation.x = -1.28;
-      this.headGroup.rotation.x = 0.18 + Math.sin(t * 1.4) * 0.04;
+      tx = 0.08;
+      lax = -1.12; lay = 0.25; laz = 0.54;
+      rax = -1.12; ray = -0.25; raz = -0.54;
+      lex = -1.28; rex = -1.28;
+      hx = 0.18 + Math.sin(t * 1.4) * 0.04;
     } else if (state === 'beg') {
-      // Seated cross-legged Padmasana posture on floor mat asking humbly for bhiksha
-      this.bodyPivot.position.y = -0.66;
-      this.torso.rotation.x = 0.14 + Math.sin(t * 1.8) * 0.04;
-      this.leftLegPivot.rotation.set(-1.42, 0.45, 0.42);
-      this.rightLegPivot.rotation.set(-1.42, -0.45, -0.42);
-      this.leftKneePivot.rotation.x = 1.95;
-      this.rightKneePivot.rotation.x = 1.95;
-      this.leftArmPivot.rotation.set(-0.55, 0, 0.16);
-      this.leftElbowPivot.rotation.x = -0.85;
-      this.rightArmPivot.rotation.set(-1.05 + Math.sin(t * 3.1) * 0.16, 0, -0.14);
-      this.rightElbowPivot.rotation.x = -0.42 + Math.sin(t * 3.1) * 0.10;
-      this.headGroup.rotation.x = -0.14 + Math.sin(t * 2.2) * 0.07;
-      this.headGroup.rotation.y = Math.sin(t * 0.9) * 0.18;
+      by = -0.66;
+      tx = 0.14 + Math.sin(t * 1.8) * 0.04;
+      llx = -1.42; lly = 0.45; llz = -0.42;
+      rlx = -1.42; rly = -0.45; rlz = 0.42;
+      lkx = 1.95; rkx = 1.95;
+      lax = -0.55; laz = -0.16; lex = -0.85;
+      rax = -1.05 + Math.sin(t * 3.1) * 0.16;
+      raz = 0.14;
+      rex = -0.42 + Math.sin(t * 3.1) * 0.10;
+      hx = -0.14 + Math.sin(t * 2.2) * 0.07;
+      hy = Math.sin(t * 0.9) * 0.18;
     } else if (state === 'dance') {
-      // 6 Distinct Synchronized Realistic Club Dance Styles (Bhangra, Hands-Up EDM, Bollywood Thumka, Hip-Hop Bounce, Shuffle Two-Step, VIP Lounge Vibe)
       const bt = (t + this.dancePhase) * (128 / 60 * Math.PI);
       const halfBt = bt * 0.5;
       const quarterBt = bt * 0.25;
@@ -1000,130 +938,147 @@ export class CharacterRig {
       const style = ((this.danceStyle || 0) % 6 + 6) % 6;
 
       if (style === 0) {
-        // Style 0: Punjabi Bhangra Shoulder Shrug & Raised Arm Pump
         const hop = Math.pow(bounce, 1.3);
         const legKick = Math.max(0, Math.sin(halfBt));
         const rLegKick = Math.max(0, -Math.sin(halfBt));
-        this.bodyPivot.position.y = -0.04 + hop * 0.095;
-        this.leftLegPivot.rotation.set(-legKick * 0.42, 0, 0.08);
-        this.rightLegPivot.rotation.set(-rLegKick * 0.42, 0, -0.08);
-        this.leftKneePivot.rotation.x = 0.22 + legKick * 0.62;
-        this.rightKneePivot.rotation.x = 0.22 + rLegKick * 0.62;
-        this.torso.rotation.set(0.06, Math.sin(halfBt) * 0.16, Math.sin(bt * 2) * 0.09);
-        this.headGroup.rotation.set(Math.sin(bt) * 0.12, Math.sin(halfBt) * 0.18, Math.sin(bt * 2) * 0.08);
-        this.leftArmPivot.rotation.set(-2.05 + Math.sin(bt) * 0.34, 0, 0.48 + Math.cos(halfBt) * 0.18);
-        this.rightArmPivot.rotation.set(-2.05 + Math.sin(bt) * 0.34, 0, -0.48 - Math.cos(halfBt) * 0.18);
-        this.leftElbowPivot.rotation.x = -1.35 + Math.sin(bt) * 0.28;
-        this.rightElbowPivot.rotation.x = -1.35 + Math.sin(bt) * 0.28;
+        by = -0.04 + hop * 0.095;
+        llx = -legKick * 0.42; llz = -0.08;
+        rlx = -rLegKick * 0.42; rlz = 0.08;
+        lkx = 0.22 + legKick * 0.62;
+        rkx = 0.22 + rLegKick * 0.62;
+        tx = 0.06; ty = Math.sin(halfBt) * 0.16; tz = Math.sin(bt * 2) * 0.09;
+        hx = Math.sin(bt) * 0.12; hy = Math.sin(halfBt) * 0.18; hz = Math.sin(bt * 2) * 0.08;
+        lax = -2.05 + Math.sin(bt) * 0.34; laz = -0.48 - Math.cos(halfBt) * 0.18;
+        rax = -2.05 + Math.sin(bt) * 0.34; raz = 0.48 + Math.cos(halfBt) * 0.18;
+        lex = -1.35 + Math.sin(bt) * 0.28;
+        rex = -1.35 + Math.sin(bt) * 0.28;
       } else if (style === 1) {
-        // Style 1: EDM Mainstage Hands-Up Euphoric Jump Wave
         const subPhrase = Math.floor((t + this.dancePhase * 0.5) / 3.8) % 2;
-        this.bodyPivot.position.y = -0.05 + bounce * 0.075;
-        this.leftLegPivot.rotation.x = Math.sin(halfBt) * 0.22;
-        this.rightLegPivot.rotation.x = -Math.sin(halfBt) * 0.22;
-        this.leftKneePivot.rotation.x = 0.18 + bounce * 0.32;
-        this.rightKneePivot.rotation.x = 0.18 + bounce * 0.32;
-        this.torso.rotation.set(0.04 + Math.sin(bt) * 0.06, Math.cos(quarterBt) * 0.18, Math.sin(halfBt) * 0.07);
-        this.headGroup.rotation.set(Math.sin(bt) * 0.15, Math.sin(halfBt) * 0.14, 0);
+        by = -0.05 + bounce * 0.075;
+        llx = Math.sin(halfBt) * 0.22;
+        rlx = -Math.sin(halfBt) * 0.22;
+        lkx = 0.18 + bounce * 0.32;
+        rkx = 0.18 + bounce * 0.32;
+        tx = 0.04 + Math.sin(bt) * 0.06; ty = Math.cos(quarterBt) * 0.18; tz = Math.sin(halfBt) * 0.07;
+        hx = Math.sin(bt) * 0.15; hy = Math.sin(halfBt) * 0.14;
         if (subPhrase === 0) {
-          this.leftArmPivot.rotation.set(-2.45 + Math.sin(bt) * 0.26, 0, 0.26 + Math.cos(halfBt) * 0.18);
-          this.rightArmPivot.rotation.set(-2.45 - Math.sin(bt) * 0.26, 0, -0.26 - Math.cos(halfBt) * 0.18);
-          this.leftElbowPivot.rotation.x = -0.45;
-          this.rightElbowPivot.rotation.x = -0.45;
+          lax = -2.45 + Math.sin(bt) * 0.26; laz = -0.26 - Math.cos(halfBt) * 0.18;
+          rax = -2.45 - Math.sin(bt) * 0.26; raz = 0.26 + Math.cos(halfBt) * 0.18;
+          lex = -0.45; rex = -0.45;
         } else {
-          this.rightArmPivot.rotation.set(-2.55 + Math.sin(bt) * 0.3, 0, -0.22);
-          this.rightElbowPivot.rotation.x = -0.35;
-          this.leftArmPivot.rotation.set(-1.15 + Math.cos(bt) * 0.42, 0, 0.34);
-          this.leftElbowPivot.rotation.x = -1.25;
+          rax = -2.55 + Math.sin(bt) * 0.3; raz = 0.22; rex = -0.35;
+          lax = -1.15 + Math.cos(bt) * 0.42; laz = -0.34; lex = -1.25;
         }
       } else if (style === 2) {
-        // Style 2: Bollywood Club Groove & Smooth Hip Thumka Sway
         const hip = Math.sin(halfBt);
-        this.bodyPivot.position.y = -0.04 + bounce * 0.045;
-        this.leftLegPivot.rotation.set(Math.sin(halfBt) * 0.16, 0, Math.max(0, hip) * 0.12);
-        this.rightLegPivot.rotation.set(-Math.sin(halfBt) * 0.16, 0, -Math.max(0, -hip) * 0.12);
-        this.leftKneePivot.rotation.x = 0.24 + (1 - bounce) * 0.18;
-        this.rightKneePivot.rotation.x = 0.24 + bounce * 0.18;
-        this.torso.rotation.set(0.05, hip * 0.24, -hip * 0.14);
-        this.headGroup.rotation.set(Math.sin(bt) * 0.07, -hip * 0.18, hip * 0.10);
-        this.leftArmPivot.rotation.set(-0.62 + Math.cos(halfBt) * 0.25, 0.25, 0.42);
-        this.leftElbowPivot.rotation.x = -1.32;
-        this.rightArmPivot.rotation.set(-1.72 + Math.sin(bt) * 0.32, -0.2, -0.34 + Math.cos(halfBt) * 0.24);
-        this.rightElbowPivot.rotation.x = -0.78 + Math.sin(halfBt) * 0.25;
+        by = -0.04 + bounce * 0.045;
+        llx = Math.sin(halfBt) * 0.16; llz = -Math.max(0, hip) * 0.12;
+        rlx = -Math.sin(halfBt) * 0.16; rlz = Math.max(0, -hip) * 0.12;
+        lkx = 0.24 + (1 - bounce) * 0.18;
+        rkx = 0.24 + bounce * 0.18;
+        tx = 0.05; ty = hip * 0.24; tz = -hip * 0.14;
+        hx = Math.sin(bt) * 0.07; hy = -hip * 0.18; hz = hip * 0.10;
+        lax = -0.62 + Math.cos(halfBt) * 0.25; lay = 0.25; laz = -0.42; lex = -1.32;
+        rax = -1.72 + Math.sin(bt) * 0.32; ray = -0.2; raz = 0.34 + Math.cos(halfBt) * 0.24;
+        rex = -0.78 + Math.sin(halfBt) * 0.25;
       } else if (style === 3) {
-        // Style 3: Hip-Hop Milly Rock & Heavy Staggered Bounce
         const lean = Math.sin(halfBt);
-        this.bodyPivot.position.y = -0.07 + bounce * 0.065;
-        this.leftLegPivot.rotation.set(-0.18 + Math.sin(halfBt) * 0.24, 0, 0.14);
-        this.rightLegPivot.rotation.set(-0.18 - Math.sin(halfBt) * 0.24, 0, -0.14);
-        this.leftKneePivot.rotation.x = 0.36 + bounce * 0.26;
-        this.rightKneePivot.rotation.x = 0.36 + bounce * 0.26;
-        this.torso.rotation.set(0.14 + Math.sin(bt) * 0.09, lean * 0.26, lean * 0.10);
-        this.headGroup.rotation.set(-0.08 + Math.sin(bt) * 0.18, lean * 0.15, 0);
-        this.leftArmPivot.rotation.set(-1.05 + lean * 0.55, 0.35 * lean, 0.32);
-        this.rightArmPivot.rotation.set(-1.05 - lean * 0.55, 0.35 * lean, -0.32);
-        this.leftElbowPivot.rotation.x = -1.15 - Math.cos(bt) * 0.28;
-        this.rightElbowPivot.rotation.x = -1.15 + Math.cos(bt) * 0.28;
+        by = -0.07 + bounce * 0.065;
+        llx = -0.18 + Math.sin(halfBt) * 0.24; llz = -0.14;
+        rlx = -0.18 - Math.sin(halfBt) * 0.24; rlz = 0.14;
+        lkx = 0.36 + bounce * 0.26;
+        rkx = 0.36 + bounce * 0.26;
+        tx = 0.14 + Math.sin(bt) * 0.09; ty = lean * 0.26; tz = lean * 0.10;
+        hx = -0.08 + Math.sin(bt) * 0.18; hy = lean * 0.15;
+        lax = -1.05 + lean * 0.55; lay = 0.35 * lean; laz = -0.32;
+        rax = -1.05 - lean * 0.55; ray = 0.35 * lean; raz = 0.32;
+        lex = -1.15 - Math.cos(bt) * 0.28;
+        rex = -1.15 + Math.cos(bt) * 0.28;
       } else if (style === 4) {
-        // Style 4: Crisp Club Footwork Shuffle & Two-Step Groove
         const step = Math.sin(bt);
         const side = Math.cos(halfBt);
-        this.bodyPivot.position.y = -0.045 + Math.abs(Math.cos(bt)) * 0.06;
-        this.leftLegPivot.rotation.set(step * 0.36, 0, Math.max(0, side) * 0.22);
-        this.rightLegPivot.rotation.set(-step * 0.36, 0, -Math.max(0, -side) * 0.22);
-        this.leftKneePivot.rotation.x = Math.max(0.08, -step * 0.52);
-        this.rightKneePivot.rotation.x = Math.max(0.08, step * 0.52);
-        this.torso.rotation.set(0.08, side * 0.22, -side * 0.06);
-        this.headGroup.rotation.set(Math.sin(bt) * 0.10, -side * 0.14, 0);
-        this.leftArmPivot.rotation.set(-0.82 - step * 0.38, 0, 0.22);
-        this.rightArmPivot.rotation.set(-0.82 + step * 0.38, 0, -0.22);
-        this.leftElbowPivot.rotation.x = -1.42;
-        this.rightElbowPivot.rotation.x = -1.42;
+        by = -0.045 + Math.abs(Math.cos(bt)) * 0.06;
+        llx = step * 0.36; llz = -Math.max(0, side) * 0.22;
+        rlx = -step * 0.36; rlz = Math.max(0, -side) * 0.22;
+        lkx = Math.max(0.08, -step * 0.52);
+        rkx = Math.max(0.08, step * 0.52);
+        tx = 0.08; ty = side * 0.22; tz = -side * 0.06;
+        hx = Math.sin(bt) * 0.10; hy = -side * 0.14;
+        lax = -0.82 - step * 0.38; laz = -0.22; lex = -1.42;
+        rax = -0.82 + step * 0.38; raz = 0.22; rex = -1.42;
       } else {
-        // Style 5: Smooth VIP Bottle-Table Chill Groove & Vibe
-        this.bodyPivot.position.y = -0.025 + bounce * 0.032;
-        this.leftLegPivot.rotation.x = Math.sin(halfBt) * 0.12;
-        this.rightLegPivot.rotation.x = -Math.sin(halfBt) * 0.12;
-        this.leftKneePivot.rotation.x = 0.14 + bounce * 0.14;
-        this.rightKneePivot.rotation.x = 0.14 + bounce * 0.14;
-        this.torso.rotation.set(0.03, Math.sin(halfBt) * 0.16, Math.cos(halfBt) * 0.08);
-        this.headGroup.rotation.set(Math.sin(bt) * 0.14, Math.sin(halfBt) * 0.16, Math.sin(quarterBt) * 0.06);
-        this.leftArmPivot.rotation.set(-0.88, 0, 0.18);
-        this.leftElbowPivot.rotation.x = -1.35;
-        this.rightArmPivot.rotation.set(-1.35 + Math.sin(bt) * 0.28, 0, -0.28 + Math.cos(halfBt) * 0.18);
-        this.rightElbowPivot.rotation.x = -0.85 + Math.sin(halfBt) * 0.22;
+        by = -0.025 + bounce * 0.032;
+        llx = Math.sin(halfBt) * 0.12;
+        rlx = -Math.sin(halfBt) * 0.12;
+        lkx = 0.14 + bounce * 0.14;
+        rkx = 0.14 + bounce * 0.14;
+        tx = 0.03; ty = Math.sin(halfBt) * 0.16; tz = Math.cos(halfBt) * 0.08;
+        hx = Math.sin(bt) * 0.14; hy = Math.sin(halfBt) * 0.16; hz = Math.sin(quarterBt) * 0.06;
+        lax = -0.88; laz = -0.18; lex = -1.35;
+        rax = -1.35 + Math.sin(bt) * 0.28; raz = 0.28 + Math.cos(halfBt) * 0.18;
+        rex = -0.85 + Math.sin(halfBt) * 0.22;
       }
     } else if (state === 'dj_mix') {
-      // DJ spinning turntables & touching studio headphone cue on beat!
       const bt = t * (128 / 60 * Math.PI);
-      this.bodyPivot.position.y = Math.abs(Math.sin(bt)) * 0.03;
-      this.torso.rotation.x = 0.1;
-      this.headGroup.rotation.x = Math.sin(bt) * 0.15;
-      this.headGroup.rotation.y = Math.sin(bt * 0.5) * 0.18;
-      this.leftArmPivot.rotation.set(-1.45, 0, 0.22);
-      this.leftElbowPivot.rotation.x = -1.55;
-      this.rightArmPivot.rotation.set(-0.98 + Math.sin(bt * 0.8) * 0.18, 0, -0.18 + Math.cos(bt * 1.4) * 0.22);
-      this.rightElbowPivot.rotation.x = -0.78;
+      by = Math.abs(Math.sin(bt)) * 0.03;
+      tx = 0.1;
+      hx = Math.sin(bt) * 0.15; hy = Math.sin(bt * 0.5) * 0.18;
+      lax = -1.45; laz = -0.18; lex = -1.55;
+      rax = -0.98 + Math.sin(bt * 0.8) * 0.18; raz = 0.18 + Math.cos(bt * 1.4) * 0.22;
+      rex = -0.78;
     } else if (state === 'bartender_pour') {
-      this.torso.rotation.x = 0.04;
-      this.leftArmPivot.rotation.set(-0.72, 0, 0.16);
-      this.leftElbowPivot.rotation.x = -0.88;
-      this.rightArmPivot.rotation.set(-0.95 + Math.sin(t * 5.2) * 0.24, 0, -0.14);
-      this.rightElbowPivot.rotation.x = -1.05 + Math.cos(t * 5.2) * 0.22;
-      this.headGroup.rotation.y = Math.sin(t * 0.7) * 0.22;
+      tx = 0.04;
+      lax = -0.72; laz = -0.16; lex = -0.88;
+      rax = -0.95 + Math.sin(t * 5.2) * 0.24; raz = 0.14;
+      rex = -1.05 + Math.cos(t * 5.2) * 0.22;
+      hy = Math.sin(t * 0.7) * 0.22;
     } else {
-      const b = Math.sin(this.animTime * 0.25);
-      this.leftLegPivot.rotation.x = 0;
-      this.rightLegPivot.rotation.x = 0;
-      this.leftArmPivot.rotation.x = b * 0.04;
-      this.rightArmPivot.rotation.x = -b * 0.04;
-      this.leftArmPivot.rotation.z = 0.1;
-      this.rightArmPivot.rotation.z = -0.1;
-      this.headGroup.rotation.x = b * 0.03;
+      // Natural human breathing + gentle asymmetric weight-shift idle (arms hang cleanly outside hips!)
+      const breath = Math.sin(t * 1.85);
+      const sway = Math.sin(t * 0.65);
+      by = breath * 0.006;
+      tx = 0.015 + breath * 0.014;
+      tz = sway * 0.014;
+      llz = -0.022 - Math.max(0, sway) * 0.012;
+      rlz = 0.022 + Math.max(0, -sway) * 0.012;
+      lkx = 0.03 + Math.max(0, sway) * 0.04;
+      rkx = 0.03 + Math.max(0, -sway) * 0.04;
+      lax = 0.02 + breath * 0.022;
+      rax = 0.02 - breath * 0.022;
+      lex = -0.18 + breath * 0.025;
+      rex = -0.17 - breath * 0.025;
+      laz = -0.045;
+      raz = 0.045;
+      hx = breath * 0.022;
+      hy = Math.sin(t * 0.48) * 0.065;
     }
 
+    // Smoothly damp joint targets toward target pose (preserves realistic muscle inertia!)
+    const p = this._pose;
+    const L = THREE.MathUtils.lerp;
+    p.by = L(p.by, by, damp); p.brx = L(p.brx, brx, damp);
+    p.tx = L(p.tx, tx, damp); p.ty = L(p.ty, ty, damp); p.tz = L(p.tz, tz, damp);
+    p.hx = L(p.hx, hx, damp); p.hy = L(p.hy, hy, damp); p.hz = L(p.hz, hz, damp);
+    p.llx = L(p.llx, llx, damp); p.llz = L(p.llz, llz, damp); p.lkx = L(p.lkx, lkx, damp);
+    p.rlx = L(p.rlx, rlx, damp); p.rlz = L(p.rlz, rlz, damp); p.rkx = L(p.rkx, rkx, damp);
+    p.lax = L(p.lax, lax, damp); p.lay = L(p.lay, lay, damp); p.laz = L(p.laz, laz, damp); p.lex = L(p.lex, lex, damp);
+    p.rax = L(p.rax, rax, damp); p.ray = L(p.ray, ray, damp); p.raz = L(p.raz, raz, damp); p.rex = L(p.rex, rex, damp);
+
+    this.bodyPivot.position.y = p.by;
+    this.bodyPivot.rotation.x = p.brx;
+    this.torso.rotation.set(p.tx, p.ty, p.tz);
+    this.leftLegPivot.rotation.set(p.llx, lly, p.llz);
+    this.rightLegPivot.rotation.set(p.rlx, rly, p.rlz);
+    this.leftKneePivot.rotation.x = p.lkx;
+    this.rightKneePivot.rotation.x = p.rkx;
+    this.leftArmPivot.rotation.set(p.lax, p.lay, p.laz);
+    this.rightArmPivot.rotation.set(p.rax, p.ray, p.raz);
+    this.leftElbowPivot.rotation.x = p.lex;
+    this.rightElbowPivot.rotation.x = p.rex;
+    this.headGroup.rotation.set(p.hx, p.hy, p.hz);
+
     // Apply Realistic Human Body Language Overlays when standing/chatting/sitting
-    const inMotion = state === 'walk' || state === 'run' || state === 'swim' || state === 'dive' || state === 'pedal' || state === 'hug' || state === 'kiss' || state === 'beg' || state === 'aarti' || state === 'namaste' || state === 'dance' || state === 'dj_mix' || state === 'bartender_pour';
+    const inMotion = state === 'walk' || state === 'run' || state === 'jump' || state === 'land' || state === 'swim' || state === 'dive' || state === 'pedal' || state === 'hug' || state === 'kiss' || state === 'beg' || state === 'aarti' || state === 'namaste' || state === 'dance' || state === 'dj_mix' || state === 'bartender_pour';
     if (!inMotion && (this.gesture || this.isSpeaking)) {
       const g = this.gesture || (this.isSpeaking ? 'explain' : null);
       if (g === 'namaste') {
@@ -1134,10 +1089,11 @@ export class CharacterRig {
         this.torso.rotation.x = 0.09;
         this.headGroup.rotation.x = 0.22 + Math.sin(t * 2.4) * 0.04;
       } else if (g === 'wave') {
-        this.rightArmPivot.rotation.set(-0.45, 0, -2.25 + Math.sin(t * 7.2) * 0.28);
-        this.leftArmPivot.rotation.set(0.06, 0, 0.12);
-        this.headGroup.rotation.z = 0.09;
-        this.headGroup.rotation.x = -0.05;
+        this.rightArmPivot.rotation.set(0.28, 0, -2.35 + Math.sin(t * 6.5) * 0.24);
+        this.rightElbowPivot.rotation.x = -0.46;
+        this.leftArmPivot.rotation.set(0.04, 0, -0.06);
+        this.headGroup.rotation.z = 0.08;
+        this.headGroup.rotation.x = -0.04;
       } else if (g === 'nod_listen') {
         this.leftArmPivot.rotation.set(-0.22, 0, 0.14);
         this.rightArmPivot.rotation.set(-0.36, 0, 0.10);
@@ -1169,7 +1125,6 @@ export class CharacterRig {
         this.rightArmPivot.rotation.set(-0.62, 0, 0.30);
         this.leftArmPivot.rotation.set(-0.18, 0, 0.12);
       } else {
-        // Conversational open-hand explain gesture
         this.leftArmPivot.rotation.set(-0.75 + Math.sin(t * 3.3) * 0.28, 0, 0.24 + Math.cos(t * 2.5) * 0.12);
         this.rightArmPivot.rotation.set(-0.80 - Math.sin(t * 3.3) * 0.28, 0, -0.24 - Math.sin(t * 2.5) * 0.12);
         this.headGroup.rotation.y = Math.sin(t * 2.0) * 0.11;
@@ -1184,11 +1139,16 @@ export class CharacterRig {
       this.rightArmPivot.rotation.z = -0.22;
     }
 
-    // Live Lip-Sync Mouth Movement during SpeechSynthesis
-    if (this.mouthMesh && this.isSpeaking) {
-      const open = 1.0 + Math.abs(Math.sin(t * 14.5) * Math.cos(t * 6.2)) * 2.1;
-      this.mouthMesh.scale.set(0.95 + Math.sin(t * 10) * 0.18, open, 1);
-      this.headGroup.rotation.x += Math.sin(t * 5.8) * 0.04;
+    // Natural Lip-Sync Mouth Movement during SpeechSynthesis
+    if (this.mouthMesh) {
+      if (this.isSpeaking) {
+        this.mouthMesh.visible = true;
+        const open = 0.95 + Math.abs(Math.sin(t * 14.5) * Math.cos(t * 6.2)) * 1.9;
+        this.mouthMesh.scale.set(0.95 + Math.sin(t * 10) * 0.14, open, 0.9);
+        this.headGroup.rotation.x += Math.sin(t * 5.8) * 0.04;
+      } else {
+        this.mouthMesh.visible = this.currentMood !== 'neutral';
+      }
     }
   }
 }
