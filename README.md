@@ -1,4 +1,4 @@
-# Chandil Chronicles — Jeet & Riya 3D Open World
+# Chandil Chronicles — Jeet babu 3D Open World
 
 A browser-based 3D open-world co-op & romantic story game built with **Three.js**, **Vite**, and **PeerJS (WebRTC)**, designed for **Jeet (18)** and **Riya (19)** to play together online or solo with an AI partner.
 
