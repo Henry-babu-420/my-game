@@ -24,6 +24,7 @@ export class HUDManager {
     if (clearWm) {
       clearWm.onclick = () => {
         this.waypointPos = null;
+        this.waypointName = '';
         if (this.worldMapStatus) this.worldMapStatus.textContent = 'GPS Waypoint cleared.';
         if (typeof this._onWaypointSelect === 'function') this._onWaypointSelect(null, null);
         if (this._lastWorldMapState) this.drawWorldMap(this._lastWorldMapState);
@@ -53,6 +54,20 @@ export class HUDManager {
     this.interactLabel = document.getElementById('interact-label');
     this.vehicleHud = document.getElementById('vehicle-hud');
     this.vehicleHint = document.getElementById('vehicle-hint');
+    this.rideCamBar = document.getElementById('ride-cam-bar');
+    this.rideCamTitle = document.getElementById('ride-cam-title');
+    this.btnRideCenter = document.getElementById('btn-ride-center');
+    this.btnRideExit = document.getElementById('btn-ride-exit');
+    this._onRideCamSelect = null;
+    this._onRideCenter = null;
+    this._onRideExit = null;
+    if (this.rideCamBar) {
+      this.rideCamBar.querySelectorAll('.rc-btn[data-rcam]').forEach((btn) => {
+        btn.onclick = () => this._onRideCamSelect?.(btn.dataset.rcam);
+      });
+    }
+    if (this.btnRideCenter) this.btnRideCenter.onclick = () => this._onRideCenter?.();
+    if (this.btnRideExit) this.btnRideExit.onclick = () => this._onRideExit?.();
     this.vehName = document.getElementById('veh-name');
     this.vehSpeed = document.getElementById('veh-speed');
     this.vehAltWrap = document.getElementById('veh-alt-wrap');
@@ -123,13 +138,11 @@ export class HUDManager {
     this.fadeSub = document.getElementById('fade-sub');
     this.damageVignette = document.getElementById('damage-vignette');
 
-    this.touchControls = document.getElementById('touch-controls');
+    this.btnMusicToggle = document.getElementById('btn-music-toggle');
     this.waypointPos = null;
+    this.waypointName = '';
+    this.waypointRadius = 12;
     this.setupTabs();
-
-    if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
-      this.touchControls.classList.remove('hidden');
-    }
   }
 
   setupTabs() {
@@ -256,15 +269,72 @@ export class HUDManager {
     } else if (isAir) {
       this.vehAlt.textContent = Math.max(0, Math.round(vehicle.group.position.y));
       this.vehicleHint.textContent = vehicle.type === 'heli'
-        ? 'HELI: [SPACE / E / SHIFT] Fly Up  •  [Q / C] Descend  •  [WASD] Fly  •  [V] Cockpit Cam  •  [F] Exit'
-        : `${vehicle.type === 'jet' ? 'EXEC JET' : 'PLANE'}: [W] Accelerate  •  [SPACE / E] Pull Up  •  [Q / C] Nose Down  •  [V] Cockpit Cam  •  [F] Exit`;
+        ? 'HELI: [E / SPACE] Fly Up  •  [Q / C] Descend  •  [WASD] Fly  •  [V] Cockpit Cam  •  [F] Exit'
+        : `${vehicle.type === 'jet' ? 'EXEC JET' : 'PLANE'}: [E / W] Takeoff & Fly Up  •  [Q / C] Nose Down  •  [V] Cockpit Cam  •  [F] Exit`;
     } else if (vehicle.type === 'boat') {
       this.vehicleHint.textContent = 'BOAT: [W / S] Throttle  •  [A / D] Steer  •  [SPACE] Brake  •  [F] Exit / Dive';
+    } else if (vehicle.type === 'truck') {
+      this.vehicleHint.textContent = 'TRUCK: [WASD] Drive  •  [SPACE] Air Brake  •  [H] Highway Air Horn  •  [F] Exit';
+    } else if (vehicle.type === 'auto') {
+      this.vehicleHint.textContent = 'AUTO RICKSHAW: [WASD] Drive  •  [SPACE] Brake  •  [H] Klaxon Horn  •  [F] Exit';
     } else {
       this.vehicleHint.textContent = '[WASD] Drive  •  [SPACE] Brake  •  [H] Horn / Siren  •  [F] Exit';
     }
     this.vehHpFill.style.width = `${Math.max(0, vehicle.hp)}%`;
     this.vehHpFill.style.background = vehicle.hp > 35 ? '#5ca96c' : '#d9483b';
+  }
+
+  setAmusementRideCallbacks({ onCam, onCenter, onExit } = {}) {
+    this._onRideCamSelect = onCam || null;
+    this._onRideCenter = onCenter || null;
+    this._onRideExit = onExit || null;
+  }
+
+  updateAmusementRideHUD(rideState, camMode = 'chase', rideInfo = null) {
+    if (!this.rideCamBar) return;
+    if (!rideState) {
+      this.rideCamBar.classList.add('hidden');
+      return;
+    }
+    this.rideCamBar.classList.remove('hidden');
+    if (this.rideCamTitle) {
+      if (rideState.type === 'coaster' && rideInfo) {
+        if (rideInfo.mode === 'BOARDING') {
+          this.rideCamTitle.textContent = `🐉 BOARDING ${rideInfo.stationTimer}s • 5 ROUNDS • DRAG 360°`;
+        } else if (rideInfo.mode === 'RIDING') {
+          const curR = Math.min(rideInfo.roundsTarget || 5, (rideInfo.roundsDone || 0) + 1);
+          this.rideCamTitle.textContent = `🐉 ROUND ${curR} / ${rideInfo.roundsTarget || 5} • 🔒 DRAG 360°`;
+        } else if (rideInfo.mode === 'FINISHED') {
+          this.rideCamTitle.textContent = '🎉 5 ROUNDS COMPLETE • STATION STOP';
+        } else {
+          this.rideCamTitle.textContent = '🐉 DRAGON COASTER • DRAG 360°';
+        }
+      } else {
+        const names = {
+          coaster: '🐉 DRAGON COASTER',
+          ferris: '🎡 CHANDIL EYE 360°',
+          pirate: '🚢 PIRATE SHIP',
+          drop_tower: '⬇️ FREEFALL TOWER',
+          carousel: '🎠 ROYAL CAROUSEL',
+          swinger: '🌪️ WAVE SWINGER',
+          bumper_car: '🚗 BUMPER CAR',
+          ranger_360: '🛸 360° SKY SCREAMER',
+        };
+        this.rideCamTitle.textContent = `${names[rideState.type] || '🎢 360° RIDE'} • DRAG 360°`;
+      }
+    }
+    if (this.btnRideExit) {
+      if (rideState.type === 'coaster' && rideInfo?.exitLocked) {
+        this.btnRideExit.textContent = rideInfo.mode === 'BOARDING'
+          ? `🔒 Wait ${rideInfo.stationTimer}s`
+          : `🔒 Locked (R${Math.min(5, (rideInfo.roundsDone || 0) + 1)}/5)`;
+      } else {
+        this.btnRideExit.textContent = 'Exit [F]';
+      }
+    }
+    this.rideCamBar.querySelectorAll('.rc-btn[data-rcam]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.rcam === camMode);
+    });
   }
 
   setInteractPrompt(show, label = '', key = 'E') {
@@ -327,8 +397,23 @@ export class HUDManager {
     }
   }
 
-  setLiveMicHUD() {
-    // Mic removed: character sound stays active without mic indicators
+  setPartnerFollowUI() {}
+
+  setWaypointStatus(zone, playerPos = null) {
+    if (!zone) {
+      this.waypointPos = null;
+      this.waypointName = '';
+      this.waypointRadius = 12;
+      if (this.worldMapStatus) this.worldMapStatus.textContent = 'No active GPS waypoint. Select a location or click map!';
+      if (this.minimapWpDist) this.minimapWpDist.classList.add('hidden');
+      return;
+    }
+    this.waypointName = zone.name || 'GPS Pin';
+    this.waypointRadius = Math.max(10, zone.radius || 12);
+    if (this.worldMapStatus) {
+      const d = playerPos ? ` • ${Math.round(Math.hypot(zone.pos.x - playerPos.x, zone.pos.z - playerPos.z))}m away` : '';
+      this.worldMapStatus.textContent = `📍 GPS Target: ${this.waypointName}${d}`;
+    }
   }
 
   setDialogueMood(moodLabel) {
@@ -377,8 +462,18 @@ export class HUDManager {
     return this.djMenuModal ? !this.djMenuModal.classList.contains('hidden') : false;
   }
 
-  openDJMenu(tracks = [], activeIndex = 0, onSelect = null, onClose = null) {
+  openDJMenu(tracks = [], activeIndex = 0, onSelect = null, onClose = null, opts = {}) {
     if (!this.djMenuModal || !this.djPlaylistEl) return;
+    const headSpan = typeof this.djMenuModal.querySelector === 'function'
+      ? this.djMenuModal.querySelector('.modal-head span')
+      : null;
+    const subP = typeof this.djMenuModal.querySelector === 'function'
+      ? this.djMenuModal.querySelector('.modal-sub')
+      : null;
+    const doneBtn = document.getElementById('dj-menu-done');
+    if (headSpan) headSpan.textContent = opts.header || '🎧 DJ KABIR • CLUB CHANDIL PLAYLIST';
+    if (subP) subP.textContent = opts.subtitle || 'Sequential auto-loop (1 → 5) chal raha hai. Apni pasand ke kisi bhi gaane par click karein:';
+    if (doneBtn) doneBtn.textContent = opts.doneLabel || 'Back to Dance Floor [ESC]';
     this._djTracksRef = tracks;
     this._onDJMenuSelect = onSelect;
     this._onDJMenuClose = onClose;
@@ -556,14 +651,18 @@ export class HUDManager {
 
     // 2. Bathymetric Blue Chandil Dam Reservoir, Spillway Basin & Flowing Subarnarekha River
     drawRect(0, -492, 1220, 540, '#0c4e8f');
-    drawRect(0, -405, 1160, 390, '#0e5ca8');
-    drawRect(0, -238, 1080, 46, '#1b79cf'); // Shallow shoreline shelf
+    drawRect(-18.5, -432, 493, 424, '#0e5ca8');
+    drawRect(-18.5, -238, 488, 36, '#1b79cf'); // Shallow shoreline shelf
     drawRect(-24, -176, 198, 48, '#1b7ad0');
     drawRect(-24, -184, 176, 22, '#3ba1ee'); // Spillway whitewater eddy
     drawRect(-94, 178, 22, 685, '#1974c7'); // Subarnarekha River bank channel
     drawRect(-94, 178, 13, 685, '#298ee2'); // Center stream
 
-    // Chandil Dam Wall & 10 Spillway Sluice Gate Bays + Boat Marina
+    // Chandil Dam Wall, Left/Right Retaining Wing Walls, 10 Spillway Sluice Gate Bays & Boat Marina
+    drawRect(-219.5, -220.75, 113, 12.5, '#6e7680');
+    drawRect(-268, -255, 16, 62, '#6e7680');
+    drawRect(200.5, -220.75, 75, 12.5, '#6e7680');
+    drawRect(230, -253, 16, 58, '#6e7680');
     drawRect(0, -210, 336, 24, '#6e7680');
     drawRect(0, -210, 332, 14, '#8e96a0');
     for (let g = -72; g <= 72; g += 16) {
@@ -708,6 +807,34 @@ export class HUDManager {
     ctx.strokeStyle = '#ff38ca';
     ctx.lineWidth = 1.4;
     ctx.strokeRect(sx(-242) - 32 * scale, sz(198) - 34 * scale, 64 * scale, 68 * scale);
+
+    // Chandil Aqua World Mega Water Park (West Resort District -242, 70)
+    drawRect(-242, 70, 86, 106, '#cbb99e');
+    drawRect(-263, 91, 34, 51, '#0ea5e9');
+    drawRect(-263, 110, 34, 14, '#0284c7');
+    drawRect(-264, 51, 36, 15, '#22d3ee');
+    drawRect(-276, 35, 12, 15, '#22d3ee');
+    drawRect(-220, 37, 32, 22, '#38bdf8');
+    drawCircle(-221, 84, 17, '#0ea5e9', '#bae6fd', 1.4);
+    drawCircle(-221, 84, 11, '#3b7d3e');
+    drawRect(-262, 37, 12, 10, '#facc15');
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(sx(-242) - 43 * scale, sz(70) - 53 * scale, 86 * scale, 106 * scale);
+
+    // Chandil 360° Mega Amusement Park (Near Mandir: North Plot 147..253 + z=260 Tunnel Overpass + South Plot 267..333)
+    drawRect(230, 200, 86, 105, '#cfc1ab');
+    drawRect(230, 300, 86, 65, '#cfc1ab');
+    drawRect(230, 260, 64, 21, '#94a3b8'); // z=260 Sky-Park Overpass Bridge
+    drawCircle(252, 188, 9.5, '#0ea5e9', '#fde047', 1.3); // Ferris Wheel
+    drawCircle(207, 299, 6.4, '#dc2626', '#fde047', 1.2); // Royal Carousel
+    drawRect(252, 296, 19, 15.6, '#1e293b'); // Bumper Cars Arena
+    ctx.strokeStyle = '#f43f5e';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(sx(192), sz(158), 76 * scale, 170 * scale);
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(sx(230) - 43 * scale, sz(240) - 93 * scale, 86 * scale, 186 * scale);
   }
 
   _renderWorldCartography(ctx, sx, sz, scale, { partnerPos, zones = [], npcs = [], wanted = 0, trainSys = null, playerPos = null } = {}) {
@@ -843,10 +970,12 @@ export class HUDManager {
       ['CHANDIL JN.', -340, 62, '#fbbf24'],
       ['CLUB CHANDIL VIP', -242, 245, '#ff8bec'],
       ['OYO #104', -125, 118, '#fca5a5'],
-      ["JEET'S HOME", -65, -45, '#fde68a'],
-      ["RIYA'S HOUSE", 75, -52, '#fbcfe8'],
+      ['WEST VILLA', -65, -45, '#fde68a'],
+      ['UPPER VILLA', 75, -52, '#fbcfe8'],
       ['S.S. +2 HIGH SCHOOL', 0, 268, '#d9f99d'],
       ['AYODHYA RAM MANDIR', 230, 114, '#fed7aa'],
+      ['360° AMUSEMENT PARK', 230, 240, '#fde047'],
+      ['AQUA WORLD WATER PARK', -242, 14, '#38bdf8'],
     ];
     ctx.font = 'bold 10px "Segoe UI", Arial, sans-serif';
     ctx.textAlign = 'center';
@@ -1009,7 +1138,7 @@ export class HUDManager {
     const ctx = this.mctx;
     const W = this.minimap.width;
     const H = this.minimap.height;
-    const scale = 0.30; // high-clarity tactical radar scale
+    const scale = 0.24; // wide radar framing inside compact minimap box
 
     ctx.fillStyle = '#131d16';
     ctx.fillRect(0, 0, W, H);
@@ -1037,6 +1166,38 @@ export class HUDManager {
     this._renderWorldCartography(ctx, sx, sz, scale, { partnerPos, zones, npcs, wanted, trainSys, playerPos });
 
     ctx.restore();
+
+    // Directional edge pointer on minimap ring when active GPS waypoint lies outside radar bounds
+    if (this.waypointPos && playerPos) {
+      const dxw = (this.waypointPos.x - playerPos.x) * scale;
+      const dzw = (this.waypointPos.z - playerPos.z) * scale;
+      const c = Math.cos(playerYaw);
+      const s = Math.sin(playerYaw);
+      const rx = dxw * c - dzw * s;
+      const ry = dxw * s + dzw * c;
+      const edgeR = W / 2 - 14;
+      const distPx = Math.hypot(rx, ry);
+      if (distPx > edgeR) {
+        const ang = Math.atan2(ry, rx);
+        const ex = W / 2 + Math.cos(ang) * edgeR;
+        const ey = H / 2 + Math.sin(ang) * edgeR;
+        ctx.save();
+        ctx.translate(ex, ey);
+        ctx.rotate(ang);
+        ctx.fillStyle = '#ffd15c';
+        ctx.strokeStyle = '#0c1118';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(7, 0);
+        ctx.lineTo(-5, -5);
+        ctx.lineTo(-2.5, 0);
+        ctx.lineTo(-5, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
 
     // True North 'N' Compass Indicator + Subtle Cardinal Ticks on Outer Bezel
     const nAng = playerYaw - Math.PI / 2;

@@ -115,7 +115,7 @@ export class NPCDialogueEngine {
   }
 
   speakReply(text, role, mood, npcCtx = {}) {
-    if (!this.sound || typeof this.sound.speakPhrase !== 'function') return;
+    if (!this.sound || !this.sound.characterVoiceEnabled || typeof this.sound.speakPhrase !== 'function') return;
     const gender = this._resolveGender(role, npcCtx);
     const baseRate = gender === 'female' ? 0.98 : 0.96;
     this.sound.speakPhrase(text, {
@@ -124,6 +124,7 @@ export class NPCDialogueEngine {
       rate: baseRate,
       volume: 0.94,
       rig: npcCtx.rig || null,
+      isCharacter: true,
     });
   }
 
@@ -131,8 +132,10 @@ export class NPCDialogueEngine {
     const text = (rawInput || '').trim();
     const lower = text.toLowerCase();
     const { role = 'student', id = 'npc', name = 'Friend', room = null, concept = null, rig = null } = npcCtx;
-    const playerName = gameState.localChar === 'riya' ? 'Riya' : 'Jeet';
-    const partnerName = gameState.localChar === 'riya' ? 'Jeet' : 'Riya';
+    const playerName = (gameState.playerName && String(gameState.playerName).trim())
+      || (gameState.localChar === 'riya' ? 'Female Partner' : 'Male Partner');
+    const partnerName = (gameState.partnerName && String(gameState.partnerName).trim())
+      || (gameState.localChar === 'riya' ? 'Male Partner' : 'Female Partner');
     const gender = this._resolveGender(role, npcCtx);
     const partnerNearby = !!gameState.partnerNearby;
     const timeStr = gameState.timeStr || '';
@@ -352,6 +355,13 @@ export class NPCDialogueEngine {
     } else if (role === 'club_dancer') {
       mood = 'happy';
       reply = `Whoa ${playerName}! Kya beat chal rahi hai yaar — dance floor pe aao aur saath mein naacho!`;
+    } else if (id === 'wp_lifeguard' || id === 'wp_ride_op' || id === 'wp_juice_raju') {
+      mood = 'happy';
+      reply = id === 'wp_lifeguard'
+        ? `Hey ${playerName}! Tsunami Wave Pool, Lazy River tubes aur sabhi 4 water slides full safe aur active hain!`
+        : id === 'wp_ride_op'
+          ? `Arey ${playerName}! Express Lift [E] lekar 14.5m tower par jao aur King Cobra Yellow Spiral ya Blue Tsunami ride karo!`
+          : `Welcome ${playerName}! Thandi Mango Lassi, Nimbu Pani ya Coconut Water ke liye counter par [E] dabao!`;
     }
 
     // 6. JEET / RIYA FAMILY, FRIENDS, STUDENTS & OYO MANAGER (Natural conversation — zero echo!)
@@ -387,22 +397,22 @@ export class NPCDialogueEngine {
         mood = 'happy';
         if (asksMoney) {
           cashDelta = 100;
-          reply = `Yeh lo beta ${playerName}, 100 rupees rakho, dukan aur college ke liye kaam aayenge!`;
+          reply = `Yeh lo ${playerName}, 100 rupees rakho, bazaar aur campus ke liye kaam aayenge!`;
         } else if (asksWork) {
           reply = id === 'jeet_papa'
-            ? `Main fruit ki dukan par fresh aam aur seb bech raha hoon beta, jab tak tum baat karoge main yahi khada hoon.`
-            : `Main ghar ka kaam dekh rahi hoon beta, tumhare liye garama garam khana bana rahi thi.`;
+            ? `Main fruit stall par fresh aam aur seb bech raha hoon, mast din hai aaj.`
+            : `Main ghar ka kaam dekh rahi hoon, garam khana taiyaar hai.`;
         } else {
           reply = id === 'jeet_papa'
-            ? `Haan beta Jeet, main yahin hoon! Bolo aaj college kaisa raha ya dukan mein kuchh batana hai?`
-            : `Haan beta Jeet, main sun rahi hoon! Bolo khana khaoge ya kahan jaane ka plan hai?`;
+            ? `Hello ${playerName}, aaj Chandil ghumne ka kya plan hai?`
+            : `Hello ${playerName}, ghar aur bazaar mein sab badhiya hai!`;
         }
       } else if (role === 'family_riya') {
         mood = 'happy';
         if (asksWork) {
-          reply = `Main ghar ke upar niche dhyan rakh rahi hoon, jab tak tum baat karoge main yahin hoon.`;
+          reply = `Main villa par aaram se ghar dekh rahi hoon, upper lounge bilkul saaf hai.`;
         } else {
-          reply = `Haan beta, sab badhiya hai ghar mein! Bolo kya baat karni hai tumhe?`;
+          reply = `Hello ${playerName}, sab badhiya hai yahan! Chandil ghumo aaram se.`;
         }
       } else if (isGreeting) {
         mood = 'happy';

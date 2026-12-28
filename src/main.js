@@ -18,7 +18,6 @@ class ChandilGame {
     this.canvas = document.getElementById('game-canvas');
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.highFxMode = false;
     this.flightLookTimer = 0;
     this.trainLookTimer = 0;
     this.airCockpitCam = false;
@@ -29,13 +28,32 @@ class ChandilGame {
     this._camFocus = new THREE.Vector3();
     this._camTarget = new THREE.Vector3();
     this._tmpFlyVec = new THREE.Vector3();
+    this._tmpTrainCam = new THREE.Vector3();
+    this._tmpShadowAhead = new THREE.Vector3();
+    this._tmpOyoPos = new THREE.Vector3(-118.5, 0, 111);
+    this._tmpFruitPos = new THREE.Vector3(-67, 0, -13);
+    this._tmpScubaPos = new THREE.Vector3(-130, 14.9, -240);
+    this._tmpWorkA = new THREE.Vector3();
+    this._tmpWorkB = new THREE.Vector3();
+    this._tmpWorkC = new THREE.Vector3();
+    this._tmpWorkD = new THREE.Vector3();
+    this._tmpWorkE = new THREE.Vector3();
     this._partnerHomeTarget = new THREE.Vector3(76, 4.4, -36);
+    this._partnerSeatTmp = new THREE.Vector3();
+    this._partnerProbeA = new THREE.Vector3();
+    this._partnerProbeB = new THREE.Vector3();
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.45, 1450);
+    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.45, 1650);
 
     this.sound = new SoundEngine();
     this.lighting = new LightingEngine(this.scene, this.renderer, { graphicsMode: 'smooth' });
+    this.lighting.setupPostProcessing(this.camera);
+    this._camProjScreenMat = new THREE.Matrix4();
+    this._camFrustum = new THREE.Frustum();
+    this._frustumCenter = new THREE.Vector3();
+    this._frustumSphere = new THREE.Sphere();
+    this._frustumCulled = [];
     this.sky = this.lighting.sky;
     this.map = new ChandilMap(this.scene, this.sky);
     this.particles = new ParticleFX(this.scene);
@@ -46,6 +64,8 @@ class ChandilGame {
     this.npcAI = new NPCDialogueEngine(this.sound);
 
     this.localChar = 'jeet';
+    this.playerName = '';
+    this.partnerCustomName = '';
     this.playMode = 'host';
     this.started = false;
     this._djMenuDismissedNear = false;
@@ -78,6 +98,10 @@ class ChandilGame {
       trainLz: 0,
       trainSeat: null,
       trainCamMode: 'interior',
+      waterSlideState: null,
+      waterTubeState: null,
+      amusementRideState: null,
+      amusementCamMode: 'chase',
       flightIdx: -1,
       flightLx: 0,
       flightLz: 0,
@@ -98,6 +122,11 @@ class ChandilGame {
       targetPos: new THREE.Vector3(6, 0, 175),
       targetYaw: 0,
       remoteActive: false,
+      followMode: 'stay', // 'stay' (at home) | 'follow' (smart AI companion)
+      aiState: 'HOME_IDLE',
+      stuckTimer: 0,
+      lastProgressPos: new THREE.Vector3(6, 0, 175),
+      steerBias: 1,
       romanceAnimTimer: 0,
       romanceAnimName: null,
       attentionTimer: 0,
@@ -136,6 +165,9 @@ class ChandilGame {
     this.camYaw = 0;
     this.camPitch = 0.28;
     this.camDist = 6.2;
+    this.rideLookYaw = 0;
+    this.rideLookPitch = 0;
+    this.rideOrbitDist = 11.0;
     this.lastTime = performance.now();
     this.shakeTimer = 0;
 
@@ -158,13 +190,12 @@ class ChandilGame {
       onChatEnter: () => this.sendCustomChat(),
       onDialogueEnter: (msg) => this.submitNPCDialogue(msg),
       onActionKey: (code) => this.handleActionKey(code),
-      onTouchAction: (code) => {
-        if (code === 'KeyE') this.handleInteract();
-        if (code === 'KeyF') this.toggleVehicle();
-        if (code === 'KeyR') this.hud.toggleRomanceMenu(undefined, this.isInPrivateRoom());
-      },
       onCameraDrag: (dx, dy) => this.applyCameraDrag(dx, dy),
       onCameraZoom: (deltaY) => {
+        if (this.player.amusementRideState) {
+          this.rideOrbitDist = THREE.MathUtils.clamp(this.rideOrbitDist + deltaY * 0.006, 4.5, 28);
+          return;
+        }
         const inAirMode = this.player.flightIdx >= 0 || this.player.vehicle?.type === 'plane' || this.player.vehicle?.type === 'jet' || this.player.vehicle?.type === 'heli';
         this.camDist = THREE.MathUtils.clamp(this.camDist + deltaY * 0.005, 2.4, inAirMode ? 22 : 14);
       },
@@ -175,7 +206,16 @@ class ChandilGame {
     this.bindLobbyEvents();
     this.inputController.bind();
     this.bindUIEvents();
-    window.addEventListener('resize', () => this.onResize());
+    this._onWindowResize = () => this.onResize();
+    this._onVisibilityChange = () => this.sound.handleVisibilityChange(document.hidden);
+    this._onBeforeUnload = () => {
+      this.mp.destroy();
+      this.sound.cleanup();
+      this.inputController.unbind();
+    };
+    window.addEventListener('resize', this._onWindowResize);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this._onVisibilityChange);
+    window.addEventListener('beforeunload', this._onBeforeUnload);
 
     requestAnimationFrame((t) => this.loop(t));
   }
@@ -213,6 +253,11 @@ class ChandilGame {
       ['car', new THREE.Vector3(-313, 0, 82), 0.0, 'CHANDIL JN. TAXI SEDAN', { paintColor: 0xd9a424 }],
       ['cycle', new THREE.Vector3(-172, 0, -118), Math.PI / 2, 'DAM LAKE TOUR CYCLE'],
       ['car', new THREE.Vector3(-124, 0, 128), 0.0, 'OYO ROMANTIC SWIFT', { paintColor: 0x992233 }],
+      ['auto', new THREE.Vector3(-46.5, 0, -11.6), Math.PI / 2, 'CHANDIL BAZAAR BAJAJ AUTO'],
+      ['auto', new THREE.Vector3(-29.5, 0, -64.0), Math.PI / 2, 'DAM STATION BAJAJ AUTO'],
+      ['auto', new THREE.Vector3(-15.5, 0, 148.2), Math.PI / 2, 'COLLEGE GATE BAJAJ AUTO'],
+      ['truck', new THREE.Vector3(52.0, 0, 11.0), Math.PI / 2, 'TATA 1613 HIGHWAY TRUCK (NH-32)'],
+      ['truck', new THREE.Vector3(-313.8, 0, 127.5), 0.0, 'ASHOK LEYLAND CARGO TRUCK (CHANDIL JN.)', { paintColor: 0x1d4e89 }],
     ];
     this.vehicles = specs.map(([t, pos, yaw, name, opts]) => new Vehicle(this.scene, t, pos, yaw, name, opts));
   }
@@ -232,29 +277,64 @@ class ChandilGame {
     const mJoin = document.getElementById('mode-join');
     const mSolo = document.getElementById('mode-solo');
     const roomBox = document.getElementById('room-config-box');
+    const roomInp = document.getElementById('room-code-input');
+    const pinInp = document.getElementById('room-pin-input');
+    const statusEl = document.getElementById('lobby-status');
+    const updateLobbyValidation = () => {
+      if (!statusEl) return;
+      if (this.playMode === 'solo') {
+        statusEl.textContent = 'Solo + AI Partner mode selected — no room setup required.';
+        return;
+      }
+      const res = this.mp.validateCredentials(roomInp?.value, pinInp?.value);
+      statusEl.textContent = res.ok
+        ? (this.playMode === 'host'
+          ? `Ready to host room "${res.roomCode}"! Share Code + PIN with partner.`
+          : `Ready to join room "${res.roomCode}"!`)
+        : res.error;
+    };
+    if (roomInp) roomInp.addEventListener('input', updateLobbyValidation);
+    if (pinInp) pinInp.addEventListener('input', updateLobbyValidation);
+
     const setMode = (m) => {
       this.playMode = m;
       mHost.classList.toggle('active', m === 'host');
       mJoin.classList.toggle('active', m === 'join');
       mSolo.classList.toggle('active', m === 'solo');
       roomBox.classList.toggle('hidden', m === 'solo');
+      updateLobbyValidation();
     };
     mHost.onclick = () => setMode('host');
     mJoin.onclick = () => setMode('join');
     mSolo.onclick = () => setMode('solo');
 
-    document.getElementById('btn-launch').onclick = () => this.startGame();
+    document.getElementById('btn-launch').onclick = () => {
+      if (this.playMode !== 'solo') {
+        const res = this.mp.validateCredentials(roomInp?.value, pinInp?.value);
+        if (!res.ok) {
+          if (statusEl) statusEl.textContent = res.error;
+          return;
+        }
+      }
+      this.startGame();
+    };
   }
 
   startGame() {
+    if (this.started) return;
     this.sound.init();
     this.sound.warmUpSpeech();
     this.sound.warmUpVandeAudio();
     this.sound.warmUpRamBhajanAudio();
     this.sound.warmUpDJTracks();
+    this.sound.warmUpWaterParkTracks();
     this.sound.setDJTrackChangeListener((track, idx) => {
       this.map.djClub?.setDJTrackTitle(track.number, track.title);
-      this.hud.updateDJMenuActive(idx, this.sound.djPlaylist);
+      if (this._activeDJVenue === 'club') this.hud.updateDJMenuActive(idx, this.sound.djPlaylist);
+    });
+    this.sound.setWaterParkTrackChangeListener((track, idx) => {
+      this.map.waterPark?.setDJTrackTitle(track.number, track.title);
+      if (this._activeDJVenue === 'waterpark') this.hud.updateDJMenuActive(idx, this.sound.wpPlaylist);
     });
     this.hud.showHUD();
     this.started = true;
@@ -272,7 +352,13 @@ class ChandilGame {
       shadowsEnabled: this.renderer.shadowMap.enabled,
       shadowType: this.renderer.shadowMap.type,
       toneMapping: this.renderer.toneMapping,
-      renderStats: {
+      toneMappingExposure: Number(this.renderer.toneMappingExposure.toFixed(2)),
+      fogDensity: this.scene.fog?.density ?? 0,
+      shadowMapSize: this.sky?.sunLight?.shadow?.mapSize?.x ?? 0,
+      shadowBias: this.sky?.sunLight?.shadow?.bias ?? 0,
+      shadowNormalBias: this.sky?.sunLight?.shadow?.normalBias ?? 0,
+      postFX: this.lighting.getPostFXDebugState?.() || null,
+      renderStats: this.lighting.getSceneRenderStats?.() || {
         calls: this.renderer.info.render.calls,
         triangles: this.renderer.info.render.triangles,
         programs: this.renderer.info.programs?.length || 0,
@@ -294,6 +380,12 @@ class ChandilGame {
       flights: this.map.airportTraffic ? this.map.airportTraffic.getDebugState() : null,
       partnerPos: { x: Number(this.partner.pos.x.toFixed(2)), y: Number(this.partner.pos.y.toFixed(2)), z: Number(this.partner.pos.z.toFixed(2)) },
       partnerRemote: !!this.partner.remoteActive,
+      partnerFollow: this.partner.followMode,
+      partnerAIState: this.partner.aiState,
+      mpConnected: !!this.mp.connected,
+      mpPingMs: this.mp.pingMs,
+      waypointName: this.hud.waypointName || null,
+      hasWaypoint: !!this.hud.waypointPos,
       forwardHoldTime: Number(this.forwardHoldTime.toFixed(2)),
       hp: this.player.hp,
       cash: this.player.cash,
@@ -302,6 +394,18 @@ class ChandilGame {
       vehicle: this.player.vehicle ? { name: this.player.vehicle.name, type: this.player.vehicle.type, speed: Number(this.player.vehicle.speed.toFixed(2)), sirenOn: this.player.vehicle.sirenOn } : null,
       sound: this.sound.getDebugState(),
       djClubFX: this.map.djClub?.getFXDebugState?.() || null,
+      waterPark: this.map.waterPark?.getDebugState?.() || null,
+      wpMusic: {
+        playing: !!this.sound.wpPlaying,
+        gain: Number((this.sound.wpMusicGain || 0).toFixed(3)),
+        trackNumber: (this.sound.wpTrackIndex || 0) + 1,
+        trackCount: this.sound.wpPlaylist?.length || 0,
+      },
+      amusementPark: this.map.amusementPark?.getDebugState?.() || null,
+      ridingWaterSlide: this.player.waterSlideState ? this.player.waterSlideState.slide.id : null,
+      ridingWaterTube: this.player.waterTubeState ? this.player.waterTubeState.tubeIdx : null,
+      ridingAmusementRide: this.player.amusementRideState ? this.player.amusementRideState.id : null,
+      amusementCamMode: this.player.amusementCamMode || 'chase',
       djMenuOpen: this.hud.isDJMenuOpen(),
       worldMapOpen: this.hud.isWorldMapOpen(),
       train: this.map.train ? this.map.train.getDebugState() : null,
@@ -313,9 +417,16 @@ class ChandilGame {
       } : null,
       waterLevel: this.map.getWaterLevel(this.player.pos.x, this.player.pos.z, this.player.pos.y),
     });
-    window.__chandilTeleport = (x, z, yaw = 0, camYaw = Math.PI, camPitch = 0.16, camDist = 6.5) => {
+    window.__chandilTeleport = (x, z, yaw = 0, camYaw = Math.PI, camPitch = 0.16, camDist = 6.5, hintY = null) => {
       this.player.sittingSpot = null;
-      const y = this.map.getSurfaceHeight(x, z, 3.0);
+      this.player.waterSlideState = null;
+      this.player.waterTubeState = null;
+      this.player.amusementRideState = null;
+      this.map.amusementPark?.onPlayerExitedRide?.('coaster');
+      this.hud.updateAmusementRideHUD?.(null);
+      this.camera.up.set(0, 1, 0);
+      const useHintY = hintY !== null ? hintY : ((z < -215) ? 18.5 : 3.0);
+      const y = this.map.getSurfaceHeight(x, z, useHintY);
       this.player.pos.set(x, y, z);
       this.player.yaw = yaw;
       this.camYaw = camYaw;
@@ -324,42 +435,63 @@ class ChandilGame {
       this.player.vy = 0;
       this.player.onGround = true;
       this.player.rig.group.position.copy(this.player.pos);
-      this.player.rig.group.rotation.y = yaw;
+      this.player.rig.group.rotation.set(0, yaw, 0);
+      this._camFocus?.set(x, y + 1.35, z);
+      this.updateCamera?.(1.0);
       return { x, y, z };
     };
 
+    const rawName = (document.getElementById('player-name-input')?.value || '').trim().slice(0, 18);
+    this.playerName = rawName;
+    this.partnerCustomName = '';
+
     const partnerChar = this.localChar === 'jeet' ? 'riya' : 'jeet';
-    this.player.rig = new CharacterRig(this.localChar, this.localChar === 'jeet' ? 'Jeet' : 'Riya', true);
-    this.partner.rig = new CharacterRig(partnerChar, partnerChar === 'jeet' ? 'Jeet' : 'Riya', false);
+    this.player.rig = new CharacterRig(this.localChar, this.getPlayerDisplayName(), true);
+    this.partner.rig = new CharacterRig(partnerChar, this.getPartnerDisplayName(), false);
+    this.partner.rig.setCastShadow(true);
 
     if (this.localChar === 'jeet') {
       this.player.pos.set(-62, 0, -14);
-      this.partner.pos.set(76, 4.4, -36); // Riya stays at her own house until GF joins online!
+      this.partner.pos.set(76, 4.4, -36); // Partner stays at Upper Villa until co-op join / Follow [B]
     } else {
       this.player.pos.set(76, 4.4, -36);
-      this.partner.pos.set(-62, 0, -14); // Jeet stays at his own house/shop until partner joins!
+      this.partner.pos.set(-62, 0, -14); // Partner stays at West Villa until co-op join / Follow [B]
     }
     this.partner.targetPos.copy(this.partner.pos);
 
     this.scene.add(this.player.rig.group);
     this.scene.add(this.partner.rig.group);
 
-    const roomCode = document.getElementById('room-code-input').value || 'JEETRIYA05';
+    const roomCode = document.getElementById('room-code-input').value || 'COUPLE05';
     const pin = document.getElementById('room-pin-input').value || '0505';
+    this.hud.setPartnerFollowUI(this.partner.followMode, false);
 
     this.mp.start(
-      { mode: this.playMode, roomCode, pin, localChar: this.localChar },
+      { mode: this.playMode, roomCode, pin, localChar: this.localChar, playerName: this.getPlayerDisplayName() },
       (status, text) => {
+        if (status === 'offline' || status === 'error') {
+          this.partner.remoteActive = false;
+          this.partner.vehicleIdx = -1;
+          this.partner.isPassenger = false;
+          for (const v of this.vehicles) v.remoteControlled = false;
+          this.hud.setPartnerFollowUI(this.partner.followMode, false);
+        } else if (status === 'online') {
+          this.hud.setPartnerFollowUI(this.partner.followMode, true);
+        }
         this.hud.toast(text);
         const coopInfo = document.getElementById('phone-coop-info');
         coopInfo.innerHTML = '';
         const c1 = document.createElement('div');
         c1.className = 'story-card active';
+        const dYou = document.createElement('div');
+        dYou.style.cssText = 'color:#d6a44e;font-weight:700;margin-bottom:4px;';
+        dYou.textContent = `You: ${this.getPlayerDisplayName()} • Partner: ${this.getPartnerDisplayName()}`;
+        c1.appendChild(dYou);
         const strong1 = document.createElement('strong');
-        strong1.textContent = `Private Room: ${roomCode}`;
+        strong1.textContent = `Private Room: ${this.mp.roomCode || roomCode}`;
         const dPin = document.createElement('div');
         dPin.style.cssText = 'color:#a4adb6;margin-top:4px;';
-        dPin.textContent = `Secret PIN: ${pin}`;
+        dPin.textContent = `Secret PIN: ${this.mp.pin || pin}`;
         const dStat = document.createElement('div');
         dStat.style.cssText = 'color:#d6a44e;margin-top:4px;';
         dStat.textContent = `Status: ${text}`;
@@ -375,16 +507,31 @@ class ChandilGame {
 
     this.syncObjectiveUI();
     this.refreshPhoneUI();
-    this.hud.toast(`Welcome to Chandil, ${this.localChar === 'jeet' ? 'Jeet (18)' : 'Riya (19)'}!`);
+    this.hud.toast(`Welcome to Chandil, ${this.getPlayerDisplayName()}!`);
+  }
+
+  getPlayerDisplayName() {
+    if (this.playerName && this.playerName.trim()) return this.playerName.trim();
+    return this.localChar === 'riya' ? 'Female Partner' : 'Male Partner';
+  }
+
+  getPartnerDisplayName() {
+    if (this.partnerCustomName && this.partnerCustomName.trim()) return this.partnerCustomName.trim();
+    return this.localChar === 'riya' ? 'Male Partner' : 'Female Partner';
   }
 
   handleNetworkMessage(msg) {
     if (msg.type === 'hello') {
       this.partner.remoteActive = true;
+      if (msg.name && String(msg.name).trim()) {
+        this.partnerCustomName = String(msg.name).trim().slice(0, 18);
+        this.partner.rig?.setLabelText?.(this.partnerCustomName);
+        this.refreshPhoneUI();
+      }
       if (msg.char === this.localChar) {
-        this.hud.toast(`Heads up: Both picked ${msg.char.toUpperCase()}! Rejoin as the other character for Jeet & Riya pair.`);
+        this.hud.toast(`Heads up: Both picked ${msg.char.toUpperCase()}! Pick Male & Female across both devices for a couple pair.`);
       } else {
-        this.hud.toast('Partner joined the same Chandil world!');
+        this.hud.toast(`${this.getPartnerDisplayName()} joined your Chandil world!`);
       }
       // Send our current open-world Day/Night & OYO state if host
       if (this.playMode === 'host') {
@@ -413,10 +560,11 @@ class ChandilGame {
       if (msg.vehIdx >= 0 && !msg.isPass && this.vehicles[msg.vehIdx]) {
         const v = this.vehicles[msg.vehIdx];
         v.remoteControlled = true;
-        v.group.position.set(msg.vx, msg.vy, msg.vz);
-        v.group.rotation.y = msg.vyaw;
-        v.group.rotation.x = msg.vrx || 0;
-        v.group.rotation.z = msg.vrz || 0;
+        v.group.position.lerp(this._tmpFlyVec.set(msg.vx, msg.vy, msg.vz), 0.45);
+        const yDiff = Math.atan2(Math.sin(msg.vyaw - v.group.rotation.y), Math.cos(msg.vyaw - v.group.rotation.y));
+        v.group.rotation.y += yDiff * 0.45;
+        v.group.rotation.x = THREE.MathUtils.lerp(v.group.rotation.x, msg.vrx || 0, 0.45);
+        v.group.rotation.z = THREE.MathUtils.lerp(v.group.rotation.z, msg.vrz || 0, 0.45);
         v.speed = msg.vspd || 0;
         if (v.type === 'police') v.sirenOn = !!msg.vsiren;
       }
@@ -430,7 +578,7 @@ class ChandilGame {
       this.applyStoryEvent(msg.event, msg.data, true);
     } else if (msg.type === 'consent_req') {
       const label = this.actionLabel(msg.action);
-      const partnerName = this.localChar === 'jeet' ? 'Riya' : 'Jeet';
+      const partnerName = this.getPartnerDisplayName();
       this.hud.showConsentPrompt(
         `${partnerName} wants to ${label}`,
         `Do you both want to share "${label}" right now?`,
@@ -452,7 +600,41 @@ class ChandilGame {
     }
   }
 
+  setAmusementCamMode(mode) {
+    if (!this.player.amusementRideState) return;
+    const allowed = ['chase', 'pov', 'free360'];
+    const nextMode = allowed.includes(mode) ? mode : 'chase';
+    this.player.amusementCamMode = nextMode;
+    this.rideLookYaw = 0;
+    this.rideLookPitch = 0;
+    if (nextMode === 'free360') {
+      const xf = this.player.amusementRideState._lastTransform || this.map.amusementPark?.getRideTransform?.(this.player.amusementRideState);
+      if (xf?.fwd) {
+        this.camYaw = Math.atan2(-xf.fwd.x, -xf.fwd.z) + 0.55;
+      }
+      this.camPitch = 0.28;
+    }
+    this.hud.updateAmusementRideHUD?.(this.player.amusementRideState, nextMode);
+    const msg = {
+      chase: '🎥 Wide Ride Chase Cam (Drag 360° • [V] Switch • [F] Exit)',
+      pov: '🎢 360° Seat POV! (Drag Mouse/Touch Look 360° • [C] Center • [V] Switch)',
+      free360: '🌐 360° Free Orbit View! (Drag Anywhere 360° • Scroll Zoom • [C] Center)',
+    };
+    this.hud.toast(msg[nextMode]);
+  }
+
   applyCameraDrag(dx, dy) {
+    if (this.player.amusementRideState) {
+      if (this.player.amusementCamMode === 'free360') {
+        this.camYaw -= dx * 0.007;
+        this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.0055, -1.05, 1.25);
+      } else {
+        this.rideLookYaw -= dx * 0.007;
+        this.rideLookPitch = THREE.MathUtils.clamp(this.rideLookPitch + dy * 0.0055, -1.05, 1.15);
+      }
+      this.freeLookHoldTimer = 2.6;
+      return;
+    }
     this.camYaw -= dx * 0.0065;
     this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.0055, -1.15, 1.25);
     this.freeLookHoldTimer = 2.6;
@@ -463,7 +645,16 @@ class ChandilGame {
   handleActionKey(code) {
     if (code === 'KeyF') this.toggleVehicle();
     else if (code === 'KeyE') this.handleInteract();
-    else if (code === 'KeyV' && this.player.flightIdx >= 0) {
+    else if (code === 'KeyV' && this.player.amusementRideState) {
+      const order = ['chase', 'pov', 'free360'];
+      const cur = order.includes(this.player.amusementCamMode) ? this.player.amusementCamMode : 'chase';
+      this.setAmusementCamMode(order[(order.indexOf(cur) + 1) % order.length]);
+    } else if (code === 'KeyC' && this.player.amusementRideState) {
+      this.rideLookYaw = 0;
+      this.rideLookPitch = 0;
+      if (this.player.amusementCamMode === 'free360') this.camPitch = 0.28;
+      this.hud.toast('🎯 360° Ride Camera Centered!');
+    } else if (code === 'KeyV' && this.player.flightIdx >= 0) {
       const order = ['window', 'sky', 'wingcam', 'exterior'];
       const nxt = order[(order.indexOf(this.player.flightCamMode) + 1) % order.length];
       this.player.flightCamMode = nxt;
@@ -522,6 +713,16 @@ class ChandilGame {
   }
 
   bindUIEvents() {
+    this.hud.setAmusementRideCallbacks?.({
+      onCam: (m) => this.setAmusementCamMode(m),
+      onCenter: () => {
+        this.rideLookYaw = 0;
+        this.rideLookPitch = 0;
+        if (this.player.amusementCamMode === 'free360') this.camPitch = 0.28;
+        this.hud.toast('🎯 360° Ride Camera Centered!');
+      },
+      onExit: () => this.toggleVehicle(),
+    });
     if (this.hud.interactPrompt) {
       this.hud.interactPrompt.onclick = () => {
         if (!this.started) return;
@@ -530,20 +731,7 @@ class ChandilGame {
         else this.handleInteract();
       };
     }
-    this.hud.setWaypointCallback((zone) => {
-      if (!zone) {
-        this.hud.waypointPos = null;
-        this.beaconMesh.visible = false;
-      } else {
-        const y = this.map.getSurfaceHeight(zone.pos.x, zone.pos.z, 0);
-        const wp = new THREE.Vector3(zone.pos.x, y, zone.pos.z);
-        this.hud.waypointPos = wp;
-        this.beaconMesh.position.set(wp.x, wp.y + 0.15, wp.z);
-        this.beaconMesh.visible = true;
-        this.sound.playSmsPing();
-        this.hud.toast(`GPS set to ${zone.name}`);
-      }
-    });
+    this.hud.setWaypointCallback((zone) => this.setGPSWaypoint(zone));
     document.getElementById('btn-phone').onclick = () => {
       this.hud.togglePhone();
       this.refreshPhoneUI();
@@ -551,28 +739,32 @@ class ChandilGame {
     document.getElementById('close-phone').onclick = () => this.hud.togglePhone(false);
     document.getElementById('btn-romance').onclick = () => this.hud.toggleRomanceMenu(undefined, this.isInPrivateRoom());
     document.getElementById('close-romance').onclick = () => this.hud.toggleRomanceMenu(false);
-    document.getElementById('btn-touch-toggle').onclick = () => {
-      document.getElementById('touch-controls').classList.toggle('hidden');
-    };
-    const sfxBtn = document.getElementById('btn-sfx-toggle');
-    if (sfxBtn) {
-      sfxBtn.onclick = () => {
-        this.sound.init();
-        const isMuted = this.sound.toggleMute();
-        sfxBtn.textContent = isMuted ? 'Muted' : 'SFX On';
-        this.hud.toast(isMuted ? 'Audio Muted' : 'Realistic Sound Engine Enabled (Loud)');
+    const fxBtn = document.getElementById('btn-fx-toggle');
+    if (fxBtn) {
+      const syncFxBtn = () => {
+        const high = this.lighting.graphicsMode === 'high';
+        fxBtn.classList.toggle('active', high);
+        fxBtn.textContent = high ? 'High FX: On' : 'High FX: Off';
+      };
+      syncFxBtn();
+      fxBtn.onclick = () => {
+        const nextMode = this.lighting.graphicsMode === 'high' ? 'smooth' : 'high';
+        this.lighting.setGraphicsMode(nextMode);
+        this.lighting.update(0, this.player.pos, this.player.inWater);
+        syncFxBtn();
+        this.hud.toast(nextMode === 'high' ? 'High FX Enabled (GTAO + Selective HDR Bloom + FXAA)' : 'Smooth Mode Enabled (Hardware AA + Fast Shadow Pipeline)');
       };
     }
-    const gfxBtn = document.getElementById('btn-gfx-toggle');
-    gfxBtn.onclick = () => {
-      this.highFxMode = !this.highFxMode;
-      if (this.highFxMode && !this.lighting.composer) {
-        this.lighting.setupPostProcessing(this.camera);
-      }
-      this.lighting.setGraphicsMode(this.highFxMode ? 'high' : 'smooth');
-      gfxBtn.textContent = this.highFxMode ? 'High FX' : 'Smooth';
-      this.hud.toast(this.highFxMode ? 'High FX mode (SSAO + Bloom + FXAA + Soft Shadows) enabled' : 'Zero-Lag Smooth 60 FPS mode (Soft Shadows + HDRI PBR) enabled');
-    };
+
+    const musicBtn = document.getElementById('btn-music-toggle');
+    if (musicBtn) {
+      musicBtn.onclick = () => {
+        this.sound.init();
+        const isMusicMuted = this.sound.toggleMusicMute();
+        musicBtn.textContent = isMusicMuted ? 'Music Off' : 'Music On';
+        this.hud.toast(isMusicMuted ? 'Background & Club Music Muted' : 'Background & Club Music Enabled');
+      };
+    }
 
     document.getElementById('chat-send').onclick = () => this.sendCustomChat();
 
@@ -615,9 +807,7 @@ class ChandilGame {
     const txt = inp.value.trim();
     if (!txt) return;
     inp.value = '';
-    const reply = this.localChar === 'jeet'
-      ? 'Achha suno, college ya Chandil Dam pe milte hain!'
-      : 'Haan bilkul! Main aa rahi hoon.';
+    const reply = 'Sure! Let’s meet at Chandil Dam, Water Park, or the Theme Park!';
     this.story.advanceChatDay(txt, reply, this.mp.connected);
     this.sound.playSmsPing();
     if (this.mp.connected) this.mp.send({ type: 'sms', text: txt });
@@ -648,7 +838,7 @@ class ChandilGame {
       return;
     }
     if (action === 'room_rest' && !this.isInPrivateRoom()) {
-      this.hud.toast('OYO Suite #104 ya Riya ke Upper Room mein jao!');
+      this.hud.toast('OYO Suite #104 ya Upper Villa Lounge mein jao!');
       return;
     }
     if (this.mp.connected) {
@@ -662,7 +852,7 @@ class ChandilGame {
   performRomanceAction(action) {
     this.sound.playRomanceChime();
     if (action === 'compliment') {
-      this.hud.toast('Jeet & Riya shared sweet words together.');
+      this.hud.toast(`${this.getPlayerDisplayName()} & ${this.getPartnerDisplayName()} shared sweet words together.`);
       return;
     }
     if (action === 'room_rest') {
@@ -676,7 +866,7 @@ class ChandilGame {
     }
 
     // Position face-to-face closely & trigger animation
-    const dir = new THREE.Vector3().subVectors(this.partner.pos, this.player.pos);
+    const dir = this._tmpWorkA.subVectors(this.partner.pos, this.player.pos);
     dir.y = 0;
     if (dir.lengthSq() > 0.01) {
       this.player.yaw = Math.atan2(dir.x, dir.z);
@@ -775,12 +965,13 @@ class ChandilGame {
       }
       if (scRes.type === 'sit') {
         return {
+          key: 'F',
           label: scRes.label,
           action: () => {
             this.player.sittingSpot = scRes.spot;
             this.player.pos.set(scRes.spot.x, scRes.spot.y, scRes.spot.z);
             this.player.yaw = scRes.spot.yaw;
-            this.hud.toast(`Seated! Press [E] or move [WASD] to stand up.`);
+            this.hud.toast(`Seated! Press [F] or move [WASD] to stand up.`);
           },
         };
       }
@@ -802,16 +993,17 @@ class ChandilGame {
       };
     }
 
-    // 0.5. Railway Station, Airport Lounge & Club VIP Benches/Stools ([E] to Sit & Watch)
+    // 0.5. Railway Station, Airport Lounge & Club VIP Benches/Stools ([F] to Sit & Stand)
     const stSeat = this.map.getNearestStationSeat?.(p) || this.map.getNearestAirportSeat?.(p) || this.map.djClub?.getNearestSeat?.(p);
     if (stSeat) {
       return {
+        key: 'F',
         label: stSeat.label,
         action: () => {
           this.player.sittingSpot = stSeat;
           this.player.pos.set(stSeat.x, stSeat.y, stSeat.z);
           this.player.yaw = stSeat.yaw;
-          this.hud.toast('Seated! Press [E] or [WASD] to stand up.');
+          this.hud.toast('Seated! Press [F] or [WASD] to stand up.');
         },
       };
     }
@@ -828,31 +1020,133 @@ class ChandilGame {
       };
     }
 
+    // 0.65. Chandil Aqua World Water Park Rides, Express Lift, Float Tubes, Sun Loungers & Juice Bar
+    const wpAct = this.map.waterPark?.getNearestInteractable?.(p);
+    if (wpAct) {
+      const wpUseF = wpAct.type === 'slide' || wpAct.type === 'tube' || wpAct.type === 'lounger';
+      return {
+        key: wpUseF ? 'F' : 'E',
+        label: wpAct.label,
+        action: () => {
+          if (wpAct.type === 'slide') {
+            this.player.sittingSpot = null;
+            this.player.waterTubeState = null;
+            this.player.waterSlideState = { slide: wpAct.slide, u: 0.02, speed: 6.2, sprayTimer: 0 };
+            this.hud.toast(`🌊 Riding ${wpAct.slide.name}! [F] Exit`);
+          } else if (wpAct.type === 'tower_lift') {
+            this.player.pos.copy(wpAct.targetPos);
+            this.player.vy = 0;
+            this.player.onGround = true;
+            this.sound.playSmsPing();
+            this.hud.toast('🚀 Top Slide Launch Deck (14.5m)! Pick Yellow Spiral, Blue Tsunami or Red Racer & press [F]!');
+          } else if (wpAct.type === 'tube') {
+            this.player.sittingSpot = null;
+            this.player.waterSlideState = null;
+            this.player.waterTubeState = { tubeIdx: wpAct.tubeIdx };
+            this.sound.playSplash();
+            this.hud.toast('🛟 Floating on Lazy River Tube! [WASD] Paddle • [F] Hop Off');
+          } else if (wpAct.type === 'wp_dj') {
+            this.openWaterParkDJMenu();
+          } else if (wpAct.type === 'juice_bar') {
+            if (this.player.cash >= 40) this.player.cash -= 40;
+            this.player.hp = Math.min(100, this.player.hp + 25);
+            this.sound.playSmsPing();
+            this.hud.toast('🍹 Fresh Mango Lassi & Nimbu Pani! (-₹40, +25 HP)');
+          } else if (wpAct.type === 'lounger') {
+            this.player.sittingSpot = wpAct.spot;
+            this.player.pos.set(wpAct.spot.x, wpAct.spot.y, wpAct.spot.z);
+            this.player.yaw = wpAct.spot.yaw;
+            this.hud.toast('🏖️ Chilling on Poolside Sun Lounger! [F] or [WASD] Stand up.');
+          }
+        },
+      };
+    }
+
+    // 0.70. Chandil 360° Mega Amusement Park Rides, Coaster, Drivable Bumper Cars & Sky Cafe
+    const ampAct = this.map.amusementPark?.getNearestInteractable?.(p);
+    if (ampAct) {
+      const ampUseF = ampAct.type !== 'snack_kiosk';
+      return {
+        key: ampUseF ? 'F' : 'E',
+        label: ampAct.label,
+        action: () => {
+          if (ampAct.type === 'snack_kiosk') {
+            if (this.player.cash >= 30) this.player.cash -= 30;
+            this.player.hp = Math.min(100, this.player.hp + 30);
+            this.sound.playSmsPing();
+            this.hud.toast('🍿 Sky-Bridge Popcorn & Cold Drink! (-₹30, +30 HP)');
+          } else if (ampAct.type === 'bench') {
+            this.player.sittingSpot = ampAct.spot;
+            this.player.pos.set(ampAct.spot.x, ampAct.spot.y, ampAct.spot.z);
+            this.player.yaw = ampAct.spot.yaw;
+            this.hud.toast('🎡 Resting on Amusement Park Bench! [F] or [WASD] Stand up.');
+          } else if (ampAct.type === 'coaster') {
+            const res = this.map.amusementPark?.requestOrBoardCoaster?.();
+            if (!res?.boarded) {
+              this.sound.playSmsPing();
+              this.hud.toast(res?.message || '🐉 Coaster Station aa raha hai — thoda wait karein!', 3600);
+              return;
+            }
+            this.player.sittingSpot = null;
+            this.player.waterSlideState = null;
+            this.player.waterTubeState = null;
+            this.player.amusementRideState = res.act || ampAct;
+            this.player.amusementCamMode = 'chase';
+            this.rideLookYaw = 0;
+            this.rideLookPitch = 0;
+            this.hud.updateAmusementRideHUD?.(this.player.amusementRideState, 'chase', {
+              mode: 'BOARDING',
+              roundsDone: 0,
+              roundsTarget: 5,
+              stationTimer: res.stationTimer || 15,
+              exitLocked: true,
+            });
+            this.sound.playSmsPing();
+            this.hud.toast(`🐉 Seated in Front Dragon Seat! ${res.stationTimer || 15}s mein 5 Continuous Rounds shuru honge!`, 4000);
+          } else {
+            this.player.sittingSpot = null;
+            this.player.waterSlideState = null;
+            this.player.waterTubeState = null;
+            this.player.amusementRideState = ampAct;
+            this.player.amusementCamMode = 'chase';
+            this.rideLookYaw = 0;
+            this.rideLookPitch = 0;
+            this.hud.updateAmusementRideHUD?.(ampAct, 'chase');
+            this.sound.playSmsPing();
+            const hint = ampAct.type === 'bumper_car'
+              ? '🚗 Driving Neon Bumper Car! [WASD] Steer • Drag 360° • [V] Chase / POV / 360° View • [F] Exit'
+              : `🎢 Riding ${ampAct.label.replace(/\s*\[(E|F)\]/g, '')}! Drag 360° • [V] Chase / POV / 360° View • [F] Exit`;
+            this.hud.toast(hint);
+          }
+        },
+      };
+    }
+
     // 2. Nearby Partner & Town Characters (Open World)
     const partnerDist = p.distanceTo(this.partner.pos);
 
     // 3. OYO Reception Booking
-    if (p.distanceTo(new THREE.Vector3(-118.5, 0, 111)) < 4.8) {
+    if (p.distanceTo(this._tmpOyoPos) < 4.8) {
       return {
         label: this.story.oyoBooked ? 'OYO Suite #104 Booked (Enter Door)' : 'Rent OYO / PG Suite #104 (₹600)',
         action: () => this.bookOyoRoom(),
       };
     }
 
-    // 4. Papa's Fruit Shop Help (Earn Money)
-    if (p.distanceTo(new THREE.Vector3(-67, 0, -13)) < 4.5) {
+    // 4. Fruit Shop Help (Earn Money)
+    if (p.distanceTo(this._tmpFruitPos) < 4.5) {
       return {
-        label: "Help Jeet's Papa at Fruit Shop (+₹250)",
+        label: 'Help at Chandil Fruit Shop (+₹250)',
         action: () => {
           this.player.cash += 250;
           this.sound.playSmsPing();
-          this.hud.toast('Helped Papa sell fresh Chandil fruits! +₹250');
+          this.hud.toast('Sold fresh Chandil fruits at the stall! +₹250');
         },
       };
     }
 
     // 4.5. Dam Scuba Gear Station on West Abutment Marina Jetty
-    if (p.distanceTo(new THREE.Vector3(-130, 14.9, -240)) < 4.8) {
+    if (p.distanceTo(this._tmpScubaPos) < 4.8) {
       return {
         label: this.player.scubaEnabled ? 'Remove Scuba Diving Suit' : 'Wear Scuba Diving Gear (Dam Dive)',
         action: () => {
@@ -865,11 +1159,11 @@ class ChandilGame {
     }
 
     const pGender = this.localChar === 'jeet' ? 'female' : 'male';
-    // 5. Talk to Nearest Town / Partner Character (Auto Voice Reply!)
+    // 5. Partner Interaction (Silent visual gesture + romantic follow cue)
     if (partnerDist < 3.6) {
-      const pName = this.localChar === 'jeet' ? 'Riya' : 'Jeet';
+      const pName = this.getPartnerDisplayName();
       return {
-        label: `Talk with ${pName}`,
+        label: `Wave / Interact with ${pName}`,
         action: () => this.openLiveNPCDialogue({
           id: 'partner_hero',
           name: pName,
@@ -877,7 +1171,7 @@ class ChandilGame {
           gender: pGender,
           rig: this.partner.rig,
           _ref: this.partner,
-          talkLine: `Haan ${this.localChar === 'jeet' ? 'Jeet' : 'Riya'}! Bolo kahan ghumne chalein?`,
+          talkLine: `Hey ${this.getPlayerDisplayName()}! Press [R] for Couple Menu.`,
         }),
       };
     }
@@ -901,29 +1195,20 @@ class ChandilGame {
 
   openPrincipalDoorPermission() {
     this.sound.playDoorKnock();
-    const pName = this.localChar === 'riya' ? 'Riya' : 'Jeet';
     const prinNpc = this.map.schoolCampus?.specialNPCs.find((s) => s.id === 'principal') || {
       id: 'principal',
       name: 'Principal R.K. Sharma',
       role: 'principal',
     };
-    const line = `Yes ${pName}, please come in! Bahut achhe sanskar hain beta, office mein aao.`;
     this.map.schoolCampus?.grantPrincipalEntry();
     if (typeof prinNpc.attentionTimer === 'number') prinNpc.attentionTimer = 4.5;
     prinNpc.rig?.setMood?.('proud');
     prinNpc.rig?.triggerGesture?.('welcome', 2.8);
-    this.sound.speakPhrase(line, { gender: 'male', mood: 'proud', rate: 0.97, rig: prinNpc.rig || null });
-    this.hud.toast('Principal Sir ne permission de di — andar aa sakte ho!');
+    this.hud.toast('Principal Office door unlocked — you can walk inside!');
   }
 
   openCanteenGreetingAndMenu() {
-    const pName = this.localChar === 'riya' ? 'Riya' : 'Jeet';
-    const partnerName = this.localChar === 'riya' ? 'Jeet' : 'Riya';
     const partnerNear = this.player.pos.distanceTo(this.partner.pos) < 15.0;
-    const greeting = partnerNear
-      ? `Haan ${pName} beta! Arre ${partnerName} beti bhi saath aayi hai, dono batao aaj kya khaoge?`
-      : `Haan beta ${pName}, garama garam Samosa, Maggi aur Chai taiyaar hai, batao kya lagau?`;
-
     const ramesh = this.map.schoolCampus?.specialNPCs.find((s) => s.id === 'canteen_ramesh') || {
       id: 'canteen_ramesh',
       name: 'Ramesh Bhaiya (Canteen)',
@@ -932,7 +1217,6 @@ class ChandilGame {
     if (typeof ramesh.attentionTimer === 'number') ramesh.attentionTimer = 5.0;
     if (typeof ramesh.greetCooldown === 'number') ramesh.greetCooldown = 28;
     ramesh.rig?.triggerGesture?.('welcome', 2.8);
-    this.sound.speakPhrase(greeting, { gender: 'male', mood: 'happy', rate: 0.97, rig: ramesh.rig || null });
     this.openCanteenMenuPanel(partnerNear);
   }
 
@@ -946,14 +1230,13 @@ class ChandilGame {
       this.player.hp = Math.min(100, this.player.hp + item.hp);
       this.sound.playCanteenEat();
       this.hud.closeCanteenMenu();
-      const extra = partnerNear ? ` & shared with ${this.localChar === 'riya' ? 'Jeet' : 'Riya'}!` : '!';
-      this.sound.speakPhrase(`Yeh lo beta, garama garam ${item.name} enjoy karo!`, { gender: 'male', rate: 0.96 });
+      const extra = partnerNear ? ` & shared with ${this.getPartnerDisplayName()}!` : '!';
       this.hud.toast(`Ordered ${item.name} (-₹${item.price}, +${item.hp} HP)${extra}`);
     });
   }
 
   openLiveNPCDialogue(npc) {
-    // Voice-only natural character response (NO dialogue/Hello/Bye/Close popup menu on screen!)
+    // Silent visual gesture & interaction ONLY — zero character TTS voices!
     const mood = this.npcAI.getMood(npc.id) || 'happy';
     const ctx = {
       ...npc,
@@ -977,7 +1260,6 @@ class ChandilGame {
       this.sound.playTempleBell(0.95);
       npc.rig?.setMood?.('happy');
       npc.rig?.triggerGesture?.('namaste', 2.8);
-      this.npcAI.speakReply('Jai Shri Ram beta! Ram Lalla ki kripa aur prasad sada tumhare saath rahe.', 'pujari', 'happy', ctx);
       this.hud.toast('Shri Ram Lalla Aarti & Prasad! HP Restored 100%');
       return;
     }
@@ -987,11 +1269,10 @@ class ChandilGame {
         this.sound.playCoinDonate();
         npc.rig?.setMood?.('happy');
         npc.rig?.triggerGesture?.('namaste', 2.8);
-        this.npcAI.speakReply('Bhagwan Shri Ram aapka bhala karein babu, bahut dhanyawad.', 'beggar', 'happy', ctx);
         this.hud.toast(`Donated ₹20 to ${npc.name}`);
       } else {
         npc.rig?.triggerGesture?.('sad', 2.4);
-        this.npcAI.speakReply('Babu ji Shri Ram ke naam par thodi madad kar dijiye.', 'beggar', 'sad', ctx);
+        this.hud.toast(`Need ₹20 to donate to ${npc.name}`);
       }
       return;
     }
@@ -999,20 +1280,17 @@ class ChandilGame {
       this.map.schoolCampus?.grantPrincipalEntry();
       npc.rig?.setMood?.('proud');
       npc.rig?.triggerGesture?.('proud', 2.8);
-      this.npcAI.speakReply('Shabash beta! Roz samay par school aao aur man laga kar padho.', 'principal', 'proud', ctx);
+      this.hud.toast('Principal Office Unlocked!');
       return;
     }
-
-    let line = npc.talkLine || `${npc.name}: Sab badhiya chal raha hai!`;
-    if (npc.role === 'teacher' && npc.concept) {
-      line = `${npc.concept.subject} class mein aaj hum ${npc.concept.explain}`;
-    } else if (npc.role === 'partner') {
-      const pName = this.localChar === 'jeet' ? 'Jeet' : 'Riya';
-      line = `Hey ${pName}! Tumhe dekh kar bahut acha laga, sab badhiya hai na!`;
+    if (npc.role === 'partner') {
+      npc.rig?.setMood?.('happy');
+      npc.rig?.triggerGesture?.('wave', 2.5);
+      this.hud.toast(`${this.getPartnerDisplayName()}: Press [R] for Couple Actions!`);
+      return;
     }
     npc.rig?.setMood?.('happy');
     npc.rig?.triggerGesture?.(npc.role === 'police' || npc.role === 'bouncer' ? 'salute' : 'wave', 2.5);
-    this.npcAI.speakReply(line, npc.role, mood, ctx);
   }
 
   releaseActiveConversation() {
@@ -1034,7 +1312,7 @@ class ChandilGame {
 
   getVoiceCandidatePool() {
     const sc = this.map.schoolCampus;
-    const pName = this.localChar === 'jeet' ? 'Riya' : 'Jeet';
+    const pName = this.getPartnerDisplayName();
     const pGender = this.localChar === 'jeet' ? 'female' : 'male';
     return [
       {
@@ -1140,6 +1418,8 @@ class ChandilGame {
     liveRef.attentionTimer = 4.8;
     const res = this.npcAI.generateReply(ctx, userText, {
       localChar: this.localChar,
+      playerName: this.getPlayerDisplayName(),
+      partnerName: this.getPartnerDisplayName(),
       partnerNearby: this.player.pos.distanceTo(this.partner.pos) < 15.0,
       timeStr: this.sky.getFormattedTime(),
     });
@@ -1161,99 +1441,33 @@ class ChandilGame {
     if (this.familyGreetTimer < 0.25) return;
     this.familyGreetTimer = 0;
 
-    if (!this.started || this.player.vehicle || this.sound.isSpeaking) return;
+    if (!this.started || this.player.vehicle) return;
     const p = this.player.pos;
     const sc = this.map.schoolCampus;
     if (sc) {
       if (this._prinDoorCooldown > 0) this._prinDoorCooldown = Math.max(0, this._prinDoorCooldown - 0.25);
-      if (this._canteenCooldown > 0) this._canteenCooldown = Math.max(0, this._canteenCooldown - 0.25);
     }
 
-    // 1. Voice-only auto permission at Principal door + Canteen warm voice greeting (zero menu popup!)
+    // Auto-knock Principal office glass door silently when walking up (NO character voice audio anywhere!)
     const nearSpot = sc?.getNearestBenchOrSpot(p);
     if (nearSpot && nearSpot.type === 'principal_door' && !this._prinDoorCooldown) {
       this._prinDoorCooldown = 14;
       this.openPrincipalDoorPermission();
-      return;
-    }
-    if (nearSpot && nearSpot.type === 'canteen_order' && !this._canteenCooldown && p.distanceTo(sc.canteenCounterPos) < 2.8) {
-      this._canteenCooldown = 26;
-      const ramesh = sc.specialNPCs.find((s) => s.id === 'canteen_ramesh');
-      const pName = this.localChar === 'riya' ? 'Riya' : 'Jeet';
-      const voiceLine = `Haan beta ${pName}, garama garam samosa, maggi aur masala chai taiyaar hai.`;
-      if (ramesh) {
-        ramesh.attentionTimer = 4.5;
-        ramesh.rig?.triggerGesture?.('welcome', 2.6);
-      }
-      this.sound.speakPhrase(voiceLine, { gender: 'male', mood: 'happy', rate: 0.97, rig: ramesh?.rig || null });
-      return;
-    }
-
-    // 2. Natural Spoken Voice Only when approaching ANY character (ZERO dialogue/Hello/Bye/Close menus!)
-    const playerName = this.localChar === 'riya' ? 'Riya' : 'Jeet';
-    const pPartner = {
-      id: 'partner_hero',
-      name: this.localChar === 'jeet' ? 'Riya' : 'Jeet',
-      role: 'partner',
-      gender: this.localChar === 'jeet' ? 'female' : 'male',
-      pos: this.partner.pos,
-      rig: this.partner.rig,
-      _ref: this.partner,
-      talkLine: `Hey ${playerName}! Aaj ka din kitna pyara hai na saath ghumne ke liye!`,
-    };
-    const candidates = [pPartner, ...this.npcs.npcs];
-    if (sc) {
-      candidates.push(...sc.specialNPCs);
-      candidates.push(...sc.teachers.filter((t) => t.rig.group.visible));
-    }
-
-    const greetMap = {
-      jeet_papa: 'Arre beta Jeet! Dukan par fresh aam aur seb aaye hain, man laga kar padhai karna.',
-      jeet_maa: 'Aao mera beta Jeet, ghar aa gaye! Time se khana kha lena beta.',
-      riya_papa: `Namaste beta ${playerName}! Ghar aur college mein sab badhiya chal raha hai na.`,
-      riya_maa: `Aao beta ${playerName}, aaram se baitho, main abhi garam chai banati hoon.`,
-      riya_bhai: 'Arre wah! Aaj mere liye chocolate aur ice cream laye ho kya.',
-      riya_didi: `Hey ${playerName}! College mein aaj sab kuch mast chal raha hai na.`,
-      riya_badi_didi: `Aao beta ${playerName}, ghar par sab theek hai, apna dhyan rakhna.`,
-      partner_hero: `Hey ${playerName}! Tumhare saath ghumne mein bahut maza aa raha hai.`,
-    };
-
-    for (const c of candidates) {
-      const ref = c._ref || c;
-      if (ref.greetCooldown > 0 || ref.knockTimer > 0) continue;
-      if (!c.pos || Math.abs(p.y - c.pos.y) > 1.7) continue;
-      const isFamily = c.role === 'family_jeet' || c.role === 'family_riya';
-      const triggerDist = isFamily ? 3.4 : c.role === 'partner' ? 2.8 : 2.5;
-      if (p.distanceTo(c.pos) <= triggerDist) {
-        ref.greetCooldown = 26;
-        ref.attentionTimer = 4.8;
-        const msg = greetMap[c.id] || c.talkLine || `Namaste ${playerName}! Sab badhiya hai.`;
-        const ctx = { ...c, _ref: ref };
-        const gesture = isFamily || c.role === 'pujari' || c.role === 'devotee'
-          ? 'namaste'
-          : c.role === 'police' || c.role === 'bouncer'
-            ? 'salute'
-            : c.role === 'dj' || c.role === 'club_dancer'
-              ? 'cheer'
-              : 'wave';
-        c.rig?.setMood?.('happy');
-        c.rig?.triggerGesture?.(gesture, 2.6);
-        this.npcAI.speakReply(msg, c.role, 'happy', ctx);
-        return;
-      }
     }
   }
 
   handleInteract() {
+    if (this.player.vehicle) return; // Pressing [E] flies UP in Planes & Helicopters!
     if (this.hud.isDialogueOpen()) {
       this.hud.hideDialogue();
       return;
     }
     const inter = this.getNearestInteraction();
-    if (inter) inter.action();
+    if (inter && inter.key !== 'F') inter.action();
   }
 
   openDJMenu() {
+    this._activeDJVenue = 'club';
     this.sound.playSmsPing();
     this.hud.openDJMenu(
       this.sound.djPlaylist,
@@ -1269,18 +1483,32 @@ class ChandilGame {
     );
   }
 
+  openWaterParkDJMenu() {
+    this._activeDJVenue = 'waterpark';
+    this.sound.playSmsPing();
+    this.hud.openDJMenu(
+      this.sound.wpPlaylist,
+      this.sound.wpTrackIndex,
+      (track, idx) => {
+        this.sound.playWaterParkTrack(idx);
+        this.map.waterPark?.setDJTrackTitle(track.number, track.title);
+        this.hud.toast(`🎧 DJ Aqua Playing #${track.number}: ${track.title}`, 3600);
+      },
+      null,
+      {
+        header: '🎧 DJ AQUA • RAIN DANCE POOL PLAYLIST',
+        subtitle: 'Sirf Water Park mein sunai deta hai! Paani Wala Dance ya Blue Hai Paani Paani choose karein:',
+        doneLabel: 'Back to Rain Dance [ESC]',
+      }
+    );
+  }
+
   openClubBarMenu() {
     const bartender = this.npcs.npcs.find((n) => n.id === 'club_bartender');
     if (bartender) {
       bartender.attentionTimer = 4.5;
       bartender.rig?.triggerGesture('welcome', 2.6);
     }
-    this.sound.speakPhrase('Cheers! Welcome to Club Chandil VIP Bar, batao aaj kya lenge?', {
-      gender: 'male',
-      mood: 'happy',
-      rate: 0.97,
-      rig: bartender?.rig || null,
-    });
     const barItems = [
       { name: 'Royal Whisky On The Rocks', price: 250, hp: 15 },
       { name: 'Vodka Lemon Shot', price: 180, hp: 12 },
@@ -1314,7 +1542,7 @@ class ChandilGame {
       return;
     }
     if (this.player.cash < 600) {
-      this.hud.toast('Need ₹600! Help Jeet\'s Papa at the Fruit Shop to earn ₹250.');
+      this.hud.toast('Need ₹600! Help at the Fruit Shop to earn ₹250.');
       return;
     }
     this.player.cash -= 600;
@@ -1351,8 +1579,26 @@ class ChandilGame {
     this.beaconMesh.visible = false;
   }
 
+  setGPSWaypoint(zone) {
+    if (!zone) {
+      this.hud.setWaypointStatus(null);
+      this.beaconMesh.visible = false;
+      return;
+    }
+    const y = this.map.getSurfaceHeight(zone.pos.x, zone.pos.z, zone.pos.y ?? 0);
+    const wp = new THREE.Vector3(zone.pos.x, y, zone.pos.z);
+    this.hud.waypointPos = wp;
+    this.hud.setWaypointStatus(zone, this.player.pos);
+    this.beaconMesh.position.set(wp.x, wp.y + 0.15, wp.z);
+    this.beaconMesh.visible = true;
+    this.sound.playSmsPing();
+    this.hud.toast(`📍 GPS set to ${zone.name}`);
+  }
+
+  togglePartnerFollow() {}
+
   refreshPhoneUI() {
-    const partnerName = this.localChar === 'jeet' ? 'Riya (19)' : 'Jeet (18)';
+    const partnerName = this.getPartnerDisplayName();
     this.hud.renderChat(
       this.story.messages,
       this.story.getQuickReplies(this.localChar),
@@ -1366,19 +1612,21 @@ class ChandilGame {
       }
     );
     this.hud.renderGPSPlaces(this.map.zones, this.player.pos, (z) => {
-      this.hud.waypointPos = z.pos;
-      this.beaconMesh.position.set(z.pos.x, z.pos.y + 0.15, z.pos.z);
-      this.beaconMesh.visible = true;
-      this.hud.toast(`GPS set to ${z.name}`);
+      this.setGPSWaypoint(z);
       this.hud.togglePhone(false);
     });
   }
 
-  updateStealth(dt) {
-    const isStealthZone =
-      this.story.chapter === 3 &&
-      this.sky.isNight() &&
-      Math.hypot(this.player.pos.x - 75, this.player.pos.z + 35) < 24;
+  updateStealth() {
+    // Story stealth mode removed in Couple Open World mode
+    this.story.stealthActive = false;
+    this.story.noise = 0;
+    this.story.alert = 0;
+    this.hud.updateStealth(false, 0, 0, '');
+  }
+
+  _unusedLegacyStealth() {
+    const isStealthZone = false;
 
     if (!isStealthZone || this.player.vehicle) {
       this.story.noise = Math.max(0, this.story.noise - 30 * dt);
@@ -1449,19 +1697,35 @@ class ChandilGame {
     if (this.partner.remoteActive) {
       if (this.partner.vehicleIdx >= 0 && this.vehicles[this.partner.vehicleIdx]) {
         const pv = this.vehicles[this.partner.vehicleIdx];
-        const pSeat = pv.getSeatWorldPos(this.partner.isPassenger);
+        const pSeat = pv.getSeatWorldPos(this.partner.isPassenger, this._partnerSeatTmp);
         this.partner.pos.copy(pSeat);
         this.partner.yaw = pv.group.rotation.y;
+        this.partner.anim = pv.type === 'cycle'
+          ? 'pedal'
+          : pv.type === 'bike'
+            ? 'ride_bike'
+            : (pv.type === 'auto' && !this.partner.isPassenger)
+              ? 'drive_auto'
+              : (pv.type === 'truck' && !this.partner.isPassenger)
+                ? 'drive_truck'
+                : 'sit';
       } else {
-        this.partner.pos.lerp(this.partner.targetPos, Math.min(1, dt * 12));
-        this.partner.yaw = this.partner.targetYaw;
+        this.partner.pos.lerp(this.partner.targetPos, Math.min(1, dt * 14));
+        const yDiff = Math.atan2(Math.sin(this.partner.targetYaw - this.partner.yaw), Math.cos(this.partner.targetYaw - this.partner.yaw));
+        this.partner.yaw += yDiff * Math.min(1, dt * 14);
       }
       if (this.partner.romanceAnimTimer > 0) {
         this.partner.romanceAnimTimer -= dt;
         this.partner.anim = this.partner.romanceAnimName;
       }
       this.partner.rig.group.position.copy(this.partner.pos);
-      this.partner.rig.group.rotation.y = this.partner.yaw;
+      this.partner.rig.group.rotation.order = 'YXZ';
+      if (this.partner.vehicleIdx >= 0 && this.vehicles[this.partner.vehicleIdx] && (this.vehicles[this.partner.vehicleIdx].type === 'bike' || this.vehicles[this.partner.vehicleIdx].type === 'cycle')) {
+        const pvR = this.vehicles[this.partner.vehicleIdx];
+        this.partner.rig.group.rotation.set(pvR.group.rotation.x * 0.75, this.partner.yaw, pvR.group.rotation.z * 0.85);
+      } else {
+        this.partner.rig.group.rotation.set(0, this.partner.yaw, 0);
+      }
       this.partner.rig.animate(this.partner.anim, dt, 4.5);
     } else {
       this.updateAIPartner(dt);
@@ -1469,13 +1733,7 @@ class ChandilGame {
   }
 
   updateAIPartner(dt) {
-    // Until real GF joins online (remoteActive=true), Riya stays peacefully at her own house (never follows around)!
-    const target = this._partnerHomeTarget.set(
-      this.localChar === 'jeet' ? 76 : -62,
-      this.localChar === 'jeet' ? 4.4 : 0,
-      this.localChar === 'jeet' ? -36 : -14
-    );
-
+    const pChar = this.localChar === 'jeet' ? 'riya' : 'jeet';
     if (this.partner.romanceAnimTimer > 0) {
       this.partner.romanceAnimTimer -= dt;
       this.partner.rig.group.position.copy(this.partner.pos);
@@ -1484,12 +1742,67 @@ class ChandilGame {
       return;
     }
 
-    // Guide AI partner via Riya's exterior stairs if ever outside upper floor
+    if (this.partner.greetCooldown > 0) this.partner.greetCooldown = Math.max(0, this.partner.greetCooldown - dt);
+    if (this.partner.attentionTimer > 0) this.partner.attentionTimer = Math.max(0, this.partner.attentionTimer - dt);
+    if (this.partner.inConversation && this.player.pos.distanceTo(this.partner.pos) > 12.5) {
+      this.partner.inConversation = false;
+    }
+
+    // 1. Offline partner stays peacefully at Home Villa until 2P online connects (AI Follow mode removed)
+    const followActive = false;
+    this.partner.followMode = 'stay';
+    if (this.partner.vehicleIdx >= 0) {
+      const prevV = this.vehicles[this.partner.vehicleIdx];
+      if (prevV) {
+        if (prevV.passenger === pChar) prevV.passenger = null;
+        if (prevV.type === 'boat') {
+          this.partner.pos.set(this.player.pos.x + 1.4, this.player.pos.y, this.player.pos.z + 1.0);
+        } else {
+          const ex = this._partnerProbeA.set(prevV.group.position.x + 1.8, prevV.group.position.y + 0.2, prevV.group.position.z - 0.5);
+          this.map.resolveHorizontalCollision(ex, 0.45, prevV.group.position.y);
+          ex.y = this.map.getSurfaceHeight(ex.x, ex.z, ex.y);
+          this.partner.pos.copy(ex);
+        }
+      }
+      this.partner.vehicleIdx = -1;
+      this.partner.isPassenger = false;
+      this.partner.aiState = followActive ? 'FOLLOW_ON_FOOT' : 'HOME_IDLE';
+    }
+
+    // 2. Select Destination Target by AI State
+    let target = this._partnerHomeTarget.set(
+      this.localChar === 'jeet' ? 76 : -62,
+      this.localChar === 'jeet' ? 4.4 : 0,
+      this.localChar === 'jeet' ? -36 : -14
+    );
+    if (followActive) {
+      if (this.player.vehicle) {
+        target = this.player.vehicle.getSeatWorldPos(true, this._partnerSeatTmp);
+      } else {
+        const rightX = Math.cos(this.player.yaw);
+        const rightZ = -Math.sin(this.player.yaw);
+        const fwdX = Math.sin(this.player.yaw);
+        const fwdZ = Math.cos(this.player.yaw);
+        target = this._partnerHomeTarget.set(
+          this.player.pos.x - fwdX * 1.9 + rightX * 1.35,
+          this.player.pos.y,
+          this.player.pos.z - fwdZ * 1.9 + rightZ * 1.35
+        );
+      }
+    }
+
+    // Stair guidance into/out of Riya's Upper Floor House (y >= 3.5)
     if (target.y >= 3.5 && this.partner.pos.y < 3.5) {
       if (this.partner.pos.z > -20.5 || Math.abs(this.partner.pos.x - 64.5) > 3.5) {
         target.set(64.5, 0, -18.5);
       } else {
         target.set(64.5, 4.4, -34.5);
+      }
+    } else if (this.partner.pos.y >= 3.5 && target.y < 2.2) {
+      if (this.partner.pos.x > 66.5 || this.partner.pos.z < -36) {
+        target.set(64.5, 4.4, -34.5);
+      } else {
+        target.set(64.5, 0, -18.5);
       }
     }
 
@@ -1500,44 +1813,94 @@ class ChandilGame {
     const partnerInWater = partnerWaterLv !== null && this.partner.pos.y <= partnerWaterLv + 0.45;
     this.partner.rig.setScubaGear(partnerInWater);
 
-    if (this.partner.greetCooldown > 0) this.partner.greetCooldown = Math.max(0, this.partner.greetCooldown - dt);
-    if (this.partner.attentionTimer > 0) this.partner.attentionTimer = Math.max(0, this.partner.attentionTimer - dt);
-    if (this.partner.inConversation && this.player.pos.distanceTo(this.partner.pos) > 12.5) {
-      this.partner.inConversation = false;
-    }
     const nearVisiting = this.player.pos.distanceTo(this.partner.pos) < 5.0 && Math.abs(this.player.pos.y - this.partner.pos.y) < 2.0;
-    const chattingWithPartner = nearVisiting || ((this.partner.inConversation || this.partner.attentionTimer > 0 || this.partner.rig.isSpeaking || this.partner.rig.gestureTimer > 0) && this.player.pos.distanceTo(this.partner.pos) < 12.5);
+    const chattingWithPartner = !followActive && (nearVisiting || ((this.partner.inConversation || this.partner.attentionTimer > 0 || this.partner.rig.isSpeaking || this.partner.rig.gestureTimer > 0) && this.player.pos.distanceTo(this.partner.pos) < 12.5));
 
     if (chattingWithPartner) {
+      this.partner.aiState = 'WAIT_NEARBY';
       const aim = Math.atan2(this.player.pos.x - this.partner.pos.x, this.player.pos.z - this.partner.pos.z);
       const diff = Math.atan2(Math.sin(aim - this.partner.yaw), Math.cos(aim - this.partner.yaw));
       this.partner.yaw += diff * Math.min(1, dt * 8.0);
+      this.partner.anim = 'idle';
       this.partner.rig.animate('idle', dt, 0);
-    } else if (partnerInWater && this.player.inWater) {
-      this.partner.pos.y = THREE.MathUtils.lerp(this.partner.pos.y, this.player.pos.y, dt * 4.5);
-      if (dist > 1.2) {
-        this.partner.pos.x += (dx / dist) * 4.8 * dt;
-        this.partner.pos.z += (dz / dist) * 4.8 * dt;
-        this.partner.yaw = Math.atan2(dx, dz);
+    } else if (partnerInWater && (this.player.inWater || followActive)) {
+      this.partner.aiState = 'SWIMMING';
+      this.partner.pos.y = THREE.MathUtils.lerp(this.partner.pos.y, this.player.inWater ? this.player.pos.y : partnerWaterLv - 0.35, dt * 4.5);
+      if (dist > 1.3) {
+        this.partner.pos.x += (dx / dist) * 5.2 * dt;
+        this.partner.pos.z += (dz / dist) * 5.2 * dt;
+        const aim = Math.atan2(dx, dz);
+        const diff = Math.atan2(Math.sin(aim - this.partner.yaw), Math.cos(aim - this.partner.yaw));
+        this.partner.yaw += diff * Math.min(1, dt * 10);
       }
-      this.partner.rig.animate(this.player.pos.y < partnerWaterLv - 0.72 ? 'dive' : 'swim', dt, 4.5);
-    } else if (dist > 0.65) {
-      const spd = dist > 16 ? 12 : 4.3;
-      this.partner.pos.x += (dx / dist) * spd * dt;
-      this.partner.pos.z += (dz / dist) * spd * dt;
+      this.partner.anim = this.player.pos.y < partnerWaterLv - 0.72 ? 'dive' : 'swim';
+      this.partner.rig.animate(this.partner.anim, dt, 4.5);
+    } else if (dist > (followActive ? 1.85 : 0.65)) {
+      const spd = dist > 22 ? 9.8 : dist > 9 ? 7.0 : 4.5;
+      this.partner.aiState = (followActive && this.player.vehicle && !this.player.vehicle.destroyed)
+        ? 'BOARDING_VEHICLE'
+        : (followActive && dist > 12 ? 'FOLLOW_RUN' : 'FOLLOW_WALK');
+      const preX = this.partner.pos.x;
+      const preZ = this.partner.pos.z;
+      const dirX = dx / dist;
+      const dirZ = dz / dist;
+
+      this.partner.pos.x += dirX * spd * dt;
+      this.partner.pos.z += dirZ * spd * dt;
+      this.map.resolveHorizontalCollision(this.partner.pos, 0.42, this.partner.pos.y);
+
+      const moved = Math.hypot(this.partner.pos.x - preX, this.partner.pos.z - preZ);
+      if (moved < spd * dt * 0.35) {
+        // Lateral obstacle avoidance steering around walls/trees/vehicles
+        const bias = this.partner.steerBias || 1;
+        this.partner.pos.x = preX + (-dirZ * bias + dirX * 0.35) * spd * dt;
+        this.partner.pos.z = preZ + (dirX * bias + dirZ * 0.35) * spd * dt;
+        this.map.resolveHorizontalCollision(this.partner.pos, 0.42, this.partner.pos.y);
+        if (Math.hypot(this.partner.pos.x - preX, this.partner.pos.z - preZ) < 0.02) {
+          this.partner.steerBias = -bias;
+          this.partner.stuckTimer += dt;
+        }
+      } else {
+        this.partner.stuckTimer = Math.max(0, this.partner.stuckTimer - dt * 2);
+      }
+
+      // Emergency recovery ONLY if partner is stuck OR stranded >75m from actual player across houses/river
+      const distToPlayerActual = this.partner.pos.distanceTo(this.player.pos);
+      if (followActive && (this.partner.stuckTimer > 3.0 || distToPlayerActual > 75) && !this.player.inWater) {
+        const recX = this.player.pos.x - Math.sin(this.player.yaw) * 2.2;
+        const recZ = this.player.pos.z - Math.cos(this.player.yaw) * 2.2;
+        const rec = this._partnerProbeB.set(recX, this.player.pos.y, recZ);
+        this.map.resolveHorizontalCollision(rec, 0.45, rec.y);
+        this.partner.pos.set(rec.x, this.map.getSurfaceHeight(rec.x, rec.z, this.player.pos.y), rec.z);
+        this.partner.stuckTimer = 0;
+      }
+
       this.partner.pos.y = THREE.MathUtils.lerp(
         this.partner.pos.y,
         this.map.getSurfaceHeight(this.partner.pos.x, this.partner.pos.z, Math.max(this.partner.pos.y, target.y)),
-        dt * 12
+        Math.min(1, dt * 12)
       );
-      this.partner.yaw = Math.atan2(dx, dz);
-      this.partner.rig.animate('walk', dt, spd);
+      const actDx = this.partner.pos.x - preX;
+      const actDz = this.partner.pos.z - preZ;
+      const aimYaw = (actDx * actDx + actDz * actDz > 0.0001) ? Math.atan2(actDx, actDz) : Math.atan2(dx, dz);
+      const yDiff = Math.atan2(Math.sin(aimYaw - this.partner.yaw), Math.cos(aimYaw - this.partner.yaw));
+      this.partner.yaw += yDiff * Math.min(1, dt * 12);
+      this.partner.anim = spd >= 6.8 ? 'run' : 'walk';
+      this.partner.rig.animate(this.partner.anim, dt, spd);
     } else {
-      this.partner.pos.y = THREE.MathUtils.lerp(this.partner.pos.y, target.y, dt * 12);
+      this.partner.stuckTimer = 0;
+      this.partner.aiState = followActive ? 'WAIT_NEARBY' : 'HOME_IDLE';
+      this.partner.pos.y = THREE.MathUtils.lerp(this.partner.pos.y, target.y, Math.min(1, dt * 12));
+      if (followActive && this.player.pos.distanceTo(this.partner.pos) < 6.0) {
+        const aim = Math.atan2(this.player.pos.x - this.partner.pos.x, this.player.pos.z - this.partner.pos.z);
+        const yDiff = Math.atan2(Math.sin(aim - this.partner.yaw), Math.cos(aim - this.partner.yaw));
+        this.partner.yaw += yDiff * Math.min(1, dt * 6);
+      }
+      this.partner.anim = 'idle';
       this.partner.rig.animate('idle', dt, 0);
     }
     this.partner.rig.group.position.copy(this.partner.pos);
-    this.partner.rig.group.rotation.y = this.partner.yaw;
+    this.partner.rig.group.rotation.set(0, this.partner.yaw, 0);
   }
 
   updateStoryTriggers() {
@@ -1591,6 +1954,67 @@ class ChandilGame {
   }
 
   updateCamera(dt) {
+    // 360° Roller Coaster & Amusement Park Dynamic Riding Camera (Chase, 360° Seat POV & 360° Free Orbit across EVERY ride!)
+    if (this.player.amusementRideState) {
+      const xf = this.player.amusementRideState._lastTransform || this.map.amusementPark?.getRideTransform?.(this.player.amusementRideState);
+      if (xf) {
+        const mode = this.player.amusementCamMode || 'chase';
+        const spdRatio = xf.speed ? THREE.MathUtils.clamp((xf.speed - 8.0) / 26.0, 0, 1) : 0;
+        const targetFov = mode === 'pov' ? (72 + spdRatio * 15) : mode === 'free360' ? (66 + spdRatio * 8) : (64 + spdRatio * 9);
+        if (Math.abs(this.camera.fov - targetFov) > 0.1) {
+          this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, 1 - Math.exp(-8 * dt));
+          this.camera.updateProjectionMatrix();
+        }
+        if (mode === 'free360') {
+          const focus = xf.pos.clone().add(this._tmpFlyVec.set(0, 0.55, 0));
+          const r = this.rideOrbitDist;
+          const tx = focus.x + Math.sin(this.camYaw) * Math.cos(this.camPitch) * r;
+          const tz = focus.z + Math.cos(this.camYaw) * Math.cos(this.camPitch) * r;
+          const minY = Math.max(0.75, (this.map.getMountainHeight?.(tx, tz) || 0) + 0.75);
+          const ty = Math.max(minY, focus.y + Math.sin(this.camPitch) * r + 0.45);
+          this._camTarget.set(tx, ty, tz);
+          this.camera.position.lerp(this._camTarget, 1 - Math.exp(-16 * dt));
+          this.camera.up.lerp(this._tmpTrainCam.set(0, 1, 0), 1 - Math.exp(-14 * dt)).normalize();
+          this.camera.lookAt(focus);
+          return;
+        }
+        if (mode === 'pov') {
+          const blend = 1 - Math.exp(-22 * dt);
+          const tgtPos = this._tmpWorkA.copy(xf.eyePov);
+          if (spdRatio > 0.45) {
+            const jitter = Math.sin(performance.now() * 0.065) * 0.014 * spdRatio;
+            tgtPos.addScaledVector(xf.up, jitter);
+          }
+          const baseFwd = this._tmpWorkB.copy(xf.lookPov).sub(xf.eyePov).normalize();
+          const baseUp = this._tmpWorkC.copy(xf.up || this._tmpTrainCam.set(0, 1, 0)).normalize();
+          const rotFwd = baseFwd.applyAxisAngle(baseUp, this.rideLookYaw);
+          const rotRight = this._tmpWorkD.crossVectors(rotFwd, baseUp);
+          if (rotRight.lengthSq() < 0.0004) rotRight.set(1, 0, 0);
+          rotRight.normalize();
+          rotFwd.applyAxisAngle(rotRight, -this.rideLookPitch).normalize();
+          const lookTgt = this._tmpWorkE.copy(tgtPos).addScaledVector(rotFwd, 20.0);
+          this.camera.position.lerp(tgtPos, blend);
+          this.camera.up.lerp(baseUp, 1 - Math.exp(-15 * dt)).normalize();
+          this.camera.lookAt(lookTgt);
+          return;
+        }
+        // Chase Mode (+ smooth 360° offset drag!)
+        const blend = 1 - Math.exp(-14 * dt);
+        const pivot = xf.chaseLook || xf.pos;
+        const offset = this._tmpWorkA.copy(xf.chasePos).sub(pivot);
+        if (Math.abs(this.rideLookYaw) > 0.001 || Math.abs(this.rideLookPitch) > 0.001) {
+          offset.applyAxisAngle(this._tmpFlyVec.set(0, 1, 0), this.rideLookYaw);
+          offset.y = Math.max(-pivot.y + 0.85, offset.y + this.rideLookPitch * 5.2);
+        }
+        const tgtPos = this._tmpWorkB.copy(pivot).add(offset);
+        this.camera.position.lerp(tgtPos, blend);
+        this.camera.up.lerp(xf.chaseUp || xf.up, 1 - Math.exp(-15 * dt)).normalize();
+        this.camera.lookAt(pivot);
+        return;
+      }
+    }
+    if (this.camera.up.y < 0.999) this.camera.up.set(0, 1, 0);
+
     if (this.flightLookTimer > 0) this.flightLookTimer = Math.max(0, this.flightLookTimer - dt);
     if (this.trainLookTimer > 0) this.trainLookTimer = Math.max(0, this.trainLookTimer - dt);
     if (this.freeLookHoldTimer > 0) this.freeLookHoldTimer = Math.max(0, this.freeLookHoldTimer - dt);
@@ -1617,7 +2041,8 @@ class ChandilGame {
     const exteriorTrainMode = (this.player.trainCoachIdx > 0 && trainCamMode === 'exterior')
       || (onTrainWalking && this.camDist > 6.6);
 
-    if (!this.isDragging && !activeFlightManualLook && !activeTrainManualLook) {
+    const dragging = !!this.inputController.isDragging;
+    if (!dragging && !activeFlightManualLook && !activeTrainManualLook) {
       if (this.player.vehicle && (Math.abs(this.player.vehicle.speed) > 1.0 || this.freeLookHoldTimer <= 0)) {
         const targetYaw = this.player.vehicle.group.rotation.y + Math.PI;
         const diff = Math.atan2(Math.sin(targetYaw - this.camYaw), Math.cos(targetYaw - this.camYaw));
@@ -1680,10 +2105,10 @@ class ChandilGame {
         const targetYaw = this.player.sittingSpot.yaw + Math.PI + 0.44;
         const diff = Math.atan2(Math.sin(targetYaw - this.camYaw), Math.cos(targetYaw - this.camYaw));
         this.camYaw += diff * (1 - Math.exp(-2.6 * dt));
-      } else if (this.trackCamOnFoot && this.freeLookHoldTimer <= 0) {
+      } else if (this.player.waterSlideState || this.trackCamOnFoot && this.freeLookHoldTimer <= 0) {
         const targetYaw = this.player.yaw + Math.PI;
         const diff = Math.atan2(Math.sin(targetYaw - this.camYaw), Math.cos(targetYaw - this.camYaw));
-        this.camYaw += diff * (1 - Math.exp(-2.6 * dt));
+        this.camYaw += diff * (1 - Math.exp((this.player.waterSlideState ? -4.8 : -2.6) * dt));
       }
     }
 
@@ -1709,7 +2134,7 @@ class ChandilGame {
                   : ceilY !== null
                     ? Math.min(this.camDist, 4.10)
                     : vehType
-                      ? (vehType === 'plane' || vehType === 'jet' || vehType === 'heli' || vehType === 'boat' ? this.camDist + 4.8 : this.camDist + 2.4)
+                      ? ((vehType === 'plane' || vehType === 'jet' || vehType === 'heli' || vehType === 'boat' || vehType === 'truck') ? this.camDist + 4.8 : this.camDist + 2.4)
                       : this.camDist;
     const pitch = (onFlightSeated || onFlightWalking || windowTrainMode || roofTrainMode || exteriorTrainMode || vehType === 'plane' || vehType === 'jet' || vehType === 'heli')
       ? THREE.MathUtils.clamp(this.camPitch, -1.08, 1.05)
@@ -1738,10 +2163,11 @@ class ChandilGame {
       const fl = airSys.getFlight(this.player.flightIdx);
       if (fl) {
         if (exteriorFlightMode) {
+          const minAirCamY = Math.max(2.0, this.map.getMountainHeight(fl.pos.x, fl.pos.z) + 1.5);
           this._camFocus.copy(fl.pos).add(this._tmpFlyVec.set(0, 2.4, 0));
           this._camTarget.set(
             this._camFocus.x + Math.sin(this.camYaw) * Math.cos(pitch) * Math.max(22, dist),
-            Math.max(minCamY, this._camFocus.y + Math.sin(pitch) * Math.max(22, dist) + 3.2),
+            Math.max(minAirCamY, this._camFocus.y + Math.sin(pitch) * Math.max(22, dist) + 3.2),
             this._camFocus.z + Math.cos(this.camYaw) * Math.cos(pitch) * Math.max(22, dist)
           );
         } else if (tailWingFlightMode) {
@@ -1800,10 +2226,10 @@ class ChandilGame {
       const v = this.player.vehicle;
       v.group.updateMatrixWorld(true);
       const localEye = vehType === 'heli'
-        ? new THREE.Vector3(-0.36, 1.54, 0.85)
+        ? this._tmpWorkA.set(-0.36, 1.54, 0.85)
         : vehType === 'jet'
-          ? new THREE.Vector3(-0.32, 1.66, 2.52)
-          : new THREE.Vector3(-0.30, 1.44, 0.35);
+          ? this._tmpWorkA.set(-0.32, 1.66, 2.52)
+          : this._tmpWorkA.set(-0.30, 1.44, 0.35);
       const eyeW = localEye.applyMatrix4(v.group.matrixWorld);
       this._camTarget.copy(eyeW);
       const dx = -Math.sin(this.camYaw) * Math.cos(pitch) * 40;
@@ -1815,7 +2241,7 @@ class ChandilGame {
       const coach = tSys.getTrain(this.player.trainIdx)?.coaches[this.player.trainCoachIdx];
       if (coach) {
         if (exteriorTrainMode) {
-          this._camFocus.copy(coach.group.position).add(new THREE.Vector3(0, 2.3, 0));
+          this._camFocus.copy(coach.group.position).add(this._tmpTrainCam.set(0, 2.3, 0));
           const edist = Math.max(20.0, dist);
           const extPitch = Math.max(0.24, pitch);
           this._camTarget.set(
@@ -1921,12 +2347,20 @@ class ChandilGame {
     if (this.sky?.cloudInst && this.sky.cloudInst.visible !== !inClubInterior) {
       this.sky.cloudInst.visible = !inClubInterior;
     }
+    if (this.sky) {
+      this.sky._cloudHiddenOutdoor = inClubInterior;
+      if (this.sky.cloudDome && this.sky.cloudDome.visible !== !inClubInterior) {
+        this.sky.cloudDome.visible = !inClubInterior;
+      }
+    }
     const envProps = this.map?.environmentProps;
     if (envProps) {
       const showOutdoorProps = !inClubInterior;
       if (envProps.trunkInst && envProps.trunkInst.visible !== showOutdoorProps) envProps.trunkInst.visible = showOutdoorProps;
       if (envProps.crownInst && envProps.crownInst.visible !== showOutdoorProps) envProps.crownInst.visible = showOutdoorProps;
       if (envProps.rockInst && envProps.rockInst.visible !== showOutdoorProps) envProps.rockInst.visible = showOutdoorProps;
+      if (envProps.grassInst && envProps.grassInst.visible !== showOutdoorProps) envProps.grassInst.visible = showOutdoorProps;
+      if (envProps.bushInst && envProps.bushInst.visible !== showOutdoorProps) envProps.bushInst.visible = showOutdoorProps;
     }
 
     // Rigid Frame Lock inside high-speed planes/helicopters/trains eliminates frame lag & jitter ("kape nahi")!
@@ -1948,8 +2382,23 @@ class ChandilGame {
 
     const camWaterLoop = this.map.getWaterLevel(this.camera.position.x, this.camera.position.z, this.camera.position.y);
     const camUnderwater = camWaterLoop !== null && this.camera.position.y < camWaterLoop - 0.05;
-    this.lighting.update(dt, this.player.pos, camUnderwater);
-    this.map.update(dt, this.player.pos, this.sound, this.hud, this.particles);
+    this._tmpShadowAhead.set(-Math.sin(this.camYaw) * 9, 0, -Math.cos(this.camYaw) * 9);
+    this.lighting.update(dt, this.player.pos, camUnderwater, this._tmpShadowAhead);
+    this.map.update(dt, this.player.pos, this.sound, this.hud, this.particles, this.vehicles);
+    if (this.started && !this.player.amusementRideState && !this.player.vehicle) {
+      const autoCoaster = this.map.amusementPark?.consumePendingAutoBoard?.();
+      if (autoCoaster) {
+        this.player.sittingSpot = null;
+        this.player.waterSlideState = null;
+        this.player.waterTubeState = null;
+        this.player.amusementRideState = autoCoaster;
+        this.player.amusementCamMode = 'chase';
+        this.rideLookYaw = 0;
+        this.rideLookPitch = 0;
+        this.sound.playSmsPing();
+        this.hud.toast('🐉 Dragon Coaster Station par ruk gaya — aap automatic VIP Front Seat par baith gaye! (15s Boarding)', 4200);
+      }
+    }
     this.particles.update(dt);
 
     if (!this.started) {
@@ -1962,15 +2411,15 @@ class ChandilGame {
 
     this.updatePlayerAndAI(dt);
     this.map.schoolCampus?.update(dt, this.sky.timeHours, this.player.pos, this.sound, this.hud);
-    this.npcs.update(dt, this.sky.isNight(), this.story.chapter === 3, this.player.pos, this.vehicles);
+    this.npcs.update(dt, this.sky.isNight(), false, this.player.pos, this.vehicles);
     const inClubCeil = this.player.pos.x >= -276 && this.player.pos.x <= -208 && this.player.pos.z >= 158 && this.player.pos.z <= 232 && !this.player.vehicle;
     if (this.sky.cloudInst && inClubCeil) this.sky.cloudInst.visible = false;
     for (let i = 0; i < this.vehicles.length; i++) {
       const v = this.vehicles[i];
       if (v === this.player.vehicle) { v.setLOD(true, true); continue; }
       const dSq = this.player.pos.distanceToSquared(v.group.position);
-      const maxDSq = inClubCeil ? 90 * 90 : (v.type === 'plane' || v.type === 'jet' || v.type === 'heli') ? 640 * 640 : 210 * 210;
-      v.setLOD(dSq <= maxDSq, !inClubCeil && dSq <= 48 * 48);
+      const maxDSq = inClubCeil ? 0 : (v.type === 'plane' || v.type === 'jet' || v.type === 'heli') ? 400 * 400 : 125 * 125;
+      v.setLOD(dSq <= maxDSq, !inClubCeil && dSq <= 26 * 26);
     }
     this.updateStealth(dt);
     this.updateStoryTriggers();
@@ -1993,10 +2442,19 @@ class ChandilGame {
       this.openDJMenu();
     }
 
-    // Beacon pulse
+    // Beacon pulse & Automatic GPS Arrival Clearing
     if (this.beaconMesh.visible) {
       const s = 1 + Math.sin(now * 0.006) * 0.14;
       this.beaconMesh.scale.set(s, s, 1);
+      if (this.hud.waypointPos) {
+        const wpDist = Math.hypot(this.player.pos.x - this.hud.waypointPos.x, this.player.pos.z - this.hud.waypointPos.z);
+        if (wpDist <= Math.max(10, this.hud.waypointRadius || 12)) {
+          const arrived = this.hud.waypointName || 'Destination';
+          this.setGPSWaypoint(null);
+          this.sound.playSmsPing();
+          this.hud.toast(`📍 Arrived at ${arrived}! GPS cleared.`);
+        }
+      }
     }
 
     // Interaction prompt check (prioritize close [F] vehicles/trains/flights over ambient talk zones!)
@@ -2005,22 +2463,32 @@ class ChandilGame {
     const tBoard = (!this.player.vehicle && this.player.trainCoachIdx <= 0 && this.player.flightIdx < 0)
       ? this.map.train?.getBoardCandidate(this.player.pos) : null;
     let nearVeh = null;
-    let nearVD = 5.0;
+    let nearVD = Infinity;
     if (!this.player.vehicle && this.player.trainCoachIdx <= 0 && this.player.flightIdx < 0) {
       for (const v of this.vehicles) {
         if (v.destroyed) continue;
         const d = this.player.pos.distanceTo(v.group.position);
-        if (d < nearVD) { nearVD = d; nearVeh = v; }
+        const reach = Vehicle.getBoardReach(v.type);
+        if (d < reach && d < nearVD) { nearVD = d; nearVeh = v; }
       }
     }
+    if (!nearVeh) nearVD = 5.0;
     const nearTraffic = (!this.player.vehicle && this.player.trainCoachIdx <= 0 && this.player.flightIdx < 0)
       ? this.npcs.getNearestTrafficVehicle?.(this.player.pos, 4.6) : null;
     const td = nearTraffic ? this.player.pos.distanceTo(nearTraffic.group.position) : 999;
     const inter = this.getNearestInteraction();
 
-    if (this.player.flightIdx >= 0 || this.player.trainCoachIdx > 0 || this.player.sittingSpot) {
-      if (inter) this.hud.setInteractPrompt(true, inter.label, 'E');
+    if (this.player.amusementRideState) {
+      this.hud.setInteractPrompt(false);
+    } else if (this.player.waterSlideState) {
+      this.hud.setInteractPrompt(true, `Sliding ${this.player.waterSlideState.slide.name} — Exit`, 'F');
+    } else if (this.player.waterTubeState) {
+      this.hud.setInteractPrompt(true, 'Floating on Lazy River Tube — Hop Off', 'F');
+    } else if (this.player.flightIdx >= 0 || this.player.trainCoachIdx > 0) {
+      if (inter) this.hud.setInteractPrompt(true, inter.label, inter.key || 'E');
       else this.hud.setInteractPrompt(false);
+    } else if (this.player.sittingSpot) {
+      this.hud.setInteractPrompt(true, 'Stand Up', 'F');
     } else if (fBoard) {
       this.hud.setInteractPrompt(true, `Board ${fBoard.flight.airline} ${fBoard.flight.code} (${Math.ceil(fBoard.flight.dwellRemaining)}s)`, 'F');
     } else if (tBoard && Math.abs(tBoard.train.speed) < 6.5) {
@@ -2030,7 +2498,7 @@ class ChandilGame {
     } else if (nearVeh && (nearVD < 3.8 || !inter)) {
       this.hud.setInteractPrompt(true, `Ride / Drive ${nearVeh.name}`, 'F');
     } else if (inter) {
-      this.hud.setInteractPrompt(true, inter.label, 'E');
+      this.hud.setInteractPrompt(true, inter.label, inter.key || 'E');
     } else if (nearTraffic) {
       this.hud.setInteractPrompt(true, `Stop & Drive ${nearTraffic.label}`, 'F');
     } else {
@@ -2061,13 +2529,14 @@ class ChandilGame {
     this.minimapTimer += dt;
     if (this.minimapTimer >= 0.08) {
       this.minimapTimer = 0;
+      const onlineStr = this.mp.pingMs != null ? `2P ONLINE • ${this.mp.pingMs}ms` : '2P ONLINE';
       this.hud.updateTopBar({
         dayMode: this.sky.getDayNight(),
         hp: this.player.hp,
         cash: this.player.cash,
         wanted: this.player.wanted,
         mpOnline: this.mp.connected,
-        mpText: this.mp.connected ? '2P ONLINE' : this.playMode === 'solo' ? 'SOLO AI' : 'WAITING 2P',
+        mpText: this.mp.connected ? onlineStr : this.playMode === 'solo' ? 'SOLO AI' : 'WAITING 2P',
         locationName: this.map.getLocationName(this.player.pos.x, this.player.pos.z, this.player.pos.y),
         roadLabel: this.map.getRoadConnectionLabel(this.player.pos.x, this.player.pos.z, this.player.pos.y),
       });
@@ -2092,7 +2561,146 @@ class ChandilGame {
       }
     }
 
+    this._applyCameraFrustumCull();
     this.lighting.render(this.camera);
+    this._restoreCameraFrustumCull();
+  }
+
+  _initZoneCullGroups() {
+    this._zoneCullGroups = [];
+    const candidates = [this.map?.waterPark?.root, this.map?.amusementPark?.root];
+    const tmpBox = new THREE.Box3();
+    for (let i = 0; i < candidates.length; i++) {
+      const root = candidates[i];
+      if (!root) continue;
+      root.updateMatrixWorld(true);
+      tmpBox.setFromObject(root);
+      if (tmpBox.isEmpty()) continue;
+      const sphere = new THREE.Sphere();
+      tmpBox.getBoundingSphere(sphere);
+      sphere.radius += 16;
+      this._zoneCullGroups.push({ root, sphere });
+    }
+  }
+
+  _applyCameraFrustumCull() {
+    if (!this.camera || !this._camFrustum) return;
+    if (!this._zoneCullGroups && this.map) this._initZoneCullGroups();
+    this.camera.updateMatrixWorld();
+    this._camProjScreenMat.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+    this._camFrustum.setFromProjectionMatrix(this._camProjScreenMat);
+    const culled = this._frustumCulled;
+    culled.length = 0;
+    const pPos = this.player?.pos;
+
+    for (let i = 0; i < this.vehicles.length; i++) {
+      const v = this.vehicles[i];
+      if (v === this.player.vehicle || !v.group.visible) continue;
+      const dSq = pPos ? pPos.distanceToSquared(v.group.position) : 9999;
+      if (dSq <= 32 * 32) continue;
+      const rad = (v.type === 'plane' || v.type === 'jet' || v.type === 'heli') ? 26 : 7.5;
+      this._frustumSphere.set(v.group.position, rad);
+      if (!this._camFrustum.intersectsSphere(this._frustumSphere)) {
+        v.group.visible = false;
+        culled.push(v.group);
+      }
+    }
+
+    const npcList = this.npcs?.list;
+    if (npcList) {
+      for (let i = 0; i < npcList.length; i++) {
+        const g = npcList[i]?.rig?.group;
+        if (!g || !g.visible) continue;
+        if (pPos && pPos.distanceToSquared(g.position) <= 28 * 28) continue;
+        this._frustumSphere.set(g.position, 2.2);
+        if (!this._camFrustum.intersectsSphere(this._frustumSphere)) {
+          g.visible = false;
+          culled.push(g);
+        }
+      }
+    }
+
+    const traffic = this.npcs?.traffic;
+    if (traffic) {
+      for (let i = 0; i < traffic.length; i++) {
+        const g = traffic[i]?.group;
+        if (!g || !g.visible) continue;
+        if (pPos && pPos.distanceToSquared(g.position) <= 30 * 30) continue;
+        this._frustumSphere.set(g.position, 5.5);
+        if (!this._camFrustum.intersectsSphere(this._frustumSphere)) {
+          g.visible = false;
+          culled.push(g);
+        }
+      }
+    }
+
+    const zones = this._zoneCullGroups;
+    if (zones) {
+      for (let i = 0; i < zones.length; i++) {
+        const z = zones[i];
+        if (!z.root.visible) continue;
+        const safeR = z.sphere.radius + 30;
+        if (pPos && pPos.distanceToSquared(z.sphere.center) <= safeR * safeR) continue;
+        if (!this._camFrustum.intersectsSphere(z.sphere)) {
+          z.root.visible = false;
+          culled.push(z.root);
+        }
+      }
+    }
+
+    const trains = this.map?.train?.trains;
+    if (trains) {
+      for (let ti = 0; ti < trains.length; ti++) {
+        const coaches = trains[ti]?.coaches;
+        if (!coaches) continue;
+        for (let ci = 0; ci < coaches.length; ci++) {
+          const g = coaches[ci]?.group;
+          if (!g || !g.visible) continue;
+          if (pPos && pPos.distanceToSquared(g.position) <= 34 * 34) continue;
+          this._frustumSphere.set(g.position, 14);
+          if (!this._camFrustum.intersectsSphere(this._frustumSphere)) {
+            g.visible = false;
+            culled.push(g);
+          }
+        }
+      }
+    }
+
+    const flights = this.map?.airportTraffic?.flights;
+    if (flights) {
+      for (let fi = 0; fi < flights.length; fi++) {
+        const g = flights[fi]?.group;
+        if (!g || !g.visible) continue;
+        if (pPos && pPos.distanceToSquared(g.position) <= 36 * 36) continue;
+        this._frustumSphere.set(g.position, 26);
+        if (!this._camFrustum.intersectsSphere(this._frustumSphere)) {
+          g.visible = false;
+          culled.push(g);
+        }
+      }
+    }
+
+    const helis = this.map?.airportTraffic?.patrolHelis;
+    if (helis) {
+      for (let hi = 0; hi < helis.length; hi++) {
+        const g = helis[hi]?.group;
+        if (!g || !g.visible) continue;
+        if (pPos && pPos.distanceToSquared(g.position) <= 34 * 34) continue;
+        this._frustumSphere.set(g.position, 10);
+        if (!this._camFrustum.intersectsSphere(this._frustumSphere)) {
+          g.visible = false;
+          culled.push(g);
+        }
+      }
+    }
+  }
+
+  _restoreCameraFrustumCull() {
+    const culled = this._frustumCulled;
+    for (let i = 0; i < culled.length; i++) {
+      culled[i].visible = true;
+    }
+    culled.length = 0;
   }
 
   onResize() {

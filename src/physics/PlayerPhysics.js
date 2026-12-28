@@ -14,6 +14,10 @@ export class PlayerPhysics {
     this.waterToastTime = 0;
     this.bailPromptTime = 0;
     this._lastVehToggle = 0;
+    this.velX = 0;
+    this.velZ = 0;
+    this._exitCand = new THREE.Vector3();
+    this._exitBefore = new THREE.Vector3();
   }
 
   toggleVehicle() {
@@ -21,6 +25,71 @@ export class PlayerPhysics {
     const nowToggle = performance.now();
     if (this._lastVehToggle && nowToggle - this._lastVehToggle < 240) return;
     this._lastVehToggle = nowToggle;
+
+    if (g.player.amusementRideState) {
+      const ar = g.player.amusementRideState;
+      const lock = g.map.amusementPark?.isRideExitLocked?.(ar);
+      if (lock?.locked) {
+        g.hud.toast(lock.reason, 3200);
+        return;
+      }
+      g.player.amusementRideState = null;
+      g.map.amusementPark?.onPlayerExitedRide?.(ar.type);
+      if (g.player.rig) {
+        g.player.rig.group.rotation.order = 'YXZ';
+        g.player.rig.group.rotation.set(0, g.player.yaw, 0);
+      }
+      g.camera.up.set(0, 1, 0);
+      if (ar.exitPos) {
+        g.player.pos.copy(ar.exitPos);
+        g.player.pos.y = g.map.getSurfaceHeight(ar.exitPos.x, ar.exitPos.z, ar.exitPos.y + 0.5);
+        g.map.resolveHorizontalCollision(g.player.pos, 0.42, g.player.pos.y);
+      }
+      g.player.vy = 0;
+      this.velX = 0;
+      this.velZ = 0;
+      g.player.onGround = true;
+      g.hud.updateAmusementRideHUD?.(null);
+      g.hud.updateVehicleHUD(null);
+      g.hud.toast('Safely exited Amusement Park Ride!');
+      return;
+    }
+
+    if (g.player.waterSlideState) {
+      const ws = g.player.waterSlideState;
+      g.player.waterSlideState = null;
+      if (g.player.rig) g.player.rig.group.rotation.set(0, g.player.yaw, 0);
+      if (ws.slide?.splashEnd) g.player.pos.set(ws.slide.splashEnd.x, 0.08, ws.slide.splashEnd.z);
+      this.velX = 0;
+      this.velZ = 0;
+      g.player.vy = 0;
+      g.player.inWater = true;
+      g.hud.toast('Exited Water Slide!');
+      return;
+    }
+
+    if (g.player.waterTubeState) {
+      g.player.waterTubeState = null;
+      this.velX = 0;
+      this.velZ = 0;
+      g.player.vy = 2.0;
+      g.player.pos.y += 0.2;
+      g.sound.playSplash();
+      g.hud.toast('Hopped off Lazy River Float Tube!');
+      return;
+    }
+
+    if (g.player.sittingSpot && g.player.trainCoachIdx <= 0 && g.player.flightIdx < 0) {
+      g.player.sittingSpot = null;
+      this.velX = 0;
+      this.velZ = 0;
+      g.player.vy = 0;
+      g.player.onGround = true;
+      g.player.pos.y = g.map.getSurfaceHeight(g.player.pos.x, g.player.pos.z, g.player.pos.y + 0.35);
+      g.hud.updateVehicleHUD(null);
+      g.hud.toast('Stood up!');
+      return;
+    }
 
     if (g.player.trainCoachIdx > 0 && g.map.train) {
       const activeTrain = g.map.train.getTrain(g.player.trainIdx);
@@ -55,14 +124,6 @@ export class PlayerPhysics {
     if (g.player.flightIdx >= 0 && g.map.airportTraffic) {
       const airSys = g.map.airportTraffic;
       const fl = airSys.getFlight(g.player.flightIdx);
-      if (fl && fl.pos.y > 3.2) {
-        const now = performance.now();
-        if (now - this.bailPromptTime > 1800) {
-          this.bailPromptTime = now;
-          g.hud.toast('Plane sky mein ud raha hai! Landing ka wait karein ya dobara [F] dabakar sky-jump karein.');
-          return;
-        }
-      }
       const exitW = airSys.flightLocalToWorld(g.player.flightIdx, -2.8, 0.2, 6.0);
       if (exitW) {
         g.player.pos.copy(exitW);
@@ -90,14 +151,6 @@ export class PlayerPhysics {
       const v = g.player.vehicle;
       const groundH = g.map.getSurfaceHeight(v.group.position.x, v.group.position.z, v.group.position.y);
       const altAboveGround = v.group.position.y - groundH;
-      if ((v.type === 'heli' || v.type === 'plane' || v.type === 'jet') && altAboveGround > 4.2 && !v.destroyed) {
-        const now = performance.now();
-        if (now - this.bailPromptTime > 1600) {
-          this.bailPromptTime = now;
-          g.hud.toast('Flying high! Hold [Q] to land or press [F] again quickly to bail out.');
-          return;
-        }
-      }
       if (g.player.isPassenger) v.passenger = null;
       else v.driver = null;
 
@@ -119,22 +172,69 @@ export class PlayerPhysics {
         return;
       }
 
-      const offsets = [[2.0, 0], [-2.0, 0], [0, 2.2], [0, -2.2]];
+      const isFixedWing = v.type === 'plane' || v.type === 'jet';
+      const isJet = v.type === 'jet';
+      const isHeli = v.type === 'heli';
+      const isTruck = v.type === 'truck';
+      const offsets = isJet
+        ? [
+            [-5.55, 1.5], [5.55, 1.5], [0, 5.45], [0, -5.45],
+            [-4.8, 3.8], [4.8, 3.8], [-5.2, -2.5], [5.2, -2.5],
+          ]
+        : isFixedWing
+          ? [
+              [-4.85, 0.8], [4.85, 0.8], [0, 4.2], [0, -4.2],
+              [-3.8, 2.8], [3.8, 2.8],
+            ]
+          : isHeli
+            ? [
+                [2.6, 0], [-2.6, 0], [0, 2.8], [0, -2.8],
+                [2.2, 2.2], [-2.2, 2.2], [2.2, -2.2], [-2.2, -2.2],
+              ]
+            : isTruck
+              ? [
+                  [-2.35, 2.0], [2.35, 2.0], [-2.35, -0.5], [2.35, -0.5],
+                  [0, 4.45], [0, -4.45], [-2.2, -2.6], [2.2, -2.6],
+                ]
+              : [
+                  [2.1, 0], [-2.1, 0], [0, 2.3], [0, -2.3],
+                  [1.9, 1.9], [-1.9, 1.9], [1.9, -1.9], [-1.9, -1.9],
+                ];
       let bestPos = null;
       for (const [ox, oz] of offsets) {
-        const cand = new THREE.Vector3(v.group.position.x + ox, v.group.position.y + 0.2, v.group.position.z + oz);
-        const before = cand.clone();
-        g.map.resolveHorizontalCollision(cand, 0.45, groundH);
-        if (cand.distanceTo(before) < 0.08) {
-          bestPos = cand;
+        this._exitCand.set(v.group.position.x + ox, v.group.position.y + 0.25, v.group.position.z + oz);
+        const wLv = g.map.getWaterLevel(this._exitCand.x, this._exitCand.z, this._exitCand.y);
+        if (wLv !== null) continue;
+        this._exitBefore.copy(this._exitCand);
+        g.map.resolveHorizontalCollision(this._exitCand, 0.48, groundH);
+        if (this._exitCand.distanceTo(this._exitBefore) < 0.08) {
+          bestPos = this._exitCand.clone();
           break;
         }
       }
-      g.player.pos.copy(bestPos || v.group.position.clone().add(new THREE.Vector3(2.0, 0.2, 0)));
-      g.player.pos.z = THREE.MathUtils.clamp(g.player.pos.z, -214, 460);
-      g.map.resolveHorizontalCollision(g.player.pos, 0.45, g.player.pos.y);
-      g.player.pos.y = g.map.getSurfaceHeight(g.player.pos.x, g.player.pos.z, g.player.pos.y);
+      g.player.pos.copy(bestPos || v.group.position.clone().add(new THREE.Vector3(isJet ? -5.55 : isFixedWing ? -4.85 : isTruck ? -2.35 : 2.2, 0.25, isTruck ? 2.0 : 0)));
+      g.player.pos.x = THREE.MathUtils.clamp(g.player.pos.x, -560, 560);
+      g.player.pos.z = THREE.MathUtils.clamp(g.player.pos.z, -715, 460);
+      const exitWaterLv = g.map.getWaterLevel(g.player.pos.x, g.player.pos.z, g.player.pos.y);
+      if ((isHeli || isFixedWing) && altAboveGround > 4.2) {
+        g.player.vy = -2.2;
+        g.player.onGround = false;
+      } else if (exitWaterLv !== null) {
+        g.player.pos.y = exitWaterLv - 0.3;
+        g.player.inWater = true;
+        g.player.vy = 0;
+        g.player.onGround = false;
+        g.sound.playSplash();
+      } else {
+        g.map.resolveHorizontalCollision(g.player.pos, 0.45, g.player.pos.y);
+        g.player.pos.y = g.map.getSurfaceHeight(g.player.pos.x, g.player.pos.z, g.player.pos.y);
+        g.player.vy = 0;
+        g.player.onGround = true;
+      }
+      this.velX = 0;
+      this.velZ = 0;
 
+      g.player.rig.group.rotation.set(0, g.player.yaw, 0);
       g.sound.playDoorClunk();
       g.player.vehicle = null;
       g.player.isPassenger = false;
@@ -176,17 +276,19 @@ export class PlayerPhysics {
       return;
     }
 
-    // Find nearest parked vehicle OR moving road traffic vehicle within 5.0m!
+    // Find nearest parked vehicle OR moving road traffic vehicle (reach scales cleanly for Jets/Planes/Boats/Helis!)
     let best = null;
-    let bestDist = 5.0;
+    let bestScore = Infinity;
     for (const v of g.vehicles) {
       if (v.destroyed) continue;
       const d = g.player.pos.distanceTo(v.group.position);
-      if (d < bestDist) {
-        bestDist = d;
+      const maxReach = Vehicle.getBoardReach(v.type);
+      if (d < maxReach && d < bestScore) {
+        bestScore = d;
         best = v;
       }
     }
+    const bestDist = best ? bestScore : 5.0;
     const nearTraffic = g.npcs.getNearestTrafficVehicle?.(g.player.pos, 4.5);
     const trafficDist = nearTraffic ? g.player.pos.distanceTo(nearTraffic.group.position) : 999;
 
@@ -229,7 +331,13 @@ export class PlayerPhysics {
       return;
     }
 
-    if (!best) return;
+    if (!best) {
+      const inter = g.getNearestInteraction?.();
+      if (inter && inter.key === 'F') {
+        inter.action();
+      }
+      return;
+    }
     if (g.hud.isDialogueOpen()) {
       g.releaseActiveConversation();
       g.hud.hideDialogue();
@@ -276,12 +384,25 @@ export class PlayerPhysics {
         this.toggleVehicle();
         g.hud.toast('Vehicle wrecked! Watch out for fires.');
       } else {
-        const seatWorld = v.getSeatWorldPos(g.player.isPassenger);
+        const seatWorld = v.getSeatWorldPos(g.player.isPassenger, this._exitCand);
         g.player.pos.copy(seatWorld);
         g.player.yaw = v.group.rotation.y;
         g.player.rig.group.position.copy(seatWorld);
-        g.player.rig.group.rotation.y = v.group.rotation.y;
-        g.player.anim = v.type === 'cycle' ? 'pedal' : 'sit';
+        g.player.rig.group.rotation.order = 'YXZ';
+        if (v.type === 'bike' || v.type === 'cycle') {
+          g.player.rig.group.rotation.set(v.group.rotation.x * 0.75, v.group.rotation.y, v.group.rotation.z * 0.85);
+        } else {
+          g.player.rig.group.rotation.set(0, v.group.rotation.y, 0);
+        }
+        g.player.anim = v.type === 'cycle'
+          ? 'pedal'
+          : v.type === 'bike'
+            ? 'ride_bike'
+            : (v.type === 'auto' && !g.player.isPassenger)
+              ? 'drive_auto'
+              : (v.type === 'truck' && !g.player.isPassenger)
+                ? 'drive_truck'
+                : 'sit';
         g.player.rig.animate(g.player.anim, dt, Math.abs(v.speed));
         g.hud.updateVehicleHUD(v);
       }
@@ -309,7 +430,7 @@ export class PlayerPhysics {
           g.hud.toast('Pani mein gadi nahi chal sakti! Boat use karein ya swim karein.');
         }
       }
-      const maxSpd = v.type === 'jet' ? 76 : v.type === 'plane' ? 54 : 32;
+      const maxSpd = v.type === 'jet' ? 76 : v.type === 'plane' ? 54 : v.type === 'truck' ? 25 : v.type === 'auto' ? 22 : 32;
       g.sound.updateVehicleAudio(v.type, Math.min(1.2, Math.abs(v.speed) / maxSpd), sirenGain, dt, v.audioFlags);
       if (g.sky.isNight() && v.type !== 'cycle') {
         const fwdX = Math.sin(v.group.rotation.y);
@@ -361,11 +482,133 @@ export class PlayerPhysics {
       moveZ = -input.joyY;
     }
 
+    if (g.player.amusementRideState) {
+      const ar = g.player.amusementRideState;
+      if (input.jump && ar.type !== 'coaster') {
+        this.toggleVehicle();
+        return;
+      }
+      const moveIn = ar.type === 'bumper_car' ? input : null;
+      const xf = g.map.amusementPark?.getRideTransform?.(ar, dt, moveIn, g.sound, g.particles);
+      if (!xf) {
+        this.toggleVehicle();
+        return;
+      }
+      g.player.pos.copy(xf.pos);
+      g.player.anim = xf.anim || 'coaster_ride';
+      g.player.inWater = false;
+      this.velX = 0;
+      this.velZ = 0;
+      g.player.vy = 0;
+      if (g.player.rig) {
+        g.player.rig.group.position.copy(xf.pos);
+        g.player.rig.group.quaternion.copy(xf.quat);
+        g.player.rig.animate(g.player.anim, dt, ar.type === 'bumper_car' ? 2.5 : 0);
+      }
+      ar._lastTransform = xf;
+      g.hud.updateVehicleHUD(null, { inWater: false, y: g.player.pos.y });
+      g.hud.updateAmusementRideHUD?.(ar, g.player.amusementCamMode, xf.rideInfo || null);
+      return;
+    }
+
+    if (g.player.waterSlideState) {
+      const ws = g.player.waterSlideState;
+      const curve = ws.slide.curve;
+      const u = THREE.MathUtils.clamp(ws.u, 0, 1);
+      const pt = curve.getPointAt(u);
+      const tang = curve.getTangentAt(u).normalize();
+      const dropSlope = Math.max(-0.2, -tang.y);
+      ws.speed = THREE.MathUtils.clamp(ws.speed + (dropSlope * 22.0 + 1.4) * dt, 6.0, 19.5);
+      ws.u += (ws.speed / Math.max(1, ws.slide.length)) * dt;
+
+      g.player.pos.set(pt.x, pt.y - 0.16, pt.z);
+      g.player.yaw = Math.atan2(tang.x, tang.z);
+      g.player.anim = 'slide_ride';
+      g.player.inWater = false;
+      this.velX = tang.x * ws.speed;
+      this.velZ = tang.z * ws.speed;
+      this.trackCamOnFoot = true;
+
+      if (g.player.rig) {
+        g.player.rig.group.position.copy(g.player.pos);
+        g.player.rig.group.rotation.order = 'YXZ';
+        g.player.rig.group.rotation.set(tang.y * 0.42, g.player.yaw, 0);
+        g.player.rig.animate('slide_ride', dt, 0);
+      }
+      g.sound.playWaterSlideWhoosh?.(ws.speed);
+      ws.sprayTimer = (ws.sprayTimer || 0) + dt;
+      if (ws.sprayTimer > 0.06) {
+        ws.sprayTimer = 0;
+        g.particles.emitWaterSpray(pt);
+      }
+
+      if (ws.u >= 1.0) {
+        const sp = ws.slide.splashEnd;
+        g.player.pos.set(sp.x, 0.08, sp.z);
+        g.player.vy = -1.8;
+        this.velX *= 0.35;
+        this.velZ *= 0.35;
+        g.player.onGround = false;
+        g.player.inWater = true;
+        g.player.waterSlideState = null;
+        if (g.player.rig) g.player.rig.group.rotation.set(0, g.player.yaw, 0);
+        g.sound.playSplash();
+        g.map.waterPark?.emitWaterRipple?.(sp.x, sp.z, 2.2);
+        for (let k = 0; k < 6; k++) g.particles.emitWaterSpray(sp);
+        g.hud.toast(`🌊 Splashdown from ${ws.slide.name}!`);
+      }
+      g.hud.updateVehicleHUD(null, { inWater: g.player.inWater, y: g.player.pos.y, waterLevel: 0.02 });
+      return;
+    }
+
+    if (g.player.waterTubeState) {
+      const tubePos = g.map.waterPark?.getTubePosition?.(g.player.waterTubeState.tubeIdx);
+      if (!tubePos || input.jump) {
+        g.player.waterTubeState = null;
+        g.player.vy = input.jump ? 4.4 : 0;
+        g.player.pos.y += 0.25;
+        g.sound.playSplash();
+        g.map.waterPark?.emitWaterRipple?.(g.player.pos.x, g.player.pos.z, 1.4);
+        g.particles.emitWaterSpray(g.player.pos);
+        g.hud.toast('Hopped off Lazy River Tube!');
+      } else {
+        const ft = g.map.waterPark.floatTubes[g.player.waterTubeState.tubeIdx];
+        if (ft) {
+          ft.angle += (-moveZ * 0.16 + moveX * 0.08) * dt;
+        }
+        this._wakeTimer = (this._wakeTimer || 0) + dt;
+        if (this._wakeTimer > (Math.hypot(moveX, moveZ) > 0.1 ? 0.34 : 0.72)) {
+          this._wakeTimer = 0;
+          g.map.waterPark?.emitWaterRipple?.(tubePos.x, tubePos.z, Math.hypot(moveX, moveZ) > 0.1 ? 0.85 : 0.42);
+        }
+        g.player.pos.set(tubePos.x, tubePos.y - 0.18, tubePos.z);
+        if (moveX !== 0 || moveZ !== 0) {
+          const padAngle = Math.atan2(moveX, moveZ) + g.camYaw;
+          const yDiff = Math.atan2(Math.sin(padAngle - g.player.yaw), Math.cos(padAngle - g.player.yaw));
+          g.player.yaw += yDiff * (1 - Math.exp(-8 * dt));
+        } else if (ft) {
+          g.player.yaw = ft.mesh.rotation.y;
+        }
+        g.player.anim = 'tube_relax';
+        g.player.inWater = true;
+        this.velX = 0;
+        this.velZ = 0;
+        g.player.rig.group.position.copy(g.player.pos);
+        g.player.rig.group.rotation.order = 'YXZ';
+        g.player.rig.group.rotation.set(0, g.player.yaw, 0);
+        g.player.rig.animate('tube_relax', dt, 0);
+        g.hud.updateVehicleHUD(null, { inWater: true, y: g.player.pos.y, waterLevel: 0.02 });
+        return;
+      }
+    }
+
     if (g.player.romanceAnimTimer > 0) {
       g.player.romanceAnimTimer -= dt;
       g.player.anim = g.player.romanceAnimName || 'hug';
       this.forwardHoldTime = 0;
       this.trackCamOnFoot = false;
+      this.velX = 0;
+      this.velZ = 0;
     } else if (g.player.sittingSpot) {
       if (moveX !== 0 || moveZ !== 0 || input.jump) {
         g.player.sittingSpot = null;
@@ -373,7 +616,9 @@ export class PlayerPhysics {
       } else {
         g.player.pos.set(g.player.sittingSpot.x, g.player.sittingSpot.y, g.player.sittingSpot.z);
         g.player.yaw = g.player.sittingSpot.yaw;
-        g.player.anim = 'sit';
+        g.player.anim = g.player.sittingSpot.isLounger ? 'lounger_sunbathe' : 'sit';
+        this.velX = 0;
+        this.velZ = 0;
       }
     } else if (moveX !== 0 || moveZ !== 0) {
       if (input.forward && !input.crouch) this.forwardHoldTime += dt;
@@ -383,27 +628,47 @@ export class PlayerPhysics {
       const isRunning = input.sprint || this.forwardHoldTime >= 1.8;
       const angle = Math.atan2(moveX, moveZ) + g.camYaw;
       const speed = input.crouch ? 2.4 : isTurbo ? 11.8 : isRunning ? 7.8 : 4.8;
-      g.player.pos.x += Math.sin(angle) * speed * dt;
-      g.player.pos.z += Math.cos(angle) * speed * dt;
-      g.player.yaw = angle;
+      const targetVx = Math.sin(angle) * speed;
+      const targetVz = Math.cos(angle) * speed;
+      const accelBlend = 1 - Math.exp(-28 * dt);
+      this.velX += (targetVx - this.velX) * accelBlend;
+      this.velZ += (targetVz - this.velZ) * accelBlend;
+
+      const yawDiff = Math.atan2(Math.sin(angle - g.player.yaw), Math.cos(angle - g.player.yaw));
+      g.player.yaw += yawDiff * (1 - Math.exp(-26 * dt));
       g.player.anim = input.crouch ? 'crouch' : isRunning ? 'run' : 'walk';
       this.trackCamOnFoot = moveX !== 0 || moveZ < 0;
 
       this.footstepTimer += dt;
       if (this.footstepTimer > (isTurbo ? 0.2 : isRunning ? 0.27 : 0.43)) {
         this.footstepTimer = 0;
-        if (!input.crouch) g.sound.playFootstep(false, isRunning);
+        if (!input.crouch) {
+          const surfaceType = g.player.inWater ? 'water'
+            : (Math.abs(g.player.pos.x + 94) < 16 && g.player.pos.y > 0.4) ? 'bridge'
+            : g.map.isOnDrivableSurface?.(g.player.pos.x, g.player.pos.z) ? 'asphalt'
+            : 'grass';
+          g.sound.playFootstep(false, isRunning, surfaceType);
+        }
       }
     } else {
       this.forwardHoldTime = 0;
       this.trackCamOnFoot = false;
+      const decel = Math.exp(-15 * dt);
+      this.velX *= decel;
+      this.velZ *= decel;
+      if (Math.hypot(this.velX, this.velZ) < 0.08) {
+        this.velX = 0;
+        this.velZ = 0;
+      }
       const onClubFloor = !input.crouch && g.map.djClub?.isOnDanceFloor(g.player.pos.x, g.player.pos.z, g.player.pos.y);
+      const onRainDance = !input.crouch && g.map.waterPark?.isOnRainDanceFloor?.(g.player.pos.x, g.player.pos.z, g.player.pos.y);
+      const dancingHere = onClubFloor || onRainDance;
       g.player.anim = input.crouch
         ? 'crouch'
-        : onClubFloor
+        : dancingHere
           ? 'dance'
           : 'idle';
-      if (onClubFloor && g.player.rig) {
+      if (dancingHere && g.player.rig) {
         g.player.rig.danceStyle = Math.floor((g.player.rig.talkTime || 0) / 4.2) % 5;
       }
     }
@@ -411,7 +676,7 @@ export class PlayerPhysics {
     if (g.player.sittingSpot) {
       g.player.rig.group.position.copy(g.player.pos);
       g.player.rig.group.rotation.y = g.player.yaw;
-      g.player.rig.animate('sit', dt, 0);
+      g.player.rig.animate(g.player.anim || 'sit', dt, 0);
       g.hud.updateVehicleHUD(null, { inWater: false, y: g.player.pos.y });
       return;
     }
@@ -620,10 +885,32 @@ export class PlayerPhysics {
 
   updateOpenWorldOnFoot(dt, input) {
     const g = this.game;
-    g.player.pos.x = THREE.MathUtils.clamp(g.player.pos.x, -560, 560);
-    g.player.pos.z = THREE.MathUtils.clamp(g.player.pos.z, -715, 460);
-    g.map.resolveHorizontalCollision(g.player.pos, 0.42, g.player.pos.y);
-    this.resolveOnFootSolidCollisions();
+    const stepDx = this.velX * dt;
+    const stepDz = this.velZ * dt;
+    const stepDist = Math.hypot(stepDx, stepDz);
+    const subSteps = Math.max(1, Math.min(4, Math.ceil(stepDist / 0.26)));
+    const sDx = stepDx / subSteps;
+    const sDz = stepDz / subSteps;
+
+    for (let st = 0; st < subSteps; st++) {
+      const preX = g.player.pos.x;
+      const preZ = g.player.pos.z;
+      const preY = g.player.pos.y;
+      g.player.pos.x = THREE.MathUtils.clamp(g.player.pos.x + sDx, -560, 560);
+      g.player.pos.z = THREE.MathUtils.clamp(g.player.pos.z + sDz, -715, 460);
+      g.map.resolveHorizontalCollision(g.player.pos, 0.42, g.player.pos.y);
+      this.resolveOnFootSolidCollisions();
+
+      // Prevent instant vertical step-ups onto unwalkable steep roofs/walls while allowing gentle stairs & slopes
+      const nextSurfY = g.map.getSurfaceHeight(g.player.pos.x, g.player.pos.z, preY);
+      if (nextSurfY > preY + 1.25 && !g.map.isOnDrivableSurface?.(g.player.pos.x, g.player.pos.z)) {
+        g.player.pos.x = preX;
+        g.player.pos.z = preZ;
+        this.velX = 0;
+        this.velZ = 0;
+        break;
+      }
+    }
 
     const tSys = g.map.train;
     if (g.player.trainBoardGrace <= 0 && tSys) {
@@ -671,7 +958,11 @@ export class PlayerPhysics {
     if (waterLevel !== null && !onJettyOrDam && g.player.pos.y <= waterLevel + 0.45) {
       if (!g.player.inWater) {
         g.player.inWater = true;
+        this.velX *= 0.45;
+        this.velZ *= 0.45;
         g.sound.playSplash();
+        g.map.waterPark?.emitWaterRipple?.(g.player.pos.x, g.player.pos.z, 1.65);
+        for (let k = 0; k < 4; k++) g.particles.emitWaterSpray(g.player.pos);
       }
       const bedY = waterLevel > 5.0
         ? Math.max(0.45, g.map.getMountainHeight(g.player.pos.x, g.player.pos.z) + 0.45)
@@ -680,12 +971,33 @@ export class PlayerPhysics {
       else if (input.up) g.player.vy = 5.4;
       else g.player.vy *= 0.85;
 
-      const swimCap = waterLevel - 0.36 + Math.sin(performance.now() * 0.0028 + g.player.pos.x * 0.1) * 0.06;
+      const wpWave = g.map.waterPark?.getWaveHeightAt?.(g.player.pos.x, g.player.pos.z);
+      const effWaterLv = wpWave ? wpWave.y : waterLevel;
+      const swimCap = effWaterLv - 0.36 + (wpWave ? 0 : Math.sin(performance.now() * 0.0028 + g.player.pos.x * 0.1) * 0.06);
       g.player.pos.y = THREE.MathUtils.clamp(g.player.pos.y + g.player.vy * dt, bedY, swimCap);
       const underSurf = g.player.pos.y < waterLevel - 0.72;
+      if (wpWave && !underSurf) {
+        g.player.pos.z = Math.max(wpWave.shoreMinZ ?? 66.8, g.player.pos.z + wpWave.shorePushZ * dt);
+      }
+      const lrFlow = g.map.waterPark?.getRiverFlow?.(g.player.pos.x, g.player.pos.z);
+      if (lrFlow) {
+        g.player.pos.x += lrFlow.vx * dt * 0.48;
+        g.player.pos.z += lrFlow.vz * dt * 0.48;
+      }
       g.player.rig.setScubaGear(g.player.scubaEnabled || underSurf);
-      g.player.anim = underSurf ? 'dive' : 'swim';
+      const swimMoving = Math.hypot(this.velX, this.velZ) > 0.75;
+      g.player.anim = underSurf ? 'dive' : swimMoving ? 'swim' : 'tread';
       g.player.onGround = false;
+
+      if (!underSurf) {
+        this._wakeTimer = (this._wakeTimer || 0) + dt;
+        const wakeInt = swimMoving ? 0.25 : 0.56;
+        if (this._wakeTimer > wakeInt) {
+          this._wakeTimer = 0;
+          g.map.waterPark?.emitWaterRipple?.(g.player.pos.x, g.player.pos.z, swimMoving ? 0.92 : 0.46);
+          if (swimMoving) g.particles.emitWaterSpray(new THREE.Vector3(g.player.pos.x, waterLevel + 0.04, g.player.pos.z));
+        }
+      }
 
       if (underSurf) {
         g.player.bubbleTimer += dt;
@@ -711,7 +1023,7 @@ export class PlayerPhysics {
       }
 
       if (!g.player.onGround || g.player.vy > 0) {
-        g.player.vy -= 19.5 * dt;
+        g.player.vy = Math.max(-28, g.player.vy - 19.5 * dt);
         g.player.pos.y += g.player.vy * dt;
         if (g.player.pos.y <= surfY + 0.04 && g.player.vy <= 0) {
           if (g.player.vy < -5.8) g.sound.playFootstep(false, true);
@@ -724,16 +1036,21 @@ export class PlayerPhysics {
         }
       } else {
         if (g.player.landTimer > 0) g.player.landTimer = Math.max(0, g.player.landTimer - dt);
-        if (g.player.pos.y > surfY + 0.55) {
+        if (g.player.pos.y > surfY + 0.65) {
           g.player.onGround = false;
           g.player.vy = -0.5;
           g.player.anim = 'jump';
         } else {
-          g.player.pos.y = THREE.MathUtils.lerp(g.player.pos.y, surfY, 1 - Math.exp(-20 * dt));
+          g.player.pos.y = THREE.MathUtils.lerp(g.player.pos.y, surfY, 1 - Math.exp(-22 * dt));
           g.player.vy = 0;
           g.player.onGround = true;
           if (g.player.landTimer > 0 && g.player.anim === 'idle') g.player.anim = 'land';
         }
+      }
+      if (!Number.isFinite(g.player.pos.y) || g.player.pos.y < surfY - 0.5) {
+        g.player.pos.y = Math.max(-2.0, surfY);
+        g.player.vy = 0;
+        g.player.onGround = true;
       }
     }
 
@@ -810,7 +1127,19 @@ export class PlayerPhysics {
           g.map.resolveHorizontalCollision(a.group.position, Math.min(0.85, aHW), a.group.position.y);
           g.map.resolveHorizontalCollision(b.group.position, Math.min(0.85, bHW), b.group.position.y);
 
-          const relSpeed = Math.abs(a.speed) + Math.abs(b.speed);
+          const massOf = (type) => (type === 'truck' ? 5.5 : (type === 'suv' || type === 'police') ? 2.4 : type === 'car' ? 1.6 : type === 'auto' ? 0.75 : type === 'bike' ? 0.55 : 0.25);
+          const mA = massOf(a.type);
+          const mB = massOf(b.type);
+          const fAx = Math.sin(a.group.rotation.y);
+          const fAz = Math.cos(a.group.rotation.y);
+          const fBx = Math.sin(b.group.rotation.y);
+          const fBz = Math.cos(b.group.rotation.y);
+          const projA = fAx * hit.nx + fAz * hit.nz;
+          const projB = fBx * hit.nx + fBz * hit.nz;
+          const vAn = a.speed * projA;
+          const vBn = b.speed * projB;
+          const relNormal = vAn - vBn;
+          const relSpeed = Math.abs(relNormal) + Math.abs(a.speed - b.speed) * 0.35;
           if (relSpeed > 6) {
             const dmg = relSpeed * 0.85;
             a.applyDamage(dmg, g.particles, g.sound);
@@ -827,8 +1156,14 @@ export class PlayerPhysics {
               }
             }
           }
-          a.speed *= -0.22;
-          b.speed *= -0.22;
+          if (relNormal > 0) {
+            const jImp = (1.28 * relNormal) / (1 / mA + 1 / mB);
+            a.speed = THREE.MathUtils.clamp(a.speed - (jImp / mA) * projA, -12, 38);
+            b.speed = THREE.MathUtils.clamp(b.speed + (jImp / mB) * projB, -12, 38);
+          } else {
+            a.speed *= 0.68;
+            b.speed *= 0.68;
+          }
         }
       }
     }
@@ -949,7 +1284,8 @@ export class PlayerPhysics {
       if (Math.abs(p.y - v.group.position.y) > 2.0) continue;
       const vHW = v.halfW || 0.90;
       const vHL = v.halfL || 2.15;
-      if (Math.abs(p.x - v.group.position.x) > vHL + 1.2 || Math.abs(p.z - v.group.position.z) > vHL + 1.2) continue;
+      const vSpan = Math.max(vHW, vHL) + 1.2;
+      if (Math.abs(p.x - v.group.position.x) > vSpan || Math.abs(p.z - v.group.position.z) > vSpan) continue;
       const hit = this.resolveOBBPair(
         v.group.position.x, v.group.position.z, v.group.rotation.y, vHW, vHL,
         p.x, p.z, 0, pRad, pRad

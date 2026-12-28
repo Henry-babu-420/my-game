@@ -1,5 +1,8 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createSignTexture } from './Textures.js';
+import { createBotanicalClusterGeometry } from './EnvironmentProps.js';
+import { mergeStaticSubtree } from './PBRMaps.js';
 
 export const MANDIR_CX = 230;
 export const MANDIR_CZ = 72;
@@ -20,37 +23,31 @@ export function buildAyodhyaRamMandir(map) {
   const marbleTex = map.textures.marbleFloorTex;
 
   const sandstoneMat = new THREE.MeshStandardMaterial({
-    color: 0xe6a37d,
+    color: 0xe3b18d,
     map: sandTex,
     normalMap: map.textures.sandstoneNormalTex || null,
-    normalScale: new THREE.Vector2(1.15, 1.15),
+    normalScale: new THREE.Vector2(1.4, 1.4),
     roughnessMap: map.textures.sandstoneRoughnessTex || null,
-    bumpMap: sandBump,
-    bumpScale: 0.045,
-    roughness: 0.74,
-    metalness: 0.04,
+    roughness: 0.96,
+    metalness: 0.03,
   });
   const sandstoneDarkMat = new THREE.MeshStandardMaterial({
-    color: 0xc67854,
+    color: 0xc88d6b,
+    map: sandTex,
+    normalMap: map.textures.sandstoneNormalTex || null,
+    normalScale: new THREE.Vector2(1.5, 1.5),
+    roughnessMap: map.textures.sandstoneRoughnessTex || null,
+    roughness: 1.0,
+    metalness: 0.04,
+  });
+  const sandstoneLightMat = new THREE.MeshStandardMaterial({
+    color: 0xf2cfb2,
     map: sandTex,
     normalMap: map.textures.sandstoneNormalTex || null,
     normalScale: new THREE.Vector2(1.25, 1.25),
     roughnessMap: map.textures.sandstoneRoughnessTex || null,
-    bumpMap: sandBump,
-    bumpScale: 0.055,
-    roughness: 0.80,
-    metalness: 0.05,
-  });
-  const sandstoneLightMat = new THREE.MeshStandardMaterial({
-    color: 0xf4c29e,
-    map: sandTex,
-    normalMap: map.textures.sandstoneNormalTex || null,
-    normalScale: new THREE.Vector2(1.0, 1.0),
-    roughnessMap: map.textures.sandstoneRoughnessTex || null,
-    bumpMap: sandBump,
-    bumpScale: 0.035,
-    roughness: 0.70,
-    metalness: 0.04,
+    roughness: 0.92,
+    metalness: 0.03,
   });
   const marbleMat = new THREE.MeshStandardMaterial({
     color: 0xf8f4ec,
@@ -68,12 +65,16 @@ export function buildAyodhyaRamMandir(map) {
     roughness: 0.20,
     metalness: 0.08,
   });
+  // Realistic aged burnished gold (Kalash, Amalaka rims & Hanging Temple Bells)
   const goldMat = new THREE.MeshStandardMaterial({
-    color: 0xf4c142,
-    roughness: 0.2,
-    metalness: 0.9,
-    emissive: 0x3f2700,
-    emissiveIntensity: 0.24,
+    color: 0xd9ad3c,
+    normalMap: map.textures.steelNormalTex || null,
+    normalScale: new THREE.Vector2(0.28, 0.28),
+    roughness: 0.22,
+    metalness: 0.92,
+    emissive: 0x331f00,
+    emissiveIntensity: 0.14,
+    envMapIntensity: 1.55,
   });
   const silverMat = new THREE.MeshStandardMaterial({
     color: 0xe4e8ef,
@@ -81,9 +82,12 @@ export function buildAyodhyaRamMandir(map) {
     metalness: 0.88,
   });
   const brassMat = new THREE.MeshStandardMaterial({
-    color: 0xd9a038,
-    roughness: 0.26,
-    metalness: 0.84,
+    color: 0xc99432,
+    normalMap: map.textures.steelNormalTex || null,
+    normalScale: new THREE.Vector2(0.32, 0.32),
+    roughness: 0.22,
+    metalness: 0.92,
+    envMapIntensity: 1.45,
   });
   const copperMat = new THREE.MeshStandardMaterial({
     color: 0xb85828,
@@ -141,6 +145,187 @@ export function buildAyodhyaRamMandir(map) {
       map.addCollider(x, z, w, d, y - h / 2, y + h / 2, opts.tag || 'mandir');
     }
     return mesh;
+  };
+
+  // Sculpted Nagara Geometry Helpers (Carved Fluted Pillars, Bracket Capitals, Cusped Arches, Cornices & Multi-Ratha Shikhara)
+  const buildFlutedColumnGeo = (baseR = 0.40, topR = 0.30, height = 5.2, radialSegs = 20, flutes = 10) => {
+    const geo = new THREE.CylinderGeometry(topR, baseR, height, radialSegs, 11, false);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const px = pos.getX(i);
+      const py = pos.getY(i);
+      const pz = pos.getZ(i);
+      const rad = Math.hypot(px, pz);
+      if (rad < 0.001) continue;
+      const u = (py + height * 0.5) / height;
+      const ang = Math.atan2(pz, px);
+      let mod = 1.0;
+      if (u < 0.14) mod = 1.18 - Math.abs(u - 0.07) * 1.6;
+      else if (u < 0.24) mod = 1.06 + Math.sin(((u - 0.14) / 0.10) * Math.PI) * 0.22;
+      else if (u > 0.84) mod = 1.04 + Math.sin(((u - 0.84) / 0.16) * Math.PI) * 0.20;
+      else {
+        const fluteWave = Math.cos(ang * flutes);
+        const belt1 = Math.exp(-Math.pow((u - 0.50) / 0.025, 2)) * 0.16;
+        const belt2 = Math.exp(-Math.pow((u - 0.78) / 0.022, 2)) * 0.14;
+        mod = 1.0 + fluteWave * 0.075 + belt1 + belt2;
+      }
+      pos.setXYZ(i, px * mod, py, pz * mod);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  };
+
+  const buildBracketCapitalGeo = (scale = 1.0) => {
+    const parts = [];
+    const neck = new THREE.CylinderGeometry(0.46 * scale, 0.34 * scale, 0.26 * scale, 12);
+    neck.translate(0, -0.18 * scale, 0);
+    parts.push(neck);
+    const abacus = new THREE.BoxGeometry(1.16 * scale, 0.22 * scale, 1.16 * scale);
+    abacus.translate(0, 0.04 * scale, 0);
+    parts.push(abacus);
+    const crownPlate = new THREE.BoxGeometry(1.42 * scale, 0.18 * scale, 1.42 * scale);
+    crownPlate.translate(0, 0.22 * scale, 0);
+    parts.push(crownPlate);
+    for (let arm = 0; arm < 4; arm++) {
+      const rot = (arm * Math.PI) / 2;
+      const corbel = new THREE.BoxGeometry(0.42 * scale, 0.28 * scale, 0.52 * scale);
+      corbel.translate(0, -0.04 * scale, 0.58 * scale);
+      corbel.rotateY(rot);
+      parts.push(corbel);
+      const scroll = new THREE.CylinderGeometry(0.11 * scale, 0.11 * scale, 0.38 * scale, 8);
+      scroll.rotateZ(Math.PI / 2);
+      scroll.translate(0, -0.12 * scale, 0.78 * scale);
+      scroll.rotateY(rot);
+      parts.push(scroll);
+    }
+    const merged = mergeGeometries(parts, false);
+    merged.computeVertexNormals();
+    return merged;
+  };
+
+  const buildSteppedKumbhaPlinthGeo = () => {
+    const pts = [
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(0.66, 0.0),
+      new THREE.Vector2(0.66, 0.16),
+      new THREE.Vector2(0.56, 0.22),
+      new THREE.Vector2(0.58, 0.36),
+      new THREE.Vector2(0.46, 0.46),
+      new THREE.Vector2(0.49, 0.56),
+      new THREE.Vector2(0.39, 0.64),
+      new THREE.Vector2(0.0, 0.64),
+    ];
+    const g = new THREE.LatheGeometry(pts, 8);
+    g.rotateY(Math.PI / 8);
+    g.computeVertexNormals();
+    return g;
+  };
+
+  const buildNagaraShikharaMeshGeo = (baseHalf = 9.8, height = 21.2, rSegs = 16, hSegs = 16) => {
+    const geo = new THREE.BoxGeometry(1, 1, 1, rSegs, hSegs, rSegs);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const ox = pos.getX(i);
+      const oy = pos.getY(i);
+      const oz = pos.getZ(i);
+      const u = THREE.MathUtils.clamp(oy + 0.5, 0, 1);
+      const curve = Math.pow(1 - u * 0.73, 0.76);
+      // Plan-view multi-ratha projection (central Bhadra + Pratiratha ribs + Karna corners)
+      const ax = Math.abs(ox);
+      const az = Math.abs(oz);
+      const bhadraX = ax < 0.22 ? 0.14 : ax < 0.38 ? 0.06 : 0.0;
+      const bhadraZ = az < 0.22 ? 0.14 : az < 0.38 ? 0.06 : 0.0;
+      const chamferCut = (ax > 0.44 && az > 0.44) ? -0.04 : 0.0;
+      // Crisp stone bhumi horizontal moulding ridges along height
+      const bhumiRelief = 1.0 + Math.sin(u * Math.PI * 2 * 16) * 0.018;
+      const scaleW = baseHalf * 2.0 * curve * bhumiRelief;
+      const nx = ox * scaleW * (1.0 + (az > 0.45 ? bhadraX : 0) + chamferCut);
+      const nz = oz * scaleW * (1.0 + (ax > 0.45 ? bhadraZ : 0) + chamferCut);
+      const ny = (u - 0.5) * height;
+      pos.setXYZ(i, nx, ny, nz);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  };
+
+  const buildAmalakaDiscGeo = (rad = 2.9, h = 1.25, teeth = 24) => {
+    const geo = new THREE.CylinderGeometry(rad * 0.94, rad, h, teeth * 2, 4, false);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const px = pos.getX(i);
+      const py = pos.getY(i);
+      const pz = pos.getZ(i);
+      const r = Math.hypot(px, pz);
+      if (r < 0.001) continue;
+      const ang = Math.atan2(pz, px);
+      const vNorm = py / (h * 0.5);
+      const bulge = Math.sqrt(Math.max(0.25, 1.0 - vNorm * vNorm * 0.72));
+      const flute = 1.0 + Math.cos(ang * teeth) * 0.11;
+      pos.setXYZ(i, px * bulge * flute, py, pz * bulge * flute);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  };
+
+  const addHorizontalCorniceMoulding = (cx, y, z, w, d, proj = 0.42, mainMat = sandstoneDarkMat, accentMat = sandstoneLightMat) => {
+    addStaticBox(w + proj * 0.8, 0.24, d + proj * 0.8, cx, y - 0.14, z, mainMat, false);
+    addStaticBox(w + proj * 2.0, 0.20, d + proj * 2.0, cx, y + 0.08, z, accentMat, false);
+    addStaticBox(w + proj * 1.1, 0.14, d + proj * 1.1, cx, y + 0.24, z, mainMat, false);
+  };
+
+  // Recessed Multi-Cusped Nagara Torana Arch between columns
+  const addCuspedNagaraArch = (cx, topY, z, spanW = 7.4, riseH = 1.85, depth = 0.72, archMat = sandstoneLightMat, soffitMat = sandstoneDarkMat, rotY = 0) => {
+    const grp = new THREE.Group();
+    grp.position.set(cx, topY, z);
+    grp.rotation.y = rotY;
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(spanW + 1.2, 0.56, depth), soffitMat);
+    beam.position.set(0, 0.22, 0);
+    grp.add(beam);
+
+    // Recessed sandstone tympanum/spandrel architrave corners
+    const wingW = spanW * 0.28;
+    for (const sx of [-1, 1]) {
+      const spandrel = new THREE.Mesh(new THREE.BoxGeometry(wingW, riseH * 0.62, depth * 0.62), soffitMat);
+      spandrel.position.set(sx * (spanW * 0.5 - wingW * 0.42), -riseH * 0.28, 0);
+      grp.add(spandrel);
+    }
+
+    // Main curved scalloped arch rib + inner cusp pendants
+    const radius = spanW * 0.46;
+    const curveScaleY = riseH / radius;
+    const mainArch = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.19, 8, 22, Math.PI), archMat);
+    mainArch.scale.set(1, curveScaleY, depth / 0.38);
+    mainArch.position.set(0, -riseH * 0.88, 0);
+    grp.add(mainArch);
+
+    // 5 Cusped lotus foil drops following semi-elliptical arch inner rim
+    const cusps = 5;
+    for (let k = 0; k < cusps; k++) {
+      const theta = ((k + 1) / (cusps + 1)) * Math.PI;
+      const lx = Math.cos(theta) * (radius - 0.18);
+      const ly = -riseH * 0.88 + Math.sin(theta) * (radius - 0.18) * curveScaleY;
+      const lobe = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.34, 8), archMat);
+      lobe.rotation.z = Math.PI;
+      lobe.position.set(lx, ly - 0.12, 0);
+      grp.add(lobe);
+    }
+    scene.add(grp);
+    return grp;
+  };
+
+  // Ground-contact Ambient Darkening Skirts (anchored wall-ground crevices)
+  const aoSkirtMat = new THREE.MeshStandardMaterial({
+    color: 0x16120e,
+    roughness: 0.96,
+    transparent: true,
+    opacity: 0.32,
+    depthWrite: false,
+  });
+  const addGroundAO = (x, y, z, w, d) => {
+    const skirt = new THREE.Mesh(new THREE.BoxGeometry(w, 0.08, d), aoSkirtMat);
+    skirt.position.set(x, y, z);
+    skirt.receiveShadow = true;
+    scene.add(skirt);
   };
 
   // Helper: Draped Marigold + Rose Swag Garland between two x spans
@@ -216,32 +401,54 @@ export function buildAyodhyaRamMandir(map) {
   addStaticBox(77.6, 0.55, 1.85, MANDIR_CX, 3.35, 115.0, sandstoneDarkMat, false);
 
   // Grand Carved Singhdwar Outer Torana Gateway Arch (Pillar sides X=221.4 & 238.6, open center 15.2m!)
+  const singhdwarShaftGeo = buildFlutedColumnGeo(0.88, 0.72, 5.7, 24, 16);
+  const singhdwarCapGeo = buildBracketCapitalGeo(1.45);
   for (const sx of [-1, 1]) {
     const px = MANDIR_CX + sx * 8.6;
-    addStaticBox(2.2, 0.75, 2.4, px, 0.37, 24.0, sandstoneDarkMat, false);
-    addStaticBox(1.85, 6.4, 2.0, px, 3.2, 24.0, sandstoneMat, true, { castShadow: true });
-    addStaticBox(2.3, 0.65, 2.5, px, 6.55, 24.0, sandstoneLightMat, false);
-    addStaticBox(1.75, 0.9, 1.75, px, 7.2, 24.0, sandstoneDarkMat, false);
-    const kal = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), goldMat);
-    kal.position.set(px, 7.9, 24.0);
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.78, 10), goldMat);
-    tip.position.set(px, 8.5, 24.0);
-    scene.add(kal, tip);
+    addGroundAO(px, 0.04, 24.0, 2.75, 2.95);
+    addStaticBox(2.35, 0.78, 2.55, px, 0.39, 24.0, sandstoneDarkMat, false);
+    const sh = new THREE.Mesh(singhdwarShaftGeo, sandstoneMat);
+    sh.position.set(px, 3.62, 24.0);
+    sh.castShadow = true;
+    sh.receiveShadow = true;
+    scene.add(sh);
+    map.addCollider(px, 24.0, 1.85, 2.0, 0, 6.6, 'mandir');
+    const brCap = new THREE.Mesh(singhdwarCapGeo, sandstoneLightMat);
+    brCap.position.set(px, 6.65, 24.0);
+    scene.add(brCap);
+    const chhatriRoof = new THREE.Mesh(buildAmalakaDiscGeo(1.15, 0.52, 16), sandstoneDarkMat);
+    chhatriRoof.position.set(px, 7.22, 24.0);
+    const kal = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 12), goldMat);
+    kal.position.set(px, 7.82, 24.0);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.78, 12), goldMat);
+    tip.position.set(px, 8.42, 24.0);
+    scene.add(chhatriRoof, kal, tip);
   }
-  addStaticBox(19.8, 1.35, 1.9, MANDIR_CX, 6.45, 24.0, sandstoneDarkMat, false, { castShadow: true });
-  addStaticBox(15.5, 1.15, 1.5, MANDIR_CX, 7.65, 24.0, sandstoneMat, false);
-  addStaticBox(10.0, 0.85, 1.25, MANDIR_CX, 8.55, 24.0, sandstoneLightMat, false);
-  const archTopAmal = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.05, 0.45, 16), goldMat);
-  archTopAmal.position.set(MANDIR_CX, 9.2, 24.0);
-  const archTopCrown = new THREE.Mesh(new THREE.ConeGeometry(0.48, 1.5, 10), goldMat);
-  archTopCrown.position.set(MANDIR_CX, 10.15, 24.0);
-  scene.add(archTopAmal, archTopCrown);
+  addHorizontalCorniceMoulding(MANDIR_CX, 6.45, 24.0, 19.6, 1.9, 0.44, sandstoneDarkMat, sandstoneLightMat);
+  addCuspedNagaraArch(MANDIR_CX, 6.08, 24.0, 14.8, 1.65, 0.88, sandstoneLightMat, sandstoneDarkMat, 0);
+  const archRoofCrown = new THREE.Mesh(buildAmalakaDiscGeo(1.05, 0.5, 20), goldMat);
+  archRoofCrown.position.set(MANDIR_CX, 8.95, 24.0);
+  const archUpperCanopy = new THREE.Mesh(
+    new THREE.LatheGeometry([
+      new THREE.Vector2(8.8, 0.0),
+      new THREE.Vector2(7.6, 0.55),
+      new THREE.Vector2(5.4, 1.15),
+      new THREE.Vector2(1.4, 1.78),
+    ], 16),
+    sandstoneMat
+  );
+  archUpperCanopy.scale.set(1.0, 1.0, 0.22);
+  archUpperCanopy.position.set(MANDIR_CX, 7.18, 24.0);
+  archUpperCanopy.castShadow = true;
+  const archTopCrown = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.45, 12), goldMat);
+  archTopCrown.position.set(MANDIR_CX, 10.05, 24.0);
+  scene.add(archUpperCanopy, archRoofCrown, archTopCrown);
 
   // Scalloped Marigold Garlands beneath Singhdwar Gateway Arch
   addFloralGarlandSwag(225.8, 5.72, 23.25, 3.2, 0.13);
   addFloralGarlandSwag(234.2, 5.72, 23.25, 3.2, 0.13);
 
-  // Authentic Ayodhya Mandir Signboard over Entrance Arch (clean unclipped framing)
+  // Authentic Ayodhya Mandir Signboard cleanly framed below cornice without clipping
   const signTex = createSignTexture(
     'SHREE RAM MANDIR',
     '#7a1e12',
@@ -249,8 +456,8 @@ export function buildAyodhyaRamMandir(map) {
     'AYODHYA DHAM • JAI SHRI RAM'
   );
   const signMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.34, side: THREE.DoubleSide });
-  const frontBoard = new THREE.Mesh(new THREE.PlaneGeometry(12.6, 2.2), signMat);
-  frontBoard.position.set(MANDIR_CX, 6.45, 22.98);
+  const frontBoard = new THREE.Mesh(new THREE.PlaneGeometry(10.6, 1.65), signMat);
+  frontBoard.position.set(MANDIR_CX, 5.72, 22.72);
   frontBoard.rotation.y = Math.PI;
   scene.add(frontBoard);
 
@@ -278,18 +485,22 @@ export function buildAyodhyaRamMandir(map) {
   buildBeggarStation(SURAJ_2_POS);
 
   // Four Ornate Nagara Corner Shrines inside Parkota (Surya, Bhagwati, Ganesh, Shiv)
+  const miniShikGeo = buildNagaraShikharaMeshGeo(2.05, 4.1, 16, 12);
+  const miniAmalGeo = buildAmalakaDiscGeo(0.62, 0.30, 14);
   const addMiniShrine = (sx, sz) => {
+    addGroundAO(sx, 0.04, sz, 6.2, 6.2);
     addStaticBox(5.6, 0.85, 5.6, sx, 0.42, sz, sandstoneDarkMat, true);
+    addHorizontalCorniceMoulding(sx, 0.88, sz, 5.5, 5.5, 0.28, sandstoneDarkMat, sandstoneLightMat);
     addStaticBox(4.0, 2.9, 4.0, sx, 2.3, sz, sandstoneMat, true);
-    for (let t = 0; t < 5; t++) {
-      const w = 4.4 - t * 0.72;
-      addStaticBox(w, 0.72, w, sx, 4.05 + t * 0.7, sz, t % 2 === 0 ? sandstoneDarkMat : sandstoneLightMat, false);
-    }
-    const amal = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.62, 0.28, 12), goldMat);
-    amal.position.set(sx, 7.65, sz);
-    const gOrb = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.95, 8), goldMat);
-    gOrb.position.set(sx, 8.2, sz);
-    scene.add(amal, gOrb);
+    addHorizontalCorniceMoulding(sx, 3.8, sz, 4.1, 4.1, 0.36, sandstoneDarkMat, sandstoneLightMat);
+    const shik = new THREE.Mesh(miniShikGeo, sandstoneMat);
+    shik.position.set(sx, 6.02, sz);
+    shik.castShadow = true;
+    const amal = new THREE.Mesh(miniAmalGeo, goldMat);
+    amal.position.set(sx, 8.22, sz);
+    const gOrb = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.92, 10), goldMat);
+    gOrb.position.set(sx, 8.78, sz);
+    scene.add(shik, amal, gOrb);
   };
   addMiniShrine(197.5, 29.5);
   addMiniShrine(262.5, 29.5);
@@ -329,15 +540,26 @@ export function buildAyodhyaRamMandir(map) {
   addDeepastambh(213.5, 29.0);
   addDeepastambh(246.5, 29.0);
 
-  // Sacred Courtyard Trees (Ashok & Peepal) inside Sandstone Octagon Chabutra Planters
+  // Sacred Courtyard Trees (Ashok & Peepal Multi-Layered Canopies) inside Sandstone Octagon Chabutra Planters
+  const mandirLeafMat = new THREE.MeshStandardMaterial({
+    map: map.textures.leafCanopyTex || map.textures.foliageTex || null,
+    normalMap: map.textures.leafCanopyNormalTex || map.textures.foliageNormalTex || null,
+    roughnessMap: map.textures.leafCanopyRoughnessTex || map.textures.foliageRoughnessTex || null,
+    color: 0xa6dc88,
+    roughness: 0.74,
+    alphaTest: 0.42,
+    side: THREE.DoubleSide,
+  });
+  const mandirClusterGeo = createBotanicalClusterGeometry(12, 1.25, 0.74, 332);
   const addSacredCourtyardTree = (tx, tz) => {
     addStaticBox(2.6, 0.75, 2.6, tx, 0.37, tz, sandstoneDarkMat, true);
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.36, 4.2, 8), barkMat);
     trunk.position.set(tx, 2.4, tz);
     trunk.castShadow = true;
     scene.add(trunk);
-    for (const [ox, oy, oz, rad] of [[0, 4.8, 0, 1.9], [-0.85, 4.3, 0.5, 1.35], [0.85, 4.4, -0.4, 1.4], [0.2, 5.4, 0.2, 1.35]]) {
-      const crown = new THREE.Mesh(new THREE.SphereGeometry(rad, 10, 8), leafGreenMat);
+    for (const [ox, oy, oz, rad] of [[0, 4.8, 0, 1.35], [-0.95, 4.3, 0.55, 1.05], [0.95, 4.4, -0.45, 1.08], [0.2, 5.6, 0.2, 1.02]]) {
+      const crown = new THREE.Mesh(mandirClusterGeo, mandirLeafMat);
+      crown.scale.setScalar(rad);
       crown.position.set(tx + ox, oy, tz + oz);
       crown.castShadow = true;
       scene.add(crown);
@@ -354,8 +576,8 @@ export function buildAyodhyaRamMandir(map) {
 
   // Sacred Tulsi Vrindavan Planter on East side of Courtyard
   addStaticBox(1.8, 1.15, 1.8, 253.5, 0.58, 30.5, sandstoneLightMat, true);
-  const tulsiBush = new THREE.Mesh(new THREE.SphereGeometry(0.62, 10, 8), leafGreenMat);
-  tulsiBush.position.set(253.5, 1.45, 30.5);
+  const tulsiBush = new THREE.Mesh(createBotanicalClusterGeometry(10, 0.72, 0.76, 357), mandirLeafMat);
+  tulsiBush.position.set(253.5, 1.48, 30.5);
   scene.add(tulsiBush);
 
   // 4. Grand Carved Singhdwar Staircase (X=224.2..235.8, Z=29..38, 0.02 -> 2.2m) + Detailed Elephant & Lion Statues
@@ -446,14 +668,15 @@ export function buildAyodhyaRamMandir(map) {
   }
 
   // 5. Elevated Sandstone Jagati Plinth (X=203..257, Z=38..105, Y=2.2m) with Open Stair Arrival
+  addGroundAO(MANDIR_CX, 0.04, 71.5, 55.4, 68.4);
   const jagatiDeck = new THREE.Mesh(new THREE.BoxGeometry(54, JAGATI_Y, 67), sandstoneDarkMat);
   jagatiDeck.position.set(MANDIR_CX, JAGATI_Y * 0.5, 71.5);
   jagatiDeck.receiveShadow = true;
   jagatiDeck.castShadow = true;
   scene.add(jagatiDeck);
 
-  // Carved Light-Sandstone Molding Belt around Upper Plinth Edge
-  addStaticBox(54.5, 0.3, 67.5, MANDIR_CX, JAGATI_Y - 0.15, 71.5, sandstoneLightMat, false);
+  // Carved Multi-Step overhanging Nagara Pitha / Kapota Cornice Moulding around Jagati Edge
+  addHorizontalCorniceMoulding(MANDIR_CX, JAGATI_Y - 0.16, 71.5, 54.0, 67.0, 0.48, sandstoneDarkMat, sandstoneLightMat);
 
   // Solid Plinth Colliders (open stair mouth at X=223.8..236.2, Z=38..39.2)
   map.addCollider(213.4, 71.5, 20.8, 67, -0.2, JAGATI_Y - 0.22, 'mandir_plinth');
@@ -502,36 +725,36 @@ export function buildAyodhyaRamMandir(map) {
   addPillarRow([207.5, 212.0, 216.5, 220.5, 224.8, 235.2, 239.5, 243.5, 248.0, 252.5], [67.0, 72.5, 77.5]);
 
   const count = pillarCoords.length;
-  const plinthInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.08, 0.62, 1.08), sandstoneDarkMat, count);
-  const kumbhaInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.46, 0.38, 0.68, 8), sandstoneLightMat, count);
-  const shaftInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.31, 0.38, 5.2, 8), sandstoneMat, count);
-  const collarInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.44, 0.34, 0.48, 8), sandstoneDarkMat, count);
-  const capInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.32, 0.56, 1.32), sandstoneLightMat, count);
+  const plinthInst = new THREE.InstancedMesh(buildSteppedKumbhaPlinthGeo(), sandstoneDarkMat, count);
+  const kumbhaInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.47, 0.38, 0.58, 12), sandstoneLightMat, count);
+  const shaftInst = new THREE.InstancedMesh(buildFlutedColumnGeo(0.39, 0.30, 5.2, 20, 10), sandstoneMat, count);
+  const collarInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.46, 0.33, 0.46, 12), sandstoneDarkMat, count);
+  const capInst = new THREE.InstancedMesh(buildBracketCapitalGeo(1.0), sandstoneLightMat, count);
   shaftInst.castShadow = true;
   shaftInst.receiveShadow = true;
 
   const dummy = new THREE.Object3D();
   pillarCoords.forEach(([px, pz], idx) => {
     dummy.rotation.set(0, 0, 0);
-    dummy.position.set(px, JAGATI_Y + 0.31, pz);
+    dummy.position.set(px, JAGATI_Y, pz);
     dummy.updateMatrix();
     plinthInst.setMatrixAt(idx, dummy.matrix);
 
     dummy.rotation.set(0, Math.PI / 8, 0);
-    dummy.position.set(px, JAGATI_Y + 0.96, pz);
+    dummy.position.set(px, JAGATI_Y + 0.92, pz);
     dummy.updateMatrix();
     kumbhaInst.setMatrixAt(idx, dummy.matrix);
 
-    dummy.position.set(px, JAGATI_Y + 3.88, pz);
+    dummy.position.set(px, JAGATI_Y + 3.82, pz);
     dummy.updateMatrix();
     shaftInst.setMatrixAt(idx, dummy.matrix);
 
-    dummy.position.set(px, JAGATI_Y + 6.45, pz);
+    dummy.position.set(px, JAGATI_Y + 6.42, pz);
     dummy.updateMatrix();
     collarInst.setMatrixAt(idx, dummy.matrix);
 
     dummy.rotation.set(0, 0, 0);
-    dummy.position.set(px, JAGATI_Y + 6.95, pz);
+    dummy.position.set(px, JAGATI_Y + 6.86, pz);
     dummy.updateMatrix();
     capInst.setMatrixAt(idx, dummy.matrix);
   });
@@ -540,32 +763,48 @@ export function buildAyodhyaRamMandir(map) {
     scene.add(inst);
   });
 
-  // Scalloped Nagara Lintels, Golden Festoons & Torana Arches across Central Nave
+  // Recessed Cusped Nagara Torana Arches, Cornice Lintels & Golden Festoons across Central & Side Bays
   for (const az of [44.5, 54.0, 63.0, 72.5]) {
-    addStaticBox(11.8, 0.88, 0.9, MANDIR_CX, JAGATI_Y + 7.25, az, sandstoneDarkMat, false);
-    const archDropL = addStaticBox(2.0, 0.95, 0.55, MANDIR_CX - 3.5, JAGATI_Y + 6.38, az, sandstoneLightMat, false);
-    archDropL.rotation.z = 0.28;
-    const archDropR = addStaticBox(2.0, 0.95, 0.55, MANDIR_CX + 3.5, JAGATI_Y + 6.38, az, sandstoneLightMat, false);
-    archDropR.rotation.z = -0.28;
-    addFloralGarlandSwag(MANDIR_CX, JAGATI_Y + 6.72, az, 3.6, 0.1);
+    addCuspedNagaraArch(MANDIR_CX, JAGATI_Y + 7.12, az, 9.6, 1.85, 0.85, sandstoneLightMat, sandstoneDarkMat, 0);
+    addFloralGarlandSwag(MANDIR_CX, JAGATI_Y + 6.52, az, 3.4, 0.1);
+  }
+  for (const bx of [214.2, 245.8]) {
+    addCuspedNagaraArch(bx, JAGATI_Y + 7.12, 67.0, 8.2, 1.45, 0.72, sandstoneLightMat, sandstoneDarkMat, 0);
+    addCuspedNagaraArch(bx, JAGATI_Y + 7.12, 77.5, 8.2, 1.45, 0.72, sandstoneLightMat, sandstoneDarkMat, 0);
   }
 
-  // 7. Interactive Hanging Brass Temple Bells (Ghantas inside Rang Mandap & Gudh Mandap)
+  // 7. Interactive Hanging Aged-Gold Temple Bells (Ghantas inside Rang Mandap & Gudh Mandap)
+  const bellLatheGeo = new THREE.LatheGeometry([
+    new THREE.Vector2(0.0, -0.58),
+    new THREE.Vector2(0.0, -0.50),
+    new THREE.Vector2(0.42, -0.52),
+    new THREE.Vector2(0.46, -0.56),
+    new THREE.Vector2(0.48, -0.60),
+    new THREE.Vector2(0.38, -0.56),
+    new THREE.Vector2(0.28, -0.34),
+    new THREE.Vector2(0.24, -0.18),
+    new THREE.Vector2(0.20, -0.05),
+    new THREE.Vector2(0.11, 0.04),
+    new THREE.Vector2(0.0, 0.06),
+  ], 24);
+  bellLatheGeo.computeVertexNormals();
   const buildTempleBell = (bx, bz) => {
-    const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 3.1, 6), goldMat);
+    const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 3.1, 8), goldMat);
     chain.position.set(bx, JAGATI_Y + 5.7, bz);
     scene.add(chain);
 
     const bellPivot = new THREE.Group();
     bellPivot.position.set(bx, JAGATI_Y + 4.2, bz);
-    const bellDome = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.44, 0.58, 16), brassMat);
-    bellDome.position.y = -0.28;
-    const bellRim = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.05, 8, 18), goldMat);
-    bellRim.rotation.x = Math.PI / 2;
-    bellRim.position.y = -0.57;
-    const clapper = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), goldMat);
+    const bellDome = new THREE.Mesh(bellLatheGeo, goldMat);
+    bellDome.castShadow = true;
+    const bellNeckRing = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.032, 8, 18), goldMat);
+    bellNeckRing.rotation.x = Math.PI / 2;
+    bellNeckRing.position.y = -0.22;
+    const bellCrown = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), goldMat);
+    bellCrown.position.y = 0.06;
+    const clapper = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), goldMat);
     clapper.position.y = -0.62;
-    bellPivot.add(bellDome, bellRim, clapper);
+    bellPivot.add(bellDome, bellNeckRing, bellCrown, clapper);
     scene.add(bellPivot);
     return {
       pivot: bellPivot,
@@ -615,11 +854,12 @@ export function buildAyodhyaRamMandir(map) {
   addStaticBox(5.5, 7.2, 1.4, 237.25, JAGATI_Y + 3.6, 79.3, sandstoneMat, true, { castShadow: true });
   addStaticBox(5.0, 6.8, 0.35, 222.8, JAGATI_Y + 3.5, 80.1, marbleTrimMat, false);
   addStaticBox(5.0, 6.8, 0.35, 237.2, JAGATI_Y + 3.5, 80.1, marbleTrimMat, false);
-  // Gold-carved Chaukhat Sanctum Doorframe & Makar-Torana Arch
-  addStaticBox(0.45, 6.6, 0.45, 225.3, JAGATI_Y + 3.4, 79.3, silverMat, false);
-  addStaticBox(0.45, 6.6, 0.45, 234.7, JAGATI_Y + 3.4, 79.3, silverMat, false);
-  addStaticBox(10.0, 1.2, 1.5, MANDIR_CX, JAGATI_Y + 6.75, 79.3, goldMat, false);
-  addStaticBox(20.6, 1.3, 1.8, MANDIR_CX, JAGATI_Y + 7.75, 79.3, sandstoneDarkMat, false);
+  // Gold-carved Chaukhat Sanctum Doorframe, Recessed Cusped Makar-Torana Arch & Molded Architrave
+  addGroundAO(MANDIR_CX, JAGATI_Y + 0.04, 79.3, 20.6, 1.8);
+  addStaticBox(0.48, 6.6, 0.48, 225.3, JAGATI_Y + 3.4, 79.3, silverMat, false);
+  addStaticBox(0.48, 6.6, 0.48, 234.7, JAGATI_Y + 3.4, 79.3, silverMat, false);
+  addCuspedNagaraArch(MANDIR_CX, JAGATI_Y + 6.9, 79.3, 9.0, 1.35, 1.3, goldMat, sandstoneDarkMat, 0);
+  addHorizontalCorniceMoulding(MANDIR_CX, JAGATI_Y + 7.62, 89.2, 20.4, 20.2, 0.48, sandstoneDarkMat, sandstoneLightMat);
 
   // West, East, and South Garbhagriha Walls
   addStaticBox(1.4, 7.4, 20.2, 220.2, JAGATI_Y + 3.7, 89.2, sandstoneMat, true, { castShadow: true });
@@ -651,103 +891,144 @@ export function buildAyodhyaRamMandir(map) {
   }
   addFloralGarlandSwag(MANDIR_CX, JAGATI_Y + 6.2, 80.2, 3.2, 0.14);
 
-  // Carved Samvarna Mandap Vault Roofs (Octagonal Ribbed Chamfers + Side Kutas)
+  // Sculpted Samvarna / Phamsana Nagara Mandap Vault Roofs (Curved Kapota Bell-Tiers + Corner Kutas + Aged-Gold Kalash)
+  const mandapAmalGeo = buildAmalakaDiscGeo(0.95, 0.48, 20);
+  const mandapBellKalashGeo = new THREE.LatheGeometry([
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(0.55, 0.0),
+    new THREE.Vector2(0.42, 0.14),
+    new THREE.Vector2(0.56, 0.36),
+    new THREE.Vector2(0.52, 0.56),
+    new THREE.Vector2(0.22, 0.78),
+    new THREE.Vector2(0.32, 0.88),
+    new THREE.Vector2(0.16, 1.05),
+    new THREE.Vector2(0.0, 1.55),
+  ], 20);
+  mandapBellKalashGeo.computeVertexNormals();
+
   const buildMandapRoof = (rx, rz, baseW, baseD, tiers, peakH) => {
-    addStaticBox(baseW, 0.55, baseD, rx, JAGATI_Y + 7.15, rz, sandstoneLightMat, false);
+    addHorizontalCorniceMoulding(rx, JAGATI_Y + 7.22, rz, baseW, baseD, 0.55, sandstoneDarkMat, sandstoneLightMat);
+    const tierH = peakH / tiers;
     for (let t = 0; t < tiers; t++) {
       const frac = t / tiers;
-      const w = baseW * (1 - frac * 0.72);
-      const d = baseD * (1 - frac * 0.72);
-      const ty = JAGATI_Y + 7.5 + t * (peakH / tiers);
-      const layerMat = t % 2 === 0 ? sandstoneMat : sandstoneDarkMat;
-      addStaticBox(w, peakH / tiers + 0.08, d, rx, ty, rz, layerMat, false, { castShadow: t % 2 === 0 });
-      // Diagonal octagon chamfer rib so Mandap roofs look sculptural & curved instead of pure boxes!
-      addStaticBox(w * 0.92, peakH / tiers + 0.06, d * 0.92, rx, ty, rz, sandstoneLightMat, false, { ry: Math.PI / 4 });
+      const eaveCurve = Math.pow(1 - frac * 0.76, 0.82);
+      const w = baseW * eaveCurve;
+      const d = baseD * eaveCurve;
+      const ty = JAGATI_Y + 7.56 + t * tierH;
+      const tierDome = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.46, w * 0.56, tierH * 0.92, 12), t % 2 === 0 ? sandstoneMat : sandstoneDarkMat);
+      tierDome.scale.set(1.0, 1.0, d / Math.max(w, 0.1));
+      tierDome.rotation.y = Math.PI / 12;
+      tierDome.position.set(rx, ty, rz);
+      tierDome.castShadow = t === 0;
+      tierDome.receiveShadow = true;
+      const kapotaRim = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.51, w * 0.58, 0.16, 12), sandstoneLightMat);
+      kapotaRim.scale.set(1.0, 1.0, d / Math.max(w, 0.1));
+      kapotaRim.rotation.y = Math.PI / 12;
+      kapotaRim.position.set(rx, ty - tierH * 0.34, rz);
+      scene.add(tierDome, kapotaRim);
       if (t % 2 === 1 && w > 4.2) {
         for (const sx of [-1, 1]) {
           for (const sz of [-1, 1]) {
-            const belllet = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.88, 8), sandstoneLightMat);
-            belllet.position.set(rx + sx * (w * 0.44), ty + 0.46, rz + sz * (d * 0.44));
-            scene.add(belllet);
+            const kuta = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.46, 0.86, 8), sandstoneLightMat);
+            kuta.position.set(rx + sx * (w * 0.40), ty + 0.38, rz + sz * (d * 0.40));
+            scene.add(kuta);
           }
         }
       }
     }
-    const topY = JAGATI_Y + 7.6 + peakH;
-    const amalaka = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.05, 0.55, 16), goldMat);
-    amalaka.position.set(rx, topY + 0.2, rz);
-    const kalashBody = new THREE.Mesh(new THREE.SphereGeometry(0.48, 12, 10), goldMat);
-    kalashBody.position.set(rx, topY + 0.75, rz);
-    const kalashTip = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.08, 10), goldMat);
-    kalashTip.position.set(rx, topY + 1.5, rz);
-    scene.add(amalaka, kalashBody, kalashTip);
+    const topY = JAGATI_Y + 7.52 + peakH;
+    const amalaka = new THREE.Mesh(mandapAmalGeo, goldMat);
+    amalaka.position.set(rx, topY + 0.18, rz);
+    const kalash = new THREE.Mesh(mandapBellKalashGeo, goldMat);
+    kalash.position.set(rx, topY + 0.44, rz);
+    scene.add(amalaka, kalash);
   };
 
-  buildMandapRoof(MANDIR_CX, 44.5, 15.6, 12.0, 7, 5.8);
-  buildMandapRoof(MANDIR_CX, 57.5, 22.0, 13.5, 8, 7.6);
-  buildMandapRoof(MANDIR_CX, 71.5, 18.0, 14.5, 9, 9.2);
-  buildMandapRoof(212.0, 71.5, 11.8, 14.5, 7, 6.2);
-  buildMandapRoof(248.0, 71.5, 11.8, 14.5, 7, 6.2);
+  buildMandapRoof(MANDIR_CX, 44.5, 15.6, 12.0, 6, 5.6);
+  buildMandapRoof(MANDIR_CX, 57.5, 22.0, 13.5, 7, 7.4);
+  buildMandapRoof(MANDIR_CX, 71.5, 18.0, 14.5, 8, 9.0);
+  buildMandapRoof(212.0, 71.5, 11.8, 14.5, 6, 6.0);
+  buildMandapRoof(248.0, 71.5, 11.8, 14.5, 6, 6.0);
 
-  // 9. Towering Main Curvilinear Rekha-Prasada Shikhara (~40m Tall with Fluted Ribs, Bhumi-Amlakas & Urushringas!)
+  // 9. Towering Continuous Curvilinear Multi-Ratha Rekha-Prasada Shikhara (~40m Tall with Carved Ribs, Bhumi-Amalakas & Urushringas!)
   const shikharaX = MANDIR_CX;
   const shikharaZ = 89.2;
   const shikBaseY = JAGATI_Y + 7.75;
   const shikHeight = 20.6;
-  const layers = 16;
-  for (let i = 0; i < layers; i++) {
-    const u = i / layers;
-    const curveScale = Math.pow(1 - u * 0.74, 0.86);
-    const lw = 19.4 * curveScale;
-    const ld = 19.4 * curveScale;
-    const lh = shikHeight / layers;
-    const ly = shikBaseY + i * lh + lh * 0.5;
-    const layerMat = i % 3 === 0 ? sandstoneDarkMat : i % 3 === 1 ? sandstoneMat : sandstoneLightMat;
-    addStaticBox(lw, lh + 0.04, ld, shikharaX, ly, shikharaZ, layerMat, false, { castShadow: i % 2 === 0 });
-    addStaticBox(lw * 0.56, lh + 0.04, ld * 1.13, shikharaX, ly, shikharaZ, sandstoneMat, false);
-    addStaticBox(lw * 1.13, lh + 0.04, ld * 0.56, shikharaX, ly, shikharaZ, sandstoneMat, false);
-    addStaticBox(lw * 0.94, lh + 0.02, ld * 0.94, shikharaX, ly, shikharaZ, sandstoneLightMat, false, { ry: Math.PI / 4 });
+  const mainShikharaGeo = buildNagaraShikharaMeshGeo(9.85, shikHeight, 16, 16);
+  const mainShikharaMesh = new THREE.Mesh(mainShikharaGeo, sandstoneMat);
+  mainShikharaMesh.position.set(shikharaX, shikBaseY + shikHeight * 0.5, shikharaZ);
+  mainShikharaMesh.castShadow = false;
+  mainShikharaMesh.receiveShadow = true;
+  scene.add(mainShikharaMesh);
 
-    if (i % 2 === 1 && lw > 4.5) {
+  // Carved Corner Karna Bhumi-Amalaka Discs & Horizontal Sandstone Waist Cornice Rings ascending Shikhara
+  const bhumiDiscGeo = buildAmalakaDiscGeo(0.72, 0.42, 12);
+  for (let b = 0; b < 7; b++) {
+    const u = (b + 0.7) / 7.5;
+    const curve = Math.pow(1 - u * 0.73, 0.76);
+    const ly = shikBaseY + u * shikHeight;
+    const half = 9.85 * curve;
+    const collar = new THREE.Mesh(new THREE.BoxGeometry(half * 2.04, 0.24, half * 2.04), sandstoneDarkMat);
+    collar.position.set(shikharaX, ly, shikharaZ);
+    scene.add(collar);
+    if (half > 2.2) {
       for (const sx of [-1, 1]) {
         for (const sz of [-1, 1]) {
-          const bhumi = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.78, 0.44, 12), goldMat);
-          bhumi.position.set(shikharaX + sx * lw * 0.5, ly, shikharaZ + sz * ld * 0.5);
+          const bhumi = new THREE.Mesh(bhumiDiscGeo, goldMat);
+          bhumi.position.set(shikharaX + sx * half * 0.96, ly + 0.1, shikharaZ + sz * half * 0.96);
           scene.add(bhumi);
         }
       }
     }
   }
-  // Double-Tiered Urushringa Cluster Spires clinging gracefully up the Shikhara flanks
+  // Double-Tiered Curvilinear Urushringa Cluster Spires clinging gracefully up the Shikhara flanks
+  const uruDiscGeo = buildAmalakaDiscGeo(0.70, 0.34, 12);
   const addUrushringa = (ox, oz, baseH, spireH, scaleW) => {
-    const uriCone = new THREE.Mesh(new THREE.CylinderGeometry(0.55 * scaleW, 2.0 * scaleW, spireH, 10), sandstoneMat);
+    const uriGeo = buildNagaraShikharaMeshGeo(2.05 * scaleW, spireH, 8, 8);
+    const uriCone = new THREE.Mesh(uriGeo, sandstoneLightMat);
     uriCone.position.set(shikharaX + ox, shikBaseY + baseH + spireH * 0.5, shikharaZ + oz);
-    const uriAmal = new THREE.Mesh(new THREE.CylinderGeometry(0.65 * scaleW, 0.72 * scaleW, 0.35, 10), goldMat);
-    uriAmal.position.set(shikharaX + ox, shikBaseY + baseH + spireH + 0.2, shikharaZ + oz);
-    const uriCap = new THREE.Mesh(new THREE.ConeGeometry(0.42 * scaleW, 1.15 * scaleW, 10), goldMat);
-    uriCap.position.set(shikharaX + ox, shikBaseY + baseH + spireH + 0.95 * scaleW, shikharaZ + oz);
+    uriCone.castShadow = false;
+    const uriAmal = new THREE.Mesh(uruDiscGeo, goldMat);
+    uriAmal.scale.setScalar(scaleW);
+    uriAmal.position.set(shikharaX + ox, shikBaseY + baseH + spireH + 0.18, shikharaZ + oz);
+    const uriCap = new THREE.Mesh(mandapBellKalashGeo, goldMat);
+    uriCap.scale.setScalar(scaleW * 0.72);
+    uriCap.position.set(shikharaX + ox, shikBaseY + baseH + spireH + 0.35 * scaleW, shikharaZ + oz);
     scene.add(uriCone, uriAmal, uriCap);
   };
-  for (const [ox, oz] of [[0, -7.3], [0, 7.3], [-7.3, 0], [7.3, 0]]) {
-    addUrushringa(ox, oz, 0.2, 7.8, 1.05);
-    addUrushringa(ox * 0.68, oz * 0.68, 7.0, 5.8, 0.72);
+  for (const [ox, oz] of [[0, -7.8], [0, 7.8], [-7.8, 0], [7.8, 0]]) {
+    addUrushringa(ox, oz, 0.2, 8.2, 1.05);
+    addUrushringa(ox * 0.66, oz * 0.66, 7.4, 6.0, 0.72);
   }
 
-  // Grand Gold Griva, Ribbed Amalaka, Pot Kalash & Flowing Bhagwa Dhwaja Flag
+  // Grand Turned Griva, Fluted Aged-Gold Amalaka, Turned Purna-Kalash & Flowing Bhagwa Dhwaja Flag
   const apexY = shikBaseY + shikHeight; // ~30.55m
-  const griva = new THREE.Mesh(new THREE.CylinderGeometry(2.35, 2.65, 1.25, 18), sandstoneLightMat);
-  griva.position.set(shikharaX, apexY + 0.6, shikharaZ);
-  const mainAmalaka = new THREE.Mesh(new THREE.CylinderGeometry(2.95, 2.95, 1.3, 24), goldMat);
+  const griva = new THREE.Mesh(new THREE.CylinderGeometry(2.35, 2.75, 1.35, 24), sandstoneLightMat);
+  griva.position.set(shikharaX, apexY + 0.62, shikharaZ);
+  const mainAmalaka = new THREE.Mesh(buildAmalakaDiscGeo(3.05, 1.35, 26), goldMat);
   mainAmalaka.position.set(shikharaX, apexY + 1.65, shikharaZ);
-  const mainAmalakaCap = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 2.35, 0.78, 18), goldMat);
-  mainAmalakaCap.position.set(shikharaX, apexY + 2.55, shikharaZ);
-  const kalashUrn = new THREE.Mesh(new THREE.SphereGeometry(0.98, 16, 12), goldMat);
-  kalashUrn.position.set(shikharaX, apexY + 3.4, shikharaZ);
-  const kalashFinial = new THREE.Mesh(new THREE.ConeGeometry(0.4, 2.0, 12), goldMat);
-  kalashFinial.position.set(shikharaX, apexY + 4.85, shikharaZ);
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.11, 4.6, 8), goldMat);
+  const mainAmalakaCap = new THREE.Mesh(buildAmalakaDiscGeo(2.05, 0.80, 22), goldMat);
+  mainAmalakaCap.position.set(shikharaX, apexY + 2.52, shikharaZ);
+  const grandKalashGeo = new THREE.LatheGeometry([
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(1.25, 0.0),
+    new THREE.Vector2(1.10, 0.28),
+    new THREE.Vector2(0.75, 0.42),
+    new THREE.Vector2(1.18, 0.92),
+    new THREE.Vector2(1.12, 1.38),
+    new THREE.Vector2(0.42, 1.85),
+    new THREE.Vector2(0.68, 2.08),
+    new THREE.Vector2(0.32, 2.38),
+    new THREE.Vector2(0.0, 3.65),
+  ], 28);
+  grandKalashGeo.computeVertexNormals();
+  const kalashUrn = new THREE.Mesh(grandKalashGeo, goldMat);
+  kalashUrn.position.set(shikharaX, apexY + 2.86, shikharaZ);
+  kalashUrn.castShadow = false;
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.11, 4.6, 10), goldMat);
   mast.position.set(shikharaX, apexY + 7.35, shikharaZ);
-  scene.add(griva, mainAmalaka, mainAmalakaCap, kalashUrn, kalashFinial, mast);
+  scene.add(griva, mainAmalaka, mainAmalakaCap, kalashUrn, mast);
 
   const flagGeo = new THREE.PlaneGeometry(4.1, 1.95, 12, 4);
   const flagMesh = new THREE.Mesh(flagGeo, bhagwaMat);
@@ -791,7 +1072,7 @@ export function buildAyodhyaRamMandir(map) {
     new THREE.MeshStandardMaterial({
       color: 0xffd76a,
       emissive: 0xffae24,
-      emissiveIntensity: 1.65,
+      emissiveIntensity: 2.25,
       roughness: 0.22,
       metalness: 0.82,
     })
@@ -972,6 +1253,7 @@ export function buildAyodhyaRamMandir(map) {
 
   let chimeTimer = 14.0;
   let wasNearMandir = false;
+  mergeStaticSubtree(mandirRoot, new Set([...diyaFlames, flagMesh, ...bells.map((b) => b.pivot)]));
   const petalDummy = new THREE.Object3D();
 
   return {

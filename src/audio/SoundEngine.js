@@ -8,6 +8,11 @@ export const DJ_PLAYLIST = [
   { index: 4, number: 5, title: 'Taare Gin Gin / Ishq Tera Tadpave', tag: 'BHANGRA', durationLabel: '2:31', file: './audio/dj_track_5.mp3' },
 ];
 
+export const WATER_PARK_PLAYLIST = [
+  { index: 0, number: 1, title: 'Paani Wala Dance (Sunny & Yo Yo Honey Singh)', tag: 'RAIN DANCE', durationLabel: '4:05', file: './audio/wp_track_1.mp3' },
+  { index: 1, number: 2, title: 'Aaj Blue Hai Paani Paani (Aqua Party Mix)', tag: 'POOL PARTY', durationLabel: '3:32', file: './audio/wp_track_2.mp3' },
+];
+
 function makeSaturationCurve(amount = 18) {
   const n = 512;
   const curve = new Float32Array(n);
@@ -28,7 +33,12 @@ export class SoundEngine {
     this.satCurve = makeSaturationCurve(16);
 
     this.muted = false;
-    this.volume = 0.85; // Loud & clear default volume (protected by compressor/limiter)
+    this.musicMuted = false;
+    this.characterVoiceEnabled = false;
+    this.sfxVolume = 0.85;
+    this.musicVolume = 0.82;
+    this.volume = 0.85; // Combined reference volume for legacy callers
+    this._trackedTimers = new Set();
 
     // Continuous Engine & Exhaust Bank
     this.engSubOsc = null;
@@ -105,6 +115,16 @@ export class SoundEngine {
     this.clubAudioGain = 0;
     this._clubStepTimer = 0;
     this._clubStep = 0;
+    this.waterParkAudioGain = 0;
+    this._wpSurfTimer = 0;
+    this._wpSlideAudioAt = 0;
+    this.wpPlaylist = WATER_PARK_PLAYLIST;
+    this.wpTrackIndex = 0;
+    this.wpAudioTracks = [];
+    this.wpPlaying = false;
+    this.wpMusicGain = 0;
+    this._wpAudioFailed = false;
+    this._onWPTrackChange = null;
     this.djPlaylist = DJ_PLAYLIST;
     this.djTrackIndex = 0;
     this.djAudioTracks = [];
@@ -581,27 +601,130 @@ export class SoundEngine {
     this.platformFilter.connect(this.platformGain);
     this.platformGain.connect(this.sfxBus);
     this.platformNoise.start(now);
+
+    // --- 10. 360° Roller Coaster Tubular Steel Track Roar & Aerodynamic Wind Rush ---
+    this.coasterRoarFilter = this.ctx.createBiquadFilter();
+    this.coasterRoarFilter.type = 'bandpass';
+    this.coasterRoarFilter.frequency.value = 180;
+    this.coasterRoarFilter.Q.value = 1.6;
+    this.coasterRoarGain = this.ctx.createGain();
+    this.coasterRoarGain.gain.value = 0.0;
+    this.coasterRoarNoise = this.ctx.createBufferSource();
+    this.coasterRoarNoise.buffer = this.noiseBuffer;
+    this.coasterRoarNoise.loop = true;
+    this.coasterRoarNoise.connect(this.coasterRoarFilter);
+    this.coasterRoarFilter.connect(this.coasterRoarGain);
+    this.coasterRoarGain.connect(this.sfxBus);
+    this.coasterRoarNoise.start(now);
+
+    this.coasterWindFilter = this.ctx.createBiquadFilter();
+    this.coasterWindFilter.type = 'bandpass';
+    this.coasterWindFilter.frequency.value = 540;
+    this.coasterWindFilter.Q.value = 0.85;
+    this.coasterWindGain = this.ctx.createGain();
+    this.coasterWindGain.gain.value = 0.0;
+    this.coasterWindNoise = this.ctx.createBufferSource();
+    this.coasterWindNoise.buffer = this.noiseBuffer;
+    this.coasterWindNoise.loop = true;
+    this.coasterWindNoise.connect(this.coasterWindFilter);
+    this.coasterWindFilter.connect(this.coasterWindGain);
+    this.coasterWindGain.connect(this.sfxBus);
+    this.coasterWindNoise.start(now);
+  }
+
+  _trackTimeout(fn, delayMs) {
+    const id = setTimeout(() => {
+      this._trackedTimers.delete(id);
+      fn();
+    }, delayMs);
+    this._trackedTimers.add(id);
+    return id;
   }
 
   resumeIfNeeded() {
     if (this.ctx && this.ctx.state !== 'running') {
       this.ctx.resume().catch(() => {});
     }
+    this._syncAllMusicVolumes();
+  }
+
+  _syncAllMusicVolumes() {
+    const mVol = this.muted || this.musicMuted ? 0 : Math.min(1, this.musicVolume);
+    if (this.vandeAudio) {
+      this.vandeAudio.volume = Math.min(1, mVol * this.vandeSpatialGain);
+    }
+    if (this.ramBhajanAudio) {
+      this.ramBhajanAudio.volume = Math.min(1, mVol * this.ramBhajanSpatialGain);
+    }
+    this._syncDJTrackVolume();
+    this._syncWaterParkTrackVolume();
+  }
+
+  setSFXVolume(vol) {
+    this.sfxVolume = Math.max(0, Math.min(1, Number(vol) || 0));
+    this.volume = this.sfxVolume;
+    if (this.master && this.ctx) {
+      this.master.gain.setTargetAtTime(this.muted ? 0 : this.sfxVolume, this.ctx.currentTime, 0.03);
+    }
+    return this.sfxVolume;
+  }
+
+  setMusicVolume(vol) {
+    this.musicVolume = Math.max(0, Math.min(1, Number(vol) || 0));
+    this._syncAllMusicVolumes();
+    return this.musicVolume;
+  }
+
+  toggleMusicMute() {
+    this.musicMuted = !this.musicMuted;
+    this._syncAllMusicVolumes();
+    return this.musicMuted;
   }
 
   toggleMute() {
     this.muted = !this.muted;
     if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.03);
+      this.master.gain.setTargetAtTime(this.muted ? 0 : this.sfxVolume, this.ctx.currentTime, 0.03);
     }
-    if (this.vandeAudio) {
-      this.vandeAudio.volume = this.muted ? 0 : Math.min(1, this.volume * this.vandeSpatialGain);
-    }
-    if (this.ramBhajanAudio) {
-      this.ramBhajanAudio.volume = this.muted ? 0 : Math.min(1, this.volume * this.ramBhajanSpatialGain);
-    }
-    this._syncDJTrackVolume();
+    this._syncAllMusicVolumes();
     return this.muted;
+  }
+
+  handleVisibilityChange(hidden) {
+    if (hidden) {
+      for (const a of this.djAudioTracks) {
+        if (a && !a.paused) { try { a.pause(); } catch (_) {} }
+      }
+      for (const a of this.wpAudioTracks) {
+        if (a && !a.paused) { try { a.pause(); } catch (_) {} }
+      }
+      if (this.vandeAudio && !this.vandeAudio.paused) { try { this.vandeAudio.pause(); } catch (_) {} }
+      if (this.ramBhajanAudio && !this.ramBhajanAudio.paused) { try { this.ramBhajanAudio.pause(); } catch (_) {} }
+      if (this.ctx && this.ctx.state === 'running') { this.ctx.suspend().catch(() => {}); }
+    } else {
+      this.resumeIfNeeded();
+    }
+  }
+
+  cleanup() {
+    for (const tid of this._trackedTimers) clearTimeout(tid);
+    this._trackedTimers.clear();
+    this._clearSpeechTimers();
+    if (this._paSpeechTimer) { clearTimeout(this._paSpeechTimer); this._paSpeechTimer = null; }
+    try {
+      if (typeof window !== 'undefined' && window.speechSynthesis) window.speechSynthesis.cancel();
+    } catch (_) {}
+    this.stopVandeMataram();
+    this.stopRamBhajanAudio();
+    this._pauseOtherDJTracks(-1);
+    this._pauseVenueOtherTracks('wp', -1);
+    if (this.master && this.ctx) {
+      this.master.gain.setValueAtTime(0, this.ctx.currentTime);
+    }
+    if (this.ctx && typeof this.ctx.close === 'function') {
+      this.ctx.close().catch(() => {});
+      this.ctx = null;
+    }
   }
 
   updateVehicleAudio(vehicleType, speedRatio, sirenProximityGain, dt, extras = {}) {
@@ -735,22 +858,42 @@ export class SoundEngine {
       if (this.heliThumpGain) this.heliThumpGain.gain.setTargetAtTime(0, now, 0.06);
       this.turbineGain.gain.setTargetAtTime(0, now, 0.06);
       this.windGain.gain.setTargetAtTime(spd * 0.09, now, 0.08);
+    } else if (vehicleType === 'auto') {
+      if (this.heliThumpGain) this.heliThumpGain.gain.setTargetAtTime(0, now, 0.08);
+      // Characteristic Bajaj Auto Rickshaw 2-stroke/CNG thrum with flutter pulse
+      const gearRatio = (spd * 3.0) % 1;
+      const rev = 0.20 + gearRatio * 0.60 + spd * 0.35;
+      this.engSubOsc.frequency.setTargetAtTime(48 + rev * 56, now, 0.05);
+      this.engMainOsc.frequency.setTargetAtTime(96 + rev * 112, now, 0.05);
+      this.engHarmOsc.frequency.setTargetAtTime(192 + rev * 195, now, 0.05);
+      this.engFilter.frequency.setTargetAtTime(380 + rev * 860, now, 0.05);
+      this.engPulseOsc.frequency.setTargetAtTime(18 + rev * 28, now, 0.05);
+      this.engPulseDepth.gain.setTargetAtTime(0.34, now, 0.05);
+      this.engGain.gain.setTargetAtTime(0.24 + rev * 0.22, now, 0.06);
+
+      this.rotorBusGain.gain.setTargetAtTime(0, now, 0.06);
+      this.rotorLfoGain.gain.setTargetAtTime(0, now, 0.06);
+      this.turbineGain.gain.setTargetAtTime(0, now, 0.06);
+      this.windGain.gain.setTargetAtTime(spd * 0.10, now, 0.08);
     } else {
-      // Car / SUV / Police Jeep (4-speed automatic gear shifts + warm deep exhaust rumble)
-      const gearPos = spd < 0.06 ? 0.12 : (spd * 3.6) % 1;
+      // Car / SUV / Police Jeep / Heavy Highway Truck
+      const isTruck = vehicleType === 'truck';
+      const gearPos = spd < 0.06 ? 0.12 : (spd * (isTruck ? 2.8 : 3.6)) % 1;
       const rpm = 0.16 + gearPos * 0.58 + spd * 0.34;
-      const baseF = vehicleType === 'suv' || vehicleType === 'police' ? 32 : 38;
-      this.engSubOsc.frequency.setTargetAtTime(baseF + rpm * 48, now, 0.05);
-      this.engMainOsc.frequency.setTargetAtTime(baseF * 2 + rpm * 96, now, 0.05);
-      this.engHarmOsc.frequency.setTargetAtTime(baseF * 3 + rpm * 165, now, 0.05);
-      this.engFilter.frequency.setTargetAtTime(260 + rpm * 840, now, 0.05);
-      this.engPulseDepth.gain.setTargetAtTime(0.06, now, 0.05);
-      this.engGain.gain.setTargetAtTime(0.20 + rpm * 0.24, now, 0.06);
+      const baseF = isTruck ? 24 : (vehicleType === 'suv' || vehicleType === 'police' ? 32 : 38);
+      this.engSubOsc.frequency.setTargetAtTime(baseF + rpm * (isTruck ? 34 : 48), now, 0.05);
+      this.engMainOsc.frequency.setTargetAtTime(baseF * 2 + rpm * (isTruck ? 68 : 96), now, 0.05);
+      this.engHarmOsc.frequency.setTargetAtTime(baseF * 3 + rpm * (isTruck ? 115 : 165), now, 0.05);
+      this.engFilter.frequency.setTargetAtTime((isTruck ? 200 : 260) + rpm * (isTruck ? 620 : 840), now, 0.05);
+      this.engPulseOsc.frequency.setTargetAtTime(isTruck ? 12 + rpm * 16 : 16, now, 0.05);
+      this.engPulseDepth.gain.setTargetAtTime(isTruck ? 0.18 : 0.06, now, 0.05);
+      this.engGain.gain.setTargetAtTime((isTruck ? 0.28 : 0.20) + rpm * 0.24, now, 0.06);
 
       this.rotorBusGain.gain.setTargetAtTime(0, now, 0.06);
       this.rotorLfoGain.gain.setTargetAtTime(0, now, 0.06);
       if (this.heliThumpGain) this.heliThumpGain.gain.setTargetAtTime(0, now, 0.06);
-      this.turbineGain.gain.setTargetAtTime(0, now, 0.06);
+      this.turbineGain.gain.setTargetAtTime(isTruck && spd > 0.3 ? spd * 0.028 : 0, now, 0.08);
+      if (isTruck) this.turbineOsc.frequency.setTargetAtTime(920 + spd * 540, now, 0.08);
       this.windFilter.frequency.setTargetAtTime(300 + spd * 520, now, 0.08);
       this.windGain.gain.setTargetAtTime(spd * 0.10, now, 0.08);
     }
@@ -862,6 +1005,15 @@ export class SoundEngine {
       if (this.heliThumpGain) this.heliThumpGain.gain.setTargetAtTime(0, now, 0.08);
       setTimeout(() => this.playTone(95, 0.24, 'sawtooth', 0.34, 190), 40);
       setTimeout(() => this.playTone(140, 0.18, 'triangle', 0.28, 75), 140);
+    } else if (vehicleType === 'auto') {
+      // Classic Bajaj CNG/2-stroke auto starter & peppy putt-putt
+      this.playTone(105, 0.08, 'sawtooth', 0.24, 150);
+      setTimeout(() => this.playTone(138, 0.20, 'triangle', 0.30, 82), 95);
+    } else if (vehicleType === 'truck') {
+      // Heavy Tata diesel starter crank + air brake hiss
+      this.playTone(54, 0.14, 'sawtooth', 0.32, 62);
+      setTimeout(() => this.playTone(60, 0.28, 'sawtooth', 0.36, 48), 150);
+      setTimeout(() => this.playNoiseBurst(0.16, 'highpass', 1800, 0.18), 260);
     } else {
       // Realistic car starter chug-chug-vroom
       this.playTone(75, 0.09, 'sawtooth', 0.26);
@@ -876,11 +1028,23 @@ export class SoundEngine {
     this.playNoiseBurst(0.06, 'bandpass', 420, 0.22);
   }
 
-  playFootstep(creak = false, sprinting = false) {
+  playFootstep(creak = false, sprinting = false, surface = 'asphalt') {
     if (!this.ctx || this.muted) return;
     if (creak) {
       this.playTone(235, 0.11, 'triangle', 0.22, 165);
       this.playNoiseBurst(0.06, 'bandpass', 720, 0.14);
+    } else if (surface === 'water') {
+      const vol = sprinting ? 0.24 : 0.16;
+      this.playNoiseBurst(0.10, 'bandpass', 680, vol, 0.9);
+      this.playTone(135, 0.06, 'sine', vol * 0.65, 70);
+    } else if (surface === 'bridge') {
+      const vol = sprinting ? 0.28 : 0.18;
+      this.playTone(148, 0.075, 'triangle', vol, 62);
+      this.playNoiseBurst(0.05, 'bandpass', 1220, vol * 0.62);
+    } else if (surface === 'grass') {
+      const vol = sprinting ? 0.22 : 0.14;
+      this.playNoiseBurst(0.065, 'bandpass', 1480, vol, 0.7);
+      this.playTone(72, 0.045, 'sine', vol * 0.45, 32);
     } else {
       const vol = sprinting ? 0.26 : 0.17;
       this.playTone(sprinting ? 105 : 88, 0.06, 'sine', vol, 36);
@@ -935,48 +1099,82 @@ export class SoundEngine {
     this.playNoiseBurst(0.62, 'highpass', 2900, 0.24 * v, 0.6);
   }
 
-  _handleDJTrackEnded(finishedIdx) {
-    if (this.djTrackIndex !== finishedIdx) return;
-    const nextIdx = (finishedIdx + 1) % DJ_PLAYLIST.length;
-    this.djTrackIndex = nextIdx;
-    this._pauseOtherDJTracks(nextIdx);
-    const nextAudio = this._ensureDJTrackAudio(nextIdx);
+  _venueBank(kind) {
+    if (kind === 'wp') {
+      return {
+        playlist: WATER_PARK_PLAYLIST,
+        tracks: this.wpAudioTracks,
+        getIndex: () => this.wpTrackIndex,
+        setIndex: (v) => { this.wpTrackIndex = v; },
+        getGain: () => this.wpMusicGain,
+        isPlaying: () => this.wpPlaying,
+        setPlaying: (v) => { this.wpPlaying = v; },
+        getFailed: () => this._wpAudioFailed,
+        setFailed: (v) => { this._wpAudioFailed = v; },
+        getListener: () => this._onWPTrackChange,
+      };
+    }
+    return {
+      playlist: DJ_PLAYLIST,
+      tracks: this.djAudioTracks,
+      getIndex: () => this.djTrackIndex,
+      setIndex: (v) => { this.djTrackIndex = v; },
+      getGain: () => this.clubAudioGain,
+      isPlaying: () => this.clubPlaying,
+      setPlaying: (v) => { this.clubPlaying = v; },
+      getFailed: () => this._djAudioFailed,
+      setFailed: (v) => { this._djAudioFailed = v; },
+      getListener: () => this._onDJTrackChange,
+    };
+  }
+
+  _handleVenueTrackEnded(kind, finishedIdx) {
+    const b = this._venueBank(kind);
+    if (b.getIndex() !== finishedIdx) return;
+    const nextIdx = (finishedIdx + 1) % b.playlist.length;
+    b.setIndex(nextIdx);
+    this._pauseVenueOtherTracks(kind, nextIdx);
+    const nextAudio = this._ensureVenueTrackAudio(kind, nextIdx);
+    const gain = b.getGain();
     if (nextAudio) {
       try {
         nextAudio.currentTime = 0;
         nextAudio.muted = false;
-        nextAudio.volume = this.muted ? 0 : Math.min(1, this.volume * Math.max(0, this.clubAudioGain));
-        if (this.clubPlaying && !this.muted && this.clubAudioGain > 0.008) {
+        const mVol = this.muted || this.musicMuted ? 0 : Math.min(1, this.musicVolume);
+        nextAudio.volume = Math.min(1, mVol * Math.max(0, gain));
+        if (b.isPlaying() && !this.muted && !this.musicMuted && gain > 0.008) {
           const p = nextAudio.play();
           if (p && typeof p.catch === 'function') p.catch(() => {});
         }
       } catch (_) {}
     }
-    if (typeof this._onDJTrackChange === 'function') {
-      this._onDJTrackChange(DJ_PLAYLIST[nextIdx], nextIdx, 'auto');
-    }
+    const cb = b.getListener();
+    if (typeof cb === 'function') cb(b.playlist[nextIdx], nextIdx, 'auto');
   }
 
-  _ensureDJTrackAudio(idx) {
+  _ensureVenueTrackAudio(kind, idx) {
     if (typeof Audio === 'undefined') return null;
-    const i = ((idx % DJ_PLAYLIST.length) + DJ_PLAYLIST.length) % DJ_PLAYLIST.length;
-    if (!this.djAudioTracks[i]) {
-      const track = DJ_PLAYLIST[i];
+    const b = this._venueBank(kind);
+    const len = b.playlist.length;
+    const i = ((idx % len) + len) % len;
+    if (!b.tracks[i]) {
+      const track = b.playlist[i];
       const audio = new Audio(track.file);
       audio.preload = 'auto';
       audio.loop = false;
-      audio.addEventListener('ended', () => this._handleDJTrackEnded(i));
+      audio.addEventListener('ended', () => this._handleVenueTrackEnded(kind, i));
       audio.addEventListener('error', () => {
-        if (this.djTrackIndex === i) this._djAudioFailed = true;
+        if (b.getIndex() === i) b.setFailed(true);
       });
-      this.djAudioTracks[i] = audio;
+      b.tracks[i] = audio;
     }
-    return this.djAudioTracks[i];
+    return b.tracks[i];
   }
 
-  _pauseOtherDJTracks(keepIdx = -1) {
-    for (let i = 0; i < this.djAudioTracks.length; i++) {
-      const a = this.djAudioTracks[i];
+  _pauseVenueOtherTracks(kind, keepIdx = -1) {
+    const b = this._venueBank(kind);
+    for (let i = 0; i < b.tracks.length; i++) {
+      const a = b.tracks[i];
       if (!a || i === keepIdx) continue;
       try {
         if (!a.paused) a.pause();
@@ -986,33 +1184,36 @@ export class SoundEngine {
     }
   }
 
-  _syncDJTrackVolume() {
-    const active = this.djAudioTracks[this.djTrackIndex];
+  _syncVenueTrackVolume(kind) {
+    const b = this._venueBank(kind);
+    const active = b.tracks[b.getIndex()];
     if (!active) return;
-    const targetVol = this.muted ? 0 : Math.min(1, this.volume * this.clubAudioGain);
-    active.volume = targetVol;
-    if ((this.muted || this.clubAudioGain <= 0.008) && !active.paused) {
+    const gain = b.getGain();
+    const mVol = this.muted || this.musicMuted ? 0 : Math.min(1, this.musicVolume);
+    active.volume = Math.min(1, mVol * gain);
+    if ((this.muted || this.musicMuted || gain <= 0.008) && !active.paused) {
       try { active.pause(); } catch (_) {}
     }
   }
 
-  warmUpDJTracks() {
+  _warmUpVenueTracks(kind) {
     if (typeof Audio === 'undefined') return;
-    for (let i = 0; i < DJ_PLAYLIST.length; i++) {
-      const audio = this._ensureDJTrackAudio(i);
+    const b = this._venueBank(kind);
+    for (let i = 0; i < b.playlist.length; i++) {
+      const audio = this._ensureVenueTrackAudio(kind, i);
       if (!audio) continue;
       try {
         audio.muted = true;
         const p = audio.play();
         if (p && typeof p.then === 'function') {
           p.then(() => {
-            if (this.djTrackIndex !== i || this.clubAudioGain <= 0.008) {
+            if (b.getIndex() !== i || b.getGain() <= 0.008) {
               audio.pause();
               audio.currentTime = 0;
             }
             audio.muted = false;
-            audio.volume = (this.djTrackIndex === i && !this.muted)
-              ? Math.min(1, this.volume * this.clubAudioGain)
+            audio.volume = (b.getIndex() === i && !this.muted && !this.musicMuted)
+              ? Math.min(1, this.musicVolume * b.getGain())
               : 0;
           }).catch(() => { audio.muted = false; });
         } else {
@@ -1022,9 +1223,42 @@ export class SoundEngine {
     }
   }
 
-  setDJTrackChangeListener(cb) {
-    this._onDJTrackChange = typeof cb === 'function' ? cb : null;
+  _playVenueTrack(kind, index = 0) {
+    const b = this._venueBank(kind);
+    const len = b.playlist.length;
+    const idx = ((Number(index) || 0) % len + len) % len;
+    b.setIndex(idx);
+    b.setFailed(false);
+    this._pauseVenueOtherTracks(kind, idx);
+    const active = this._ensureVenueTrackAudio(kind, idx);
+    const effectiveGain = b.getGain() > 0.008 ? b.getGain() : 0;
+    const mVol = this.muted || this.musicMuted ? 0 : Math.min(1, this.musicVolume);
+    if (effectiveGain > 0 && mVol > 0) b.setPlaying(true);
+    if (active) {
+      try {
+        active.currentTime = 0;
+        active.muted = false;
+        active.volume = Math.min(1, mVol * effectiveGain);
+        if (effectiveGain > 0.008 && mVol > 0) {
+          const p = active.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        }
+      } catch (_) {}
+    }
+    const cb = b.getListener();
+    if (typeof cb === 'function') cb(b.playlist[idx], idx, 'manual');
+    return b.playlist[idx];
   }
+
+  _handleDJTrackEnded(finishedIdx) { this._handleVenueTrackEnded('dj', finishedIdx); }
+  _ensureDJTrackAudio(idx) { return this._ensureVenueTrackAudio('dj', idx); }
+  _pauseOtherDJTracks(keepIdx = -1) { this._pauseVenueOtherTracks('dj', keepIdx); }
+  _syncDJTrackVolume() { this._syncVenueTrackVolume('dj'); }
+  _syncWaterParkTrackVolume() { this._syncVenueTrackVolume('wp'); }
+  warmUpDJTracks() { this._warmUpVenueTracks('dj'); }
+  warmUpWaterParkTracks() { this._warmUpVenueTracks('wp'); }
+  setDJTrackChangeListener(cb) { this._onDJTrackChange = typeof cb === 'function' ? cb : null; }
+  setWaterParkTrackChangeListener(cb) { this._onWPTrackChange = typeof cb === 'function' ? cb : null; }
 
   getDJPlaylistState() {
     const current = DJ_PLAYLIST[this.djTrackIndex] || DJ_PLAYLIST[0];
@@ -1037,48 +1271,63 @@ export class SoundEngine {
     };
   }
 
-  playDJTrack(index = 0) {
-    const idx = ((Number(index) || 0) % DJ_PLAYLIST.length + DJ_PLAYLIST.length) % DJ_PLAYLIST.length;
-    this.djTrackIndex = idx;
-    this._djAudioFailed = false;
-    this._pauseOtherDJTracks(idx);
-    const active = this._ensureDJTrackAudio(idx);
-    const effectiveGain = this.clubAudioGain > 0.008 ? this.clubAudioGain : 0;
-    if (effectiveGain > 0 && !this.muted) {
-      this.clubPlaying = true;
+  getWaterParkPlaylistState() {
+    const current = WATER_PARK_PLAYLIST[this.wpTrackIndex] || WATER_PARK_PLAYLIST[0];
+    return {
+      tracks: WATER_PARK_PLAYLIST,
+      activeIndex: this.wpTrackIndex,
+      activeTrack: current,
+      playing: this.wpPlaying,
+      gain: Number((this.wpMusicGain ?? 0).toFixed(3)),
+    };
+  }
+
+  playDJTrack(index = 0) { return this._playVenueTrack('dj', index); }
+  playWaterParkTrack(index = 0) { return this._playVenueTrack('wp', index); }
+
+  updateWaterParkAudio(edgeDist = 999, rainDanceDist = 999) {
+    // Strictly scoped ONLY inside Water Park perimeter (edgeDist < 18m -> silent across rest of map & DJ Club!)
+    const boundaryGain = edgeDist >= 18 ? 0 : Math.pow(Math.max(0, 1 - edgeDist / 18), 1.45);
+    const stageBoost = edgeDist <= 0.1 && rainDanceDist < 28 ? 0.62 + 0.38 * Math.max(0, 1 - rainDanceDist / 28) : 0.62;
+    const gain = Math.min(1.0, boundaryGain * stageBoost);
+    this.wpMusicGain = gain;
+    if (this.muted || this.musicMuted || gain <= 0.008) {
+      this.wpPlaying = false;
+      this._syncWaterParkTrackVolume();
+      return;
     }
-    if (active) {
-      try {
-        active.currentTime = 0;
-        active.muted = false;
-        active.volume = this.muted ? 0 : Math.min(1, this.volume * effectiveGain);
-        if (effectiveGain > 0.008 && !this.muted) {
+    this.wpPlaying = true;
+    const mVol = Math.min(1, this.musicVolume);
+    const active = this._ensureVenueTrackAudio('wp', this.wpTrackIndex);
+    if (active && !this._wpAudioFailed) {
+      this._pauseVenueOtherTracks('wp', this.wpTrackIndex);
+      active.muted = false;
+      active.volume = Math.min(1, mVol * gain);
+      if (active.paused) {
+        try {
           const p = active.play();
           if (p && typeof p.catch === 'function') p.catch(() => {});
-        }
-      } catch (_) {}
+        } catch (_) {}
+      }
     }
-    if (typeof this._onDJTrackChange === 'function') {
-      this._onDJTrackChange(DJ_PLAYLIST[idx], idx, 'manual');
-    }
-    return DJ_PLAYLIST[idx];
   }
 
   updateDJClubAudio(dt, edgeDist = 999) {
     const gain = edgeDist >= 38 ? 0 : Math.pow(Math.max(0, 1 - edgeDist / 38), 1.45);
     this.clubAudioGain = gain;
-    if (this.muted || gain <= 0.008) {
+    if (this.muted || this.musicMuted || gain <= 0.008) {
       this.clubPlaying = false;
       this._syncDJTrackVolume();
       return;
     }
     this.clubPlaying = true;
+    const mVol = Math.min(1, this.musicVolume);
 
     const active = this._ensureDJTrackAudio(this.djTrackIndex);
     if (active && !this._djAudioFailed) {
       this._pauseOtherDJTracks(this.djTrackIndex);
       active.muted = false;
-      active.volume = Math.min(1, this.volume * gain);
+      active.volume = Math.min(1, mVol * gain);
       if (active.paused) {
         try {
           const p = active.play();
@@ -1126,6 +1375,29 @@ export class SoundEngine {
       // Sharp single-tone commuter scooter/bike beep
       this.playTone(620, 0.2, 'sawtooth', 0.34);
       this.playTone(1240, 0.18, 'triangle', 0.14);
+    } else if (vehicleType === 'auto') {
+      // Peppy double-chirp Bajaj auto-rickshaw klaxon
+      this.playTone(580, 0.14, 'sawtooth', 0.32);
+      this.playTone(760, 0.14, 'triangle', 0.22);
+      setTimeout(() => {
+        this.playTone(580, 0.18, 'sawtooth', 0.34);
+        this.playTone(760, 0.18, 'triangle', 0.24);
+      }, 145);
+    } else if (vehicleType === 'truck') {
+      // Iconic multi-tone Indian Highway Air Horn ("Hawa Horn")
+      this.playTone(220, 0.22, 'sawtooth', 0.38);
+      this.playTone(277, 0.22, 'sawtooth', 0.34);
+      this.playTone(330, 0.22, 'sawtooth', 0.30);
+      setTimeout(() => {
+        this.playTone(277, 0.16, 'sawtooth', 0.34);
+        this.playTone(349, 0.16, 'sawtooth', 0.30);
+      }, 190);
+      setTimeout(() => {
+        this.playTone(220, 0.34, 'sawtooth', 0.40);
+        this.playTone(277, 0.34, 'sawtooth', 0.36);
+        this.playTone(440, 0.34, 'sawtooth', 0.26);
+        this.playNoiseBurst(0.14, 'bandpass', 1850, 0.14);
+      }, 360);
     } else {
       // Loud dual-tone brass car horn (392Hz + 494Hz)
       this.playTone(392, 0.28, 'sawtooth', 0.34);
@@ -1168,6 +1440,172 @@ export class SoundEngine {
     this.lastSplashTime = now;
     this.playNoiseBurst(0.42, 'bandpass', 620, 0.44, 0.6);
     this.playTone(150, 0.18, 'sine', 0.28, 55);
+  }
+
+  playTippingBucketSplash() {
+    if (!this.ctx || this.muted) return;
+    this.playNoiseBurst(1.05, 'lowpass', 740, 0.54, 0.45);
+    setTimeout(() => this.playNoiseBurst(0.75, 'bandpass', 1200, 0.36, 0.65), 80);
+    this.playTone(115, 0.34, 'sine', 0.30, 42);
+  }
+
+  playWaterSlideWhoosh(speed = 10) {
+    if (!this.ctx || this.muted) return;
+    const now = performance.now();
+    if (now - this._wpSlideAudioAt < 165) return;
+    this._wpSlideAudioAt = now;
+    const intensity = Math.min(1, Math.max(0.25, speed / 17));
+    this.playNoiseBurst(0.22, 'bandpass', 780 + speed * 48, 0.22 * intensity, 0.8);
+  }
+
+  updateWaterParkAmbience(dt, edgeDist = 999, waveCycle = 0.5, rainDanceDist = 999) {
+    this.updateWaterParkAudio(edgeDist, rainDanceDist);
+    const gain = edgeDist >= 22 ? 0 : Math.pow(Math.max(0, 1 - edgeDist / 22), 1.35);
+    this.waterParkAudioGain = gain;
+    if (!this.ctx || this.muted || gain <= 0.02) return;
+    this._wpSurfTimer += dt;
+    if (this._wpSurfTimer >= 1.35) {
+      this._wpSurfTimer = 0;
+      const lvl = (0.08 + waveCycle * 0.10) * gain;
+      this.playNoiseBurst(0.95, 'lowpass', 480 + waveCycle * 260, lvl, 0.4);
+    }
+  }
+
+  playBumperBoing(impactSpd = 1.0) {
+    if (!this.ctx || this.muted) return;
+    const now = performance.now();
+    if (now - (this._lastBumperAt || 0) < 200) return;
+    this._lastBumperAt = now;
+    const mag = Math.min(1.4, Math.max(0.5, impactSpd));
+    // Rubber bumper collision thump + arc-spark zap + classic Dodgem bounce tone
+    this.playTone(115, 0.14, 'sine', 0.30 * mag, 48);
+    this.playTone(210, 0.16, 'triangle', 0.24 * mag, 420);
+    this.playNoiseBurst(0.11, 'bandpass', 2200, 0.26 * mag, 2.4);
+  }
+
+  playCoasterLiftClack(vol = 1.0) {
+    if (!this.ctx || this.muted) return;
+    this.playTone(760, 0.028, 'square', 0.14 * vol, 320);
+    this.playTone(185, 0.055, 'triangle', 0.18 * vol, 95);
+    this.playNoiseBurst(0.032, 'bandpass', 1450, 0.16 * vol, 2.8);
+  }
+
+  playCoasterBrakeRelease(vol = 0.85) {
+    if (!this.ctx || this.muted) return;
+    this.playNoiseBurst(0.42, 'bandpass', 2100, 0.22 * vol, 1.4);
+    this.playTone(280, 0.09, 'triangle', 0.14 * vol, 140);
+  }
+
+  updateCoasterAudio(dt, { edgeDist = 999, isRiding = false, phase = 'idle', speed = 0, speedNorm = 0 } = {}) {
+    if (!this.ctx || !this.coasterRoarGain || !this.coasterWindGain) return;
+    const now = this.ctx.currentTime;
+    const spatial = isRiding ? 1.0 : (edgeDist >= 75 ? 0 : Math.pow(Math.max(0, 1 - edgeDist / 75), 1.4) * 0.42);
+    if (this.muted || spatial <= 0.02 || phase === 'idle') {
+      this.coasterRoarGain.gain.setTargetAtTime(0, now, 0.09);
+      this.coasterWindGain.gain.setTargetAtTime(0, now, 0.09);
+      return;
+    }
+
+    if (phase === 'lift') {
+      this.coasterRoarFilter.frequency.setTargetAtTime(160, now, 0.10);
+      this.coasterRoarGain.gain.setTargetAtTime(0.06 * spatial, now, 0.10);
+      this.coasterWindGain.gain.setTargetAtTime(0.015 * spatial, now, 0.10);
+      this._coasterLiftTimer = (this._coasterLiftTimer || 0) + dt;
+      if (this._coasterLiftTimer >= 0.23) {
+        this._coasterLiftTimer = 0;
+        this.playCoasterLiftClack(spatial);
+      }
+    } else if (phase === 'fast') {
+      this.coasterRoarFilter.frequency.setTargetAtTime(190 + speedNorm * 520, now, 0.08);
+      this.coasterRoarGain.gain.setTargetAtTime((0.10 + speedNorm * 0.26) * spatial, now, 0.08);
+      this.coasterWindFilter.frequency.setTargetAtTime(480 + speedNorm * 1900, now, 0.08);
+      this.coasterWindGain.gain.setTargetAtTime((0.04 + speedNorm * 0.25) * spatial, now, 0.08);
+    } else {
+      this.coasterRoarFilter.frequency.setTargetAtTime(210, now, 0.08);
+      this.coasterRoarGain.gain.setTargetAtTime(0.07 * spatial, now, 0.08);
+      this.coasterWindGain.gain.setTargetAtTime(0.02 * spatial, now, 0.08);
+    }
+
+    if (phase !== this._prevCoasterPhase) {
+      if (phase === 'brake' || (this._prevCoasterPhase === 'brake' && phase === 'lift')) {
+        this.playCoasterBrakeRelease(spatial);
+      }
+      this._prevCoasterPhase = phase;
+    }
+  }
+
+  playDropTowerCue(stage, vol = 0.8) {
+    if (!this.ctx || this.muted || vol <= 0.05) return;
+    if (stage === 'lock') {
+      // Top release latch clunk + high-altitude suspense warning tone + air-release hiss
+      this.playTone(185, 0.14, 'square', 0.18 * vol, 110);
+      this.playTone(880, 0.22, 'sine', 0.20 * vol);
+      setTimeout(() => {
+        this.playTone(1175, 0.28, 'sine', 0.22 * vol);
+        this.playNoiseBurst(0.35, 'highpass', 1800, 0.12 * vol, 0.9);
+      }, 240);
+    } else if (stage === 'drop') {
+      // Pneumatic release pop + roaring 112 km/h wind rush + copper eddy-current magnetic brake whine!
+      this.playNoiseBurst(1.45, 'bandpass', 1100, 0.38 * vol, 0.65);
+      this.playTone(480, 0.95, 'sawtooth', 0.15 * vol, 95);
+      setTimeout(() => {
+        this.playTone(320, 0.72, 'triangle', 0.22 * vol, 85);
+        this.playNoiseBurst(0.45, 'lowpass', 520, 0.24 * vol, 0.85);
+      }, 980);
+    } else if (stage === 'climb') {
+      this.playTone(118, 0.45, 'triangle', 0.12 * vol, 195);
+      this.playTone(236, 0.22, 'sine', 0.05 * vol, 260);
+    } else if (stage === 'latch') {
+      this.playTone(145, 0.16, 'square', 0.14 * vol, 95);
+    }
+  }
+
+  updateCarouselAudio(dt, distToCarousel = 999) {
+    const gain = distToCarousel >= 38 ? 0 : Math.pow(Math.max(0, 1 - distToCarousel / 38), 1.35);
+    if (!this.ctx || this.muted || gain <= 0.03) return;
+    this._carouselTimer = (this._carouselTimer || 0) + dt;
+    if (this._carouselTimer >= 0.44) {
+      this._carouselTimer = 0;
+      const waltz = [523.25, 659.25, 783.99, 659.25, 587.33, 698.46, 880.0, 783.99, 659.25];
+      this._carouselIdx = ((this._carouselIdx || 0) + 1) % waltz.length;
+      const f = waltz[this._carouselIdx];
+      this.playTone(f, 0.32, 'triangle', 0.055 * gain);
+      this.playTone(f * 1.5, 0.22, 'sine', 0.025 * gain);
+    }
+  }
+
+  updatePirateShipAndRangerAudio(dt, swingVelNorm = 0, edgeDist = 999) {
+    const gain = edgeDist >= 52 ? 0 : Math.pow(Math.max(0, 1 - edgeDist / 52), 1.4);
+    if (!this.ctx || this.muted || gain <= 0.04 || swingVelNorm < 0.78) return;
+    const now = performance.now();
+    if (now - (this._lastSwingWhooshAt || 0) < 1150) return;
+    this._lastSwingWhooshAt = now;
+    this.playNoiseBurst(0.55, 'bandpass', 480 + swingVelNorm * 320, 0.14 * gain, 0.65);
+  }
+
+  updateFerrisAudio(dt, heightNorm = 0, riding = false) {
+    if (!this.ctx || this.muted || !riding) return;
+    this._ferrisAudioTimer = (this._ferrisAudioTimer || 0) + dt;
+    if (this._ferrisAudioTimer >= 0.95) {
+      this._ferrisAudioTimer = 0;
+      // Subtle high-altitude breeze as cabin rises 20m..40m + gentle hydraulic drive hum near bottom station
+      if (heightNorm > 0.35) {
+        this.playNoiseBurst(0.90, 'bandpass', 260 + heightNorm * 420, 0.045 * heightNorm, 0.65);
+      } else {
+        this.playTone(72, 0.45, 'triangle', 0.032, 74);
+      }
+    }
+  }
+
+  updateAmusementParkAmbience(dt, edgeDist = 999) {
+    const gain = edgeDist >= 58 ? 0 : Math.pow(Math.max(0, 1 - edgeDist / 58), 1.35);
+    this.amusementAudioGain = gain;
+    if (!this.ctx || this.muted || gain <= 0.02) return;
+    this._ampMelodyTimer = (this._ampMelodyTimer || 0) + dt;
+    if (this._ampMelodyTimer >= 1.95) {
+      this._ampMelodyTimer = 0;
+      this.playNoiseBurst(0.85, 'bandpass', 520, 0.048 * gain, 0.7);
+    }
   }
 
   playLandingThud(intensity = 1) {
@@ -1220,8 +1658,9 @@ export class SoundEngine {
     }
   }
 
-  speakPhrase(text, { rate = 0.96, pitch = 1.0, volume = 0.94, gender = null, mood = 'neutral', rig = null } = {}) {
+  speakPhrase(text, { rate = 0.96, pitch = 1.0, volume = 0.94, gender = null, mood = 'neutral', rig = null, isCharacter = false } = {}) {
     try {
+      if (isCharacter && !this.characterVoiceEnabled) return false;
       this._clearSpeechTimers();
       if (this._activeSpeakRig && typeof this._activeSpeakRig.setSpeaking === 'function') {
         this._activeSpeakRig.setSpeaking(false);
@@ -1429,13 +1868,13 @@ export class SoundEngine {
     const gain = !active || edgeDist >= 22 ? 0 : Math.pow(Math.max(0, 1 - edgeDist / 22), 1.4);
     this.vandeSpatialGain = gain;
     if (!this.vandeAudio) return;
-    if (this.muted || gain <= 0.005 || !active) {
+    if (this.muted || this.musicMuted || gain <= 0.005 || !active) {
       this.vandeAudio.volume = 0;
       if (this.vandePlaying && !this.vandeAudio.paused) {
         try { this.vandeAudio.pause(); } catch (_) {}
       }
     } else {
-      this.vandeAudio.volume = Math.min(1, this.volume * gain);
+      this.vandeAudio.volume = Math.min(1, this.musicVolume * gain);
       if (this.vandePlaying && !this.vandeEnded && this.vandeAudio.paused) {
         try {
           const p = this.vandeAudio.play();
@@ -1493,7 +1932,7 @@ export class SoundEngine {
     // Strictly audible ONLY inside Ayodhya Shri Ram Mandir & within 32m perimeter! Completely silent elsewhere on the map!
     const gain = edgeDist >= 32 ? 0 : Math.pow(Math.max(0, 1 - edgeDist / 32), 1.45);
     this.ramBhajanSpatialGain = gain;
-    if (this.muted || gain <= 0.005) {
+    if (this.muted || this.musicMuted || gain <= 0.005) {
       this.ramBhajanPlaying = false;
       if (this.ramBhajanAudio) {
         this.ramBhajanAudio.volume = 0;
@@ -1506,7 +1945,7 @@ export class SoundEngine {
     const audio = this._ensureRamBhajanAudio();
     this.ramBhajanPlaying = true;
     if (!audio) return;
-    audio.volume = Math.min(1, this.volume * gain);
+    audio.volume = Math.min(1, this.musicVolume * gain);
     if (audio.paused) {
       try {
         audio.muted = false;
@@ -1535,7 +1974,7 @@ export class SoundEngine {
       setTimeout(() => this.playNoiseBurst(0.04, 'bandpass', 2600, 0.14, 3.2), i * 160);
     }
     const fem = /Mrs\.|Miss\s|Shukla|Mahato|Sen|Verma/i.test(lectureLine || '');
-    const spoke = this.speakPhrase(lectureLine || `${subject} class in session`, { rate: 0.96, gender: fem ? 'female' : 'male', mood: 'neutral', volume: 0.80, rig });
+    const spoke = this.speakPhrase(lectureLine || `${subject} class in session`, { rate: 0.96, gender: fem ? 'female' : 'male', mood: 'neutral', volume: 0.80, rig, isCharacter: true });
     if (!spoke) {
       this.playTone(230, 0.14, 'triangle', 0.14, 290);
       setTimeout(() => this.playTone(270, 0.14, 'triangle', 0.12, 220), 180);
@@ -1672,20 +2111,8 @@ export class SoundEngine {
     this.platformEventTimer -= dt;
     if (this.platformEventTimer <= 0 && !this.isSpeaking && !this._paSpeechTimer) {
       this.platformEventTimer = 11.5 + Math.random() * 4.5;
-      const mode = this.platformEventIndex % 3;
       this.platformEventIndex++;
-      if (mode === 0) {
-        this.playPlatformBell(att);
-      } else if (mode === 1 && distToNearestPlatform <= 32) {
-        this.speakPhrase('Chai... garam chai! Masala chai le lo!', {
-          gender: 'male',
-          rate: 0.96,
-          pitch: 1.0,
-          volume: Math.min(0.68, 0.58 * att + 0.15),
-        });
-      } else {
-        this.playPlatformBell(att);
-      }
+      this.playPlatformBell(att);
     }
   }
 
@@ -1861,6 +2288,9 @@ export class SoundEngine {
       initialized: true,
       state: this.ctx.state,
       muted: this.muted,
+      musicMuted: this.musicMuted,
+      sfxVolume: this.sfxVolume,
+      musicVolume: this.musicVolume,
       volume: this.volume,
       activeVehicleType: this.activeVehicleType,
       engineGain: Number(this.engGain.gain.value.toFixed(3)),
@@ -1872,6 +2302,8 @@ export class SoundEngine {
       trainGain: Number(this.trainGain.gain.value.toFixed(3)),
       jetGain: Number((this.jetRoarGain?.gain.value ?? 0).toFixed(3)),
       platformGain: Number((this.platformGain?.gain.value ?? 0).toFixed(3)),
+      coasterRoarGain: Number((this.coasterRoarGain?.gain.value ?? 0).toFixed(3)),
+      amusementAudioGain: Number((this.amusementAudioGain ?? 0).toFixed(3)),
       sfxBusGain: Number(this.sfxBus.gain.value.toFixed(3)),
       masterGain: Number(this.master.gain.value.toFixed(3)),
       lastAnnouncementText: this.lastAnnouncementText,
@@ -1887,6 +2319,12 @@ export class SoundEngine {
       djTrackNumber: (DJ_PLAYLIST[this.djTrackIndex]?.number ?? 1),
       djTrackTitle: DJ_PLAYLIST[this.djTrackIndex]?.title || '',
       djTrackCount: DJ_PLAYLIST.length,
+      wpPlaying: this.wpPlaying,
+      wpMusicGain: Number((this.wpMusicGain ?? 0).toFixed(3)),
+      wpTrackIndex: this.wpTrackIndex,
+      wpTrackNumber: (WATER_PARK_PLAYLIST[this.wpTrackIndex]?.number ?? 1),
+      wpTrackTitle: WATER_PARK_PLAYLIST[this.wpTrackIndex]?.title || '',
+      wpTrackCount: WATER_PARK_PLAYLIST.length,
     };
   }
 }

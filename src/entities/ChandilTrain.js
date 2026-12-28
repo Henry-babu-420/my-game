@@ -1376,7 +1376,7 @@ export class ChandilTrainSystem {
         const unitS = (tObj.sDist + tObj.dir * unit.offset + tObj.trackLen) % tObj.trackLen;
         const midP = this.sampleTrackPose(unitS, tObj.trackIdx);
         unit.group.position.set(midP.x, midP.y, midP.z);
-        const unitVisible = onThisTrain || !playerPos || Math.hypot(midP.x - playerPos.x, midP.z - playerPos.z) < 285;
+        const unitVisible = onThisTrain || !playerPos || Math.hypot(midP.x - playerPos.x, midP.z - playerPos.z) < 215;
         if (unit.group.visible !== unitVisible) unit.group.visible = unitVisible;
         if (unitVisible) {
           anyUnitVisible = true;
@@ -1439,12 +1439,14 @@ export class ChandilTrainSystem {
         const loco = closestTrain.coaches[0];
         if (loco) {
           if (closestTrain.state === 'braking' && closestTrain.speed > 5.5 && typeof particles.emit === 'function') {
-            const spPos = new THREE.Vector3(0.8, 0.25, 3.0).applyEuler(loco.group.rotation).add(loco.group.position);
-            particles.emit(spPos, 0xffb84d, 3, 2.8, 0.12, 0.22, 0.6);
+            if (!this._tmpEmitVec) this._tmpEmitVec = new THREE.Vector3();
+            this._tmpEmitVec.set(0.8, 0.25, 3.0).applyEuler(loco.group.rotation).add(loco.group.position);
+            particles.emit(this._tmpEmitVec, 0xffb84d, 3, 2.8, 0.12, 0.22, 0.6);
           } else {
-            const exPos = new THREE.Vector3(0, 3.85, -0.5).applyEuler(loco.group.rotation).add(loco.group.position);
-            if (typeof particles.emitSmoke === 'function') particles.emitSmoke(exPos, 2);
-            else if (typeof particles.emit === 'function') particles.emit(exPos, 0x3b4048, 2, 1.2, 0.95, 1.55, 3.6);
+            if (!this._tmpEmitVec) this._tmpEmitVec = new THREE.Vector3();
+            this._tmpEmitVec.set(0, 3.85, -0.5).applyEuler(loco.group.rotation).add(loco.group.position);
+            if (typeof particles.emitSmoke === 'function') particles.emitSmoke(this._tmpEmitVec, 2);
+            else if (typeof particles.emit === 'function') particles.emit(this._tmpEmitVec, 0x3b4048, 2, 1.2, 0.95, 1.55, 3.6);
           }
         }
       }

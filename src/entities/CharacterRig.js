@@ -9,7 +9,7 @@ import {
   getSolidHairCapMaterial,
   SHARED_SKIN_MAT,
 } from './HumanMeshBuilder.js';
-const SHARED_CONTACT_GEO = new THREE.PlaneGeometry(0.82, 0.82);
+const SHARED_CONTACT_GEO = new THREE.PlaneGeometry(0.64, 0.52);
 SHARED_CONTACT_GEO.rotateX(-Math.PI / 2);
 const EARRING_MAT = new THREE.MeshStandardMaterial({ color: 0xeec45c, roughness: 0.22, metalness: 0.88 });
 const SHARED_ACC_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.16, envMapIntensity: 0.85 });
@@ -18,46 +18,31 @@ const SHARED_SCUBA_STRAP_MAT = new THREE.MeshStandardMaterial({ color: 0x181a1d,
 const SHARED_MASK_FRAME_MAT = new THREE.MeshStandardMaterial({ color: 0x1b232b, roughness: 0.5 });
 const SHARED_MASK_LENS_MAT = new THREE.MeshStandardMaterial({ color: 0x4fd1ff, roughness: 0.1, metalness: 0.3, transparent: true, opacity: 0.72 });
 
+const LABEL_MAT_CACHE = new Map();
+
 function createLabelSprite(text) {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 48;
-  const ctx = c.getContext('2d');
-  ctx.font = '600 20px "Segoe UI", Arial, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.shadowColor = 'rgba(0,0,0,0.85)';
-  ctx.shadowBlur = 6;
-  ctx.fillStyle = '#f4f6f8';
-  ctx.fillText(text, 128, 24);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+  let mat = LABEL_MAT_CACHE.get(text);
+  if (!mat) {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 48;
+    const ctx = c.getContext('2d');
+    ctx.font = '600 20px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(0,0,0,0.85)';
+    ctx.shadowBlur = 6;
+    ctx.fillStyle = '#f4f6f8';
+    ctx.fillText(text, 128, 24);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+    LABEL_MAT_CACHE.set(text, mat);
+  }
   const sprite = new THREE.Sprite(mat);
   sprite.scale.set(1.6, 0.3, 1);
   sprite.userData.noSSAO = true;
   return sprite;
-}
-
-function makeFabricBump() {
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#808080';
-  ctx.fillRect(0, 0, 128, 128);
-  for (let y = 0; y < 128; y += 2) {
-    for (let x = 0; x < 128; x += 2) {
-      const v = (x + y) % 4 === 0 ? 156 : 104;
-      ctx.fillStyle = `rgb(${v},${v},${v})`;
-      ctx.fillRect(x, y, 2, 2);
-    }
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(5, 5);
-  return tex;
 }
 
 const DENIM_TEX_CACHE = new Map();
@@ -83,14 +68,30 @@ function makeDenimTex(baseHex) {
 
 function makeContactShadowTex() {
   const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 64;
+  c.width = 128;
+  c.height = 96;
   const ctx = c.getContext('2d');
-  const g = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
-  g.addColorStop(0, 'rgba(0,0,0,0.52)');
-  g.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 64, 64);
+  ctx.clearRect(0, 0, 128, 96);
+
+  // Broad soft grounded ambient occlusion under stance
+  const ao = ctx.createRadialGradient(64, 48, 8, 64, 48, 54);
+  ao.addColorStop(0, 'rgba(0,0,0,0.42)');
+  ao.addColorStop(0.55, 'rgba(0,0,0,0.22)');
+  ao.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = ao;
+  ctx.fillRect(0, 0, 128, 96);
+
+  // Crisp left & right sole contact ovals firmly grounding sneakers/shoes onto floor
+  for (const fx of [43, 85]) {
+    const soleG = ctx.createRadialGradient(fx, 49, 2, fx, 49, 23);
+    soleG.addColorStop(0, 'rgba(0,0,0,0.72)');
+    soleG.addColorStop(0.55, 'rgba(0,0,0,0.40)');
+    soleG.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = soleG;
+    ctx.beginPath();
+    ctx.ellipse(fx, 49, 14, 23, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
   return new THREE.CanvasTexture(c);
 }
 
@@ -106,18 +107,18 @@ export const CHARACTER_PRESETS = {
   jeet: {
     skin: 0xc58c64,
     hair: 0x161413,
-    shirt: 0x26323e,
-    pants: '#222b38',
-    shoes: 0x1d1e22,
+    shirt: 0x243447,
+    pants: '#2c4870',
+    shoes: 0xe6eaf0,
     gender: 'male',
     scale: 1.0,
   },
   riya: {
     skin: 0xd29c77,
     hair: 0x171210,
-    shirt: 0x822836,
-    pants: '#202632',
-    shoes: 0x29211f,
+    shirt: 0x8f2939,
+    pants: '#284166',
+    shoes: 0xe2e4e8,
     gender: 'female',
     scale: 0.95,
   },
@@ -386,6 +387,129 @@ export const CHARACTER_PRESETS = {
     gender: 'female',
     scale: 0.95,
   },
+  lifeguard: {
+    skin: 0xb97e56,
+    hair: 0x161413,
+    shirt: 0xdc2626,
+    pants: '#b91c1c',
+    shoes: 0xfacc15,
+    gender: 'male',
+    swimwear: true,
+    lifeguardVest: true,
+    sunglasses: true,
+    scale: 1.04,
+  },
+  wp_guide: {
+    skin: 0xd09974,
+    hair: 0x1a1412,
+    shirt: 0x0284c7,
+    pants: '#0f172a',
+    shoes: 0x38bdf8,
+    gender: 'female',
+    swimwear: true,
+    sunglasses: true,
+    scale: 0.96,
+  },
+  wp_vendor: {
+    skin: 0xc18a62,
+    hair: 0x1c1917,
+    shirt: 0xf97316,
+    pants: '#fef08a',
+    shoes: 0x92400e,
+    gender: 'male',
+    swimwear: true,
+    sunglasses: true,
+    scale: 0.99,
+  },
+  swimmer_m1: {
+    skin: 0xc28962,
+    hair: 0x181514,
+    shirt: 0x0284c7,
+    pants: '#0ea5e9',
+    shoes: 0x0284c7,
+    gender: 'male',
+    swimwear: true,
+    bareChest: true,
+    goggles: 0x38bdf8,
+    scale: 1.0,
+  },
+  swimmer_m2: {
+    skin: 0xb47b53,
+    hair: 0x1d1a18,
+    shirt: 0xf97316,
+    pants: '#ea580c',
+    shoes: 0xf97316,
+    gender: 'male',
+    swimwear: true,
+    bareChest: true,
+    sunglasses: true,
+    scale: 1.02,
+  },
+  swimmer_m3: {
+    skin: 0xcf976f,
+    hair: 0x151313,
+    shirt: 0x10b981,
+    pants: '#059669',
+    shoes: 0x10b981,
+    gender: 'male',
+    swimwear: true,
+    goggles: 0xfacc15,
+    scale: 0.98,
+  },
+  swimmer_m4: {
+    skin: 0xc78f67,
+    hair: 0x26211e,
+    shirt: 0x6366f1,
+    pants: '#facc15',
+    shoes: 0xf59e0b,
+    gender: 'male',
+    swimwear: true,
+    bareChest: true,
+    scale: 0.85,
+  },
+  swimmer_f1: {
+    skin: 0xd49d78,
+    hair: 0x191311,
+    shirt: 0xf43f5e,
+    pants: '#e11d48',
+    shoes: 0xf43f5e,
+    gender: 'female',
+    swimwear: true,
+    sunglasses: true,
+    scale: 0.95,
+  },
+  swimmer_f2: {
+    skin: 0xc89069,
+    hair: 0x1d1715,
+    shirt: 0x06b6d4,
+    pants: '#0e7490',
+    shoes: 0x22d3ee,
+    gender: 'female',
+    swimwear: true,
+    goggles: 0xf43f5e,
+    scale: 0.96,
+  },
+  swimmer_f3: {
+    skin: 0xd9a480,
+    hair: 0x1b1513,
+    shirt: 0xa855f7,
+    pants: '#7e22ce',
+    shoes: 0xc084fc,
+    gender: 'female',
+    swimwear: true,
+    sunglasses: true,
+    scale: 0.94,
+  },
+  swimmer_f4: {
+    skin: 0xce9771,
+    hair: 0x161210,
+    shirt: 0xf59e0b,
+    pants: '#d97706',
+    shoes: 0xfbbf24,
+    gender: 'female',
+    swimwear: true,
+    scale: 0.84,
+  },
 };
 
 export class CharacterRig {
@@ -396,18 +520,19 @@ export class CharacterRig {
 
     const hairSolidMat = getSolidHairCapMaterial(p.hair);
     const hairStrandMat = getHairMaterial(p.hair);
-    const isClubCrowd = presetKey.startsWith('club_');
+    const isClubCrowd = presetKey.startsWith('club_') || presetKey.startsWith('swimmer_');
     const isHero = true;
     const isFemale = p.gender === 'female';
-    const fullSleeves = !!(p.tie || p.aartiPlate || presetKey === 'bouncer' || presetKey === 'dj_pro' || presetKey === 'maa' || presetKey === 'badi_didi' || presetKey === 'bhakt_f');
-    const shoulderX = isFemale ? 0.140 : 0.156;
-    const hipX = isFemale ? 0.088 : 0.096;
+    const fullSleeves = !p.swimwear && !!(p.tie || p.aartiPlate || presetKey === 'bouncer' || presetKey === 'dj_pro' || presetKey === 'maa' || presetKey === 'badi_didi' || presetKey === 'bhakt_f');
+    const shoulderX = isFemale ? 0.152 : 0.178;
+    const hipX = isFemale ? 0.094 : 0.098;
 
-    // Grounded Contact Shadow
+    // Grounded Dual-Sole Contact Shadow
     const contactShadow = new THREE.Mesh(SHARED_CONTACT_GEO, SHARED_CONTACT_MAT);
-    contactShadow.position.y = 0.024;
+    contactShadow.position.y = 0.012;
     contactShadow.userData.noSSAO = true;
     this.group.add(contactShadow);
+    this.contactShadow = contactShadow;
 
     // 1. 11-Bone Continuous Humanoid Skeleton (Bones extend Object3D -> zero break with animations or tests!)
     this.bodyPivot = new THREE.Bone();
@@ -418,23 +543,23 @@ export class CharacterRig {
     this.bodyPivot.add(this.torso);
 
     this.headGroup = new THREE.Bone();
-    this.headGroup.position.set(0, 0.462, 0.012);
+    this.headGroup.position.set(0, 0.440, 0.010);
     this.torso.add(this.headGroup);
 
     this.leftArmPivot = new THREE.Bone();
-    this.leftArmPivot.position.set(-shoulderX, 0.212, 0);
+    this.leftArmPivot.position.set(-shoulderX, 0.218, 0);
     this.torso.add(this.leftArmPivot);
 
     this.leftElbowPivot = new THREE.Bone();
-    this.leftElbowPivot.position.set(0, -0.214, 0);
+    this.leftElbowPivot.position.set(0, -0.222, 0);
     this.leftArmPivot.add(this.leftElbowPivot);
 
     this.rightArmPivot = new THREE.Bone();
-    this.rightArmPivot.position.set(shoulderX, 0.212, 0);
+    this.rightArmPivot.position.set(shoulderX, 0.218, 0);
     this.torso.add(this.rightArmPivot);
 
     this.rightElbowPivot = new THREE.Bone();
-    this.rightElbowPivot.position.set(0, -0.214, 0);
+    this.rightElbowPivot.position.set(0, -0.222, 0);
     this.rightArmPivot.add(this.rightElbowPivot);
 
     this.leftLegPivot = new THREE.Bone();
@@ -472,9 +597,24 @@ export class CharacterRig {
     ];
     this.group.updateMatrixWorld(true);
     bodyMesh.bind(new THREE.Skeleton(bones));
+    bodyMesh._lastSkelFrame = -1;
+    bodyMesh.onBeforeRender = (renderer) => {
+      const f = renderer?.info?.render?.frame ?? -1;
+      if (f === -1 || bodyMesh._lastSkelFrame !== f) {
+        bodyMesh._lastSkelFrame = f;
+        bodyMesh.skeleton.update();
+      }
+    };
+    bodyMesh.onBeforeShadow = (renderer) => {
+      const f = renderer?.info?.render?.frame ?? -1;
+      if (f === -1 || bodyMesh._lastSkelFrame !== f) {
+        bodyMesh._lastSkelFrame = f;
+        bodyMesh.skeleton.update();
+      }
+    };
     bodyMesh.castShadow = isLocalPlayer;
     bodyMesh.receiveShadow = true;
-    bodyMesh.frustumCulled = false; // Visibility handled smoothly at character level in NPCManager
+    bodyMesh.frustumCulled = true; // Padded boundingSphere enables fast frustum culling for off-screen NPCs
     this.group.add(bodyMesh);
     this.bodySkinnedMesh = bodyMesh;
 
@@ -485,27 +625,26 @@ export class CharacterRig {
     headMesh.receiveShadow = true;
     this.headGroup.add(headMesh);
 
-    const { earGeo, capGeo, strandGeo, accGeo } = getHeadHairAndEars(presetKey, p);
-    const earMesh = new THREE.Mesh(earGeo, SHARED_SKIN_MAT);
+    const { capGeo, strandGeo, accGeo } = getHeadHairAndEars(presetKey, p);
     const hairCapMesh = new THREE.Mesh(capGeo, hairSolidMat);
     const hairStrandMesh = new THREE.Mesh(strandGeo, hairStrandMat);
-    this.headGroup.add(earMesh, hairCapMesh, hairStrandMesh);
+    this.headGroup.add(hairCapMesh, hairStrandMesh);
 
     if (accGeo) {
       this.headGroup.add(new THREE.Mesh(accGeo, SHARED_ACC_MAT));
     }
     if (isFemale && !p.hat) {
       for (const sx of [-1, 1]) {
-        const earStud = new THREE.Mesh(new THREE.SphereGeometry(0.0065, 6, 5), EARRING_MAT);
-        earStud.position.set(sx * 0.087, -0.022, -0.004);
+        const earStud = new THREE.Mesh(new THREE.SphereGeometry(0.0055, 6, 5), EARRING_MAT);
+        earStud.position.set(sx * 0.079, -0.020, -0.007);
         this.headGroup.add(earStud);
       }
     }
     if (p.headphones) {
       for (const sx of [-1, 1]) {
-        const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.026, 10), SHARED_CUP_MAT);
+        const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.024, 10), SHARED_CUP_MAT);
         cup.rotation.z = Math.PI / 2;
-        cup.position.set(sx * 0.108, 0.012, -0.01);
+        cup.position.set(sx * 0.099, 0.010, -0.009);
         this.headGroup.add(cup);
       }
     }
@@ -514,20 +653,20 @@ export class CharacterRig {
     this.brows = [];
     this.mouthMesh = null;
     if (!isClubCrowd) {
-      const browGeo = new THREE.CapsuleGeometry(0.0030, 0.022, 2, 5);
+      const browGeo = new THREE.CapsuleGeometry(0.0028, 0.020, 2, 5);
       browGeo.rotateZ(Math.PI / 2);
       for (const sx of [-1, 1]) {
         const brow = new THREE.Mesh(browGeo, hairSolidMat);
-        brow.position.set(sx * 0.033, 0.036, 0.097);
+        brow.position.set(sx * 0.030, 0.032, 0.089);
         brow.visible = false;
         this.brows.push({ mesh: brow, sx });
         this.headGroup.add(brow);
       }
-      const mouthGeo = new THREE.CapsuleGeometry(0.0052, 0.020, 2, 6);
+      const mouthGeo = new THREE.CapsuleGeometry(0.0040, 0.016, 2, 6);
       mouthGeo.rotateZ(Math.PI / 2);
       this.mouthMesh = new THREE.Mesh(mouthGeo, SHARED_MOUTH_MAT);
-      this.mouthMesh.scale.set(1, 0.74, 0.84);
-      this.mouthMesh.position.set(0, -0.048, 0.097);
+      this.mouthMesh.scale.set(0.88, 0.56, 0.72);
+      this.mouthMesh.position.set(0, -0.044, 0.085);
       this.mouthMesh.visible = false;
       this.headGroup.add(this.mouthMesh);
     }
@@ -574,12 +713,12 @@ export class CharacterRig {
       this.torso.add(this.scubaTankGroup);
 
       this.scubaMaskGroup = new THREE.Group();
-      const maskFrame = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.075, 0.05), SHARED_MASK_FRAME_MAT);
-      maskFrame.position.set(0, 0.018, 0.115);
-      const maskLens = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.052, 0.056), SHARED_MASK_LENS_MAT);
-      maskLens.position.set(0, 0.018, 0.118);
-      const snorkel = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.22, 6), SHARED_SCUBA_TANK_MAT);
-      snorkel.position.set(0.095, 0.08, 0.05);
+      const maskFrame = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.070, 0.046), SHARED_MASK_FRAME_MAT);
+      maskFrame.position.set(0, 0.016, 0.105);
+      const maskLens = new THREE.Mesh(new THREE.BoxGeometry(0.118, 0.048, 0.052), SHARED_MASK_LENS_MAT);
+      maskLens.position.set(0, 0.016, 0.108);
+      const snorkel = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.21, 6), SHARED_SCUBA_TANK_MAT);
+      snorkel.position.set(0.088, 0.074, 0.045);
       this.scubaMaskGroup.add(maskFrame, maskLens, snorkel);
       this.scubaMaskGroup.visible = false;
       this.headGroup.add(this.scubaMaskGroup);
@@ -588,6 +727,7 @@ export class CharacterRig {
     this.group.scale.setScalar(p.scale);
 
     // Only show clean subtle text label above partner/NPCs (never ugly rectangle over local player!)
+    this.isLocalPlayer = !!isLocalPlayer;
     this.labelSprite = null;
     if (labelText && !isLocalPlayer) {
       const sprite = createLabelSprite(labelText);
@@ -605,7 +745,7 @@ export class CharacterRig {
     this.danceStyle = Math.floor(Math.random() * 6);
     this._lastAnimState = null;
     this._pose = {
-      by: 0, brx: 0,
+      by: 0, bz: 0, brx: 0,
       tx: 0, ty: 0, tz: 0,
       hx: 0, hy: 0, hz: 0,
       llx: 0, llz: -0.025, lkx: 0,
@@ -634,6 +774,20 @@ export class CharacterRig {
     if (!this.isSpeaking) this.setMood(this.currentMood);
   }
 
+  setLabelText(text) {
+    if (this.isLocalPlayer) return;
+    if (this.labelSprite) {
+      this.group.remove(this.labelSprite);
+      this.labelSprite = null;
+    }
+    if (text) {
+      const sprite = createLabelSprite(text);
+      sprite.position.set(0, 2.02, 0);
+      this.group.add(sprite);
+      this.labelSprite = sprite;
+    }
+  }
+
   triggerGesture(gesture = 'explain', duration = 2.8) {
     this.gesture = gesture;
     this.gestureTimer = duration;
@@ -646,32 +800,32 @@ export class CharacterRig {
       b.mesh.visible = showDynamicBrows;
       if (mood === 'angry') {
         b.mesh.rotation.z = -b.sx * 0.35;
-        b.mesh.position.y = 0.030;
+        b.mesh.position.y = 0.027;
       } else if (mood === 'sad') {
         b.mesh.rotation.z = b.sx * 0.28;
-        b.mesh.position.y = 0.033;
+        b.mesh.position.y = 0.030;
       } else if (mood === 'happy' || mood === 'proud') {
         b.mesh.rotation.z = 0;
-        b.mesh.position.y = 0.042;
+        b.mesh.position.y = 0.037;
       } else {
         b.mesh.rotation.z = 0;
-        b.mesh.position.y = 0.036;
+        b.mesh.position.y = 0.032;
       }
     }
     if (this.mouthMesh) {
       this.mouthMesh.visible = this.isSpeaking || mood !== 'neutral';
       if (mood === 'happy' || mood === 'proud') {
         this.mouthMesh.scale.set(1.22, 1.05, 0.9);
-        this.mouthMesh.position.y = -0.046;
+        this.mouthMesh.position.y = -0.042;
       } else if (mood === 'angry') {
         this.mouthMesh.scale.set(0.85, 0.88, 0.85);
-        this.mouthMesh.position.y = -0.052;
+        this.mouthMesh.position.y = -0.047;
       } else if (mood === 'sad') {
         this.mouthMesh.scale.set(0.82, 0.70, 0.82);
-        this.mouthMesh.position.y = -0.053;
+        this.mouthMesh.position.y = -0.048;
       } else {
         this.mouthMesh.scale.set(1, 0.74, 0.84);
-        this.mouthMesh.position.y = -0.048;
+        this.mouthMesh.position.y = -0.044;
       }
     }
   }
@@ -688,13 +842,13 @@ export class CharacterRig {
     }
 
     // Check whether state requires crisp biomechanical damping vs immediate posture transition
-    const immediateStates = state === 'swim' || state === 'dive' || state === 'sit' || state === 'beg' || state === 'hug' || state === 'kiss' || state === 'namaste' || state === 'aarti' || state === 'dj_mix' || state === 'bartender_pour';
-    const prevImmediate = this._lastAnimState === 'swim' || this._lastAnimState === 'dive' || this._lastAnimState === 'sit' || this._lastAnimState === 'beg';
+    const immediateStates = state === 'swim' || state === 'dive' || state === 'tread' || state === 'tube_relax' || state === 'lounger_sunbathe' || state === 'slide_ride' || state === 'sit' || state === 'ride_bike' || state === 'beg' || state === 'hug' || state === 'kiss' || state === 'namaste' || state === 'aarti' || state === 'dj_mix' || state === 'bartender_pour';
+    const prevImmediate = this._lastAnimState === 'swim' || this._lastAnimState === 'dive' || this._lastAnimState === 'tread' || this._lastAnimState === 'tube_relax' || this._lastAnimState === 'lounger_sunbathe' || this._lastAnimState === 'slide_ride' || this._lastAnimState === 'sit' || this._lastAnimState === 'ride_bike' || this._lastAnimState === 'beg';
     const hardSnap = this._lastAnimState === null || dt <= 0 || immediateStates || prevImmediate || !!this.gesture || this.isSpeaking;
     const damp = hardSnap ? 1 : 1 - Math.exp(-14.5 * Math.min(0.1, dt));
     this._lastAnimState = state;
 
-    let by = 0, brx = 0;
+    let by = 0, bz = 0, brx = 0;
     let tx = 0, ty = 0, tz = 0;
     let hx = 0, hy = 0, hz = 0;
     let llx = 0, lly = 0, llz = -0.025, lkx = 0;
@@ -847,20 +1001,77 @@ export class CharacterRig {
       raz = 0.06;
       hy = Math.sin(t * 0.45) * 0.09;
       hx = 0.03 + Math.sin(t * 1.1) * 0.02;
+    } else if (state === 'drive_auto') {
+      // Auto Rickshaw upright seated posture: feet together on floorboard, hands forward holding Bajaj handlebar
+      by = -0.44;
+      tx = 0.08 + Math.sin(t * 2.4) * 0.014;
+      llx = -1.42;
+      rlx = -1.42;
+      llz = -0.06;
+      rlz = 0.06;
+      lkx = 1.44;
+      rkx = 1.44;
+      lax = -0.96;
+      rax = -0.96;
+      laz = -0.10;
+      raz = 0.10;
+      lex = -0.34;
+      rex = -0.34;
+      hx = -0.04;
+      hy = Math.sin(t * 0.45) * 0.06;
+    } else if (state === 'drive_truck') {
+      // High-cab highway truck seated posture: hands gripping large tilted truck steering wheel
+      by = -0.44;
+      tx = -0.03 + Math.sin(t * 1.8) * 0.012;
+      llx = -1.46;
+      rlx = -1.46;
+      llz = -0.08;
+      rlz = 0.08;
+      lkx = 1.46;
+      rkx = 1.46;
+      lax = -0.84;
+      rax = -0.84;
+      laz = -0.14;
+      raz = 0.14;
+      lex = -0.58;
+      rex = -0.58;
+      hx = 0.02 + Math.sin(t * 1.1) * 0.015;
+      hy = Math.sin(t * 0.45) * 0.08;
+    } else if (state === 'ride_bike') {
+      // Natural motorcycle straddle posture: hips seated squarely on leather saddle, knees splayed outside tank, hands on bars!
+      by = -0.34;
+      tx = 0.22 + Math.sin(t * 2.2) * 0.012;
+      llx = -0.78;
+      rlx = -0.78;
+      llz = -0.28;
+      rlz = 0.28;
+      lkx = 1.18;
+      rkx = 1.18;
+      lax = -0.88;
+      rax = -0.88;
+      lex = -0.42;
+      rex = -0.42;
+      laz = -0.14;
+      raz = 0.14;
+      hx = -0.14;
+      hy = Math.sin(t * 0.45) * 0.06;
     } else if (state === 'pedal') {
-      by = -0.35;
-      tx = 0.28;
+      by = -0.30;
+      tx = 0.26;
       const p = Math.sin(this.animTime);
-      llx = -1.0 + p * 0.45;
-      rlx = -1.0 - p * 0.45;
-      lkx = 0.95 + Math.max(0, -p) * 0.25;
-      rkx = 0.95 + Math.max(0, p) * 0.25;
-      lax = -0.85;
-      rax = -0.85;
-      lex = -0.32;
-      rex = -0.32;
-      laz = -0.08;
-      raz = 0.08;
+      llx = -0.72 + p * 0.34;
+      rlx = -0.72 - p * 0.34;
+      llz = -0.19;
+      rlz = 0.19;
+      lkx = 1.02 + Math.max(0, -p) * 0.22;
+      rkx = 1.02 + Math.max(0, p) * 0.22;
+      lax = -0.86;
+      rax = -0.86;
+      lex = -0.36;
+      rex = -0.36;
+      laz = -0.11;
+      raz = 0.11;
+      hx = -0.16;
     } else if (state === 'hug') {
       lax = -1.25;
       rax = -1.25;
@@ -892,6 +1103,106 @@ export class CharacterRig {
       rax = -2.2 - stroke * 0.9;
       laz = -0.25;
       raz = 0.25;
+    } else if (state === 'tread') {
+      // Natural upright treading-water posture in wave pool: sculling arms & underwater frog/flutter kick
+      const scull = Math.sin(t * 3.8 + this.dancePhase);
+      const kick = Math.sin(t * 5.2 + this.dancePhase);
+      by = Math.sin(t * 2.6 + this.dancePhase) * 0.05;
+      tx = 0.14 + Math.sin(t * 1.8) * 0.04;
+      hx = -0.10 + Math.sin(t * 1.3 + this.dancePhase) * 0.05;
+      hy = Math.sin(t * 0.65 + this.dancePhase) * 0.22;
+      llx = -0.25 + kick * 0.32;
+      rlx = -0.25 - kick * 0.32;
+      lkx = 0.48 + Math.max(0, -kick) * 0.45;
+      rkx = 0.48 + Math.max(0, kick) * 0.45;
+      llz = -0.10;
+      rlz = 0.10;
+      lax = -0.78 + scull * 0.26;
+      rax = -0.78 - scull * 0.26;
+      laz = -0.44 - Math.cos(t * 3.8 + this.dancePhase) * 0.22;
+      raz = 0.44 + Math.cos(t * 3.8 + this.dancePhase) * 0.22;
+      lex = -0.72 + Math.abs(scull) * 0.22;
+      rex = -0.72 + Math.abs(scull) * 0.22;
+    } else if (state === 'tube_relax') {
+      // Relaxed reclining posture seated inside an inflatable Lazy River float tube with gentle ankle kick!
+      const bob = Math.sin(t * 2.1 + this.dancePhase);
+      by = -0.34 + bob * 0.015;
+      bz = 0.04;
+      brx = -0.32;
+      tx = -0.18 + Math.sin(t * 1.4) * 0.02;
+      hx = 0.26 + Math.sin(t * 0.9) * 0.03;
+      hy = Math.sin(t * 0.52 + this.dancePhase) * 0.28;
+      llx = -1.32 + Math.sin(t * 2.8 + this.dancePhase) * 0.06;
+      rlx = -1.24 - Math.sin(t * 2.8 + this.dancePhase) * 0.06;
+      llz = -0.16;
+      rlz = 0.16;
+      lkx = 0.95;
+      rkx = 0.85;
+      lax = -0.28;
+      rax = -0.24;
+      laz = -0.62;
+      raz = 0.62;
+      lex = -0.58;
+      rex = -0.54;
+    } else if (state === 'slide_ride') {
+      // Aerodynamic water-slide seated recline: arms crossed over chest / elbows tucked, heels raised together!
+      by = -0.38;
+      bz = 0.18;
+      brx = -0.68;
+      tx = -0.14;
+      hx = 0.34;
+      llx = -0.92;
+      rlx = -0.92;
+      llz = -0.05;
+      rlz = 0.05;
+      lkx = 0.18;
+      rkx = 0.18;
+      lax = -0.78;
+      rax = -0.78;
+      laz = 0.36;
+      raz = -0.36;
+      lex = -1.42;
+      rex = -1.42;
+    } else if (state === 'coaster_ride') {
+      // Thrill ride / 360 roller coaster seating: firmly seated with arms thrown up cheering!
+      const cheer = Math.sin(t * 5.2 + this.dancePhase);
+      by = -0.44;
+      tx = -0.08 + cheer * 0.04;
+      llx = -1.48;
+      rlx = -1.48;
+      llz = -0.07;
+      rlz = 0.07;
+      lkx = 1.44;
+      rkx = 1.44;
+      lax = -2.62 + cheer * 0.24;
+      rax = -2.62 - cheer * 0.24;
+      laz = -0.32;
+      raz = 0.32;
+      lex = -0.35;
+      rex = -0.35;
+      hx = -0.12 + cheer * 0.06;
+      hy = Math.sin(t * 1.4 + this.dancePhase) * 0.18;
+    } else if (state === 'lounger_sunbathe') {
+      // Precision-aligned flush lie-down posture on slatted 24-deg pool sun lounger mattress & headrest pillow!
+      const breath = Math.sin(t * 1.5 + this.dancePhase);
+      by = -0.21;
+      bz = 0.52;
+      brx = -1.16;
+      tx = -0.06 + breath * 0.014;
+      hx = 0.28 + breath * 0.015;
+      hy = Math.sin(t * 0.35 + this.dancePhase) * 0.16;
+      llx = -0.40;
+      rlx = -0.38;
+      llz = -0.06;
+      rlz = 0.06;
+      lkx = 0.16;
+      rkx = 0.22;
+      lax = -2.35;
+      rax = -2.35;
+      laz = -0.28;
+      raz = 0.28;
+      lex = -1.52;
+      rex = -1.52;
     } else if (state === 'hold_hands') {
       rax = -0.5;
       raz = 0.28;
@@ -1047,8 +1358,8 @@ export class CharacterRig {
       rax = 0.02 - breath * 0.022;
       lex = -0.18 + breath * 0.025;
       rex = -0.17 - breath * 0.025;
-      laz = -0.045;
-      raz = 0.045;
+      laz = -0.072;
+      raz = 0.072;
       hx = breath * 0.022;
       hy = Math.sin(t * 0.48) * 0.065;
     }
@@ -1056,7 +1367,7 @@ export class CharacterRig {
     // Smoothly damp joint targets toward target pose (preserves realistic muscle inertia!)
     const p = this._pose;
     const L = THREE.MathUtils.lerp;
-    p.by = L(p.by, by, damp); p.brx = L(p.brx, brx, damp);
+    p.by = L(p.by, by, damp); p.bz = L(p.bz || 0, bz, damp); p.brx = L(p.brx, brx, damp);
     p.tx = L(p.tx, tx, damp); p.ty = L(p.ty, ty, damp); p.tz = L(p.tz, tz, damp);
     p.hx = L(p.hx, hx, damp); p.hy = L(p.hy, hy, damp); p.hz = L(p.hz, hz, damp);
     p.llx = L(p.llx, llx, damp); p.llz = L(p.llz, llz, damp); p.lkx = L(p.lkx, lkx, damp);
@@ -1064,8 +1375,14 @@ export class CharacterRig {
     p.lax = L(p.lax, lax, damp); p.lay = L(p.lay, lay, damp); p.laz = L(p.laz, laz, damp); p.lex = L(p.lex, lex, damp);
     p.rax = L(p.rax, rax, damp); p.ray = L(p.ray, ray, damp); p.raz = L(p.raz, raz, damp); p.rex = L(p.rex, rex, damp);
 
-    this.bodyPivot.position.y = p.by;
+    this.bodyPivot.position.set(0, p.by, p.bz);
     this.bodyPivot.rotation.x = p.brx;
+    if (this.contactShadow) {
+      const airLift = Math.max(0, p.by);
+      const shadowScale = Math.max(0.45, 1.0 - airLift * 1.15);
+      this.contactShadow.visible = Math.abs(p.brx) < 0.7;
+      this.contactShadow.scale.setScalar(shadowScale);
+    }
     this.torso.rotation.set(p.tx, p.ty, p.tz);
     this.leftLegPivot.rotation.set(p.llx, lly, p.llz);
     this.rightLegPivot.rotation.set(p.rlx, rly, p.rlz);
@@ -1078,7 +1395,7 @@ export class CharacterRig {
     this.headGroup.rotation.set(p.hx, p.hy, p.hz);
 
     // Apply Realistic Human Body Language Overlays when standing/chatting/sitting
-    const inMotion = state === 'walk' || state === 'run' || state === 'jump' || state === 'land' || state === 'swim' || state === 'dive' || state === 'pedal' || state === 'hug' || state === 'kiss' || state === 'beg' || state === 'aarti' || state === 'namaste' || state === 'dance' || state === 'dj_mix' || state === 'bartender_pour';
+    const inMotion = state === 'walk' || state === 'run' || state === 'jump' || state === 'land' || state === 'swim' || state === 'dive' || state === 'tread' || state === 'tube_relax' || state === 'lounger_sunbathe' || state === 'slide_ride' || state === 'pedal' || state === 'hug' || state === 'kiss' || state === 'beg' || state === 'aarti' || state === 'namaste' || state === 'dance' || state === 'dj_mix' || state === 'bartender_pour';
     if (!inMotion && (this.gesture || this.isSpeaking)) {
       const g = this.gesture || (this.isSpeaking ? 'explain' : null);
       if (g === 'namaste') {

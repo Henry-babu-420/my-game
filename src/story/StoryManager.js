@@ -1,111 +1,70 @@
+// Couple Open World Activity & Partner Chat Manager (Pure Sandbox — Zero Forced Story)
+
 export const STORY_CHAPTERS = [
   {
     id: 0,
-    badge: 'CH 1',
-    title: 'S.S. +2 High School',
-    desc: 'College campus jao, Riya/Jeet se dosti karo aur phone number lo.',
-    waypoint: 'school',
+    title: 'Couple Open World',
+    desc: 'Roam freely across Chandil City, Villas, Dam, High School, Theme Park, Water Park & OYO.',
+    waypoint: null,
   },
   {
     id: 1,
-    badge: 'CH 2',
-    title: '6 Din Ki Baatein',
-    desc: 'Phone [M] kholo aur 6 din tak messages pe baat karke bonding badhao.',
-    waypoint: null,
+    title: 'Dam Lake & Boating',
+    desc: 'Ride together up Chandil Ghat to enjoy speedboat rides & scuba diving.',
+    waypoint: 'dam',
   },
   {
     id: 2,
-    badge: 'CH 3',
-    title: '05/05/2024 Proposal',
-    desc: 'S.S. +2 High School Garden Bench par milo aur propose karo [05/05/2024].',
-    waypoint: 'school_garden',
+    title: '360° Coaster & Water Park',
+    desc: 'Try the Dragon Coaster, SkyWheel, Tsunami Wave Pool & Rain Dance Floor.',
+    waypoint: 'amusement_park',
   },
   {
     id: 3,
-    badge: 'CH 4',
-    title: 'Raat Ko Chhupke Milan',
-    desc: 'Raat (23:00) ko Riya ke ghar ki upar wali floor par bina shor ke jao.',
-    waypoint: 'riya_room',
-  },
-  {
-    id: 4,
-    badge: 'CH 5',
-    title: 'Chandil Dam Date & Rumors',
-    desc: 'College ke baad Chandil Dam ghumne jao — savdhaan, koi friend dekh sakta hai!',
-    waypoint: 'chandil_dam',
-  },
-  {
-    id: 5,
-    badge: 'CH 6',
-    title: 'College Mein Sab Jaan Gaye',
-    desc: 'S.S. +2 High School wapas jao — classmates ki baatein suno!',
-    waypoint: 'school',
-  },
-  {
-    id: 6,
-    badge: 'FREE',
-    title: 'Chandil Open Life',
-    desc: 'Ab poora Chandil aapka hai: Dam ghumo, OYO/PG jao, Helicopter udao, saath raho.',
-    waypoint: null,
+    title: 'DJ Club & Private Lounge',
+    desc: 'Dance at Club Chandil VIP or relax together inside OYO Suite #104 & Upper Villa.',
+    waypoint: 'oyo',
   },
 ];
 
 export class StoryManager {
   constructor() {
-    this.chapter = 6; // Open World Free Roam for Jeet & Riya (no chapter barriers)
-    this.chatDay = 6;
-    this.messages = [
-      { fromMe: false, text: 'Hey! Main Chandil mein hi hoon — chalo College, Dam ya Train ghumne chalein!' },
-    ];
-    this.proposed = true;
-    this.oyoBooked = false;
-    this.rumorSpread = true;
+    this.chapter = 0; // Pure Couple Open World (no linear chapters/stealth progression)
+    this.chatCount = 0;
+    this.proposed = false;
+    this.stealthActive = false;
     this.noise = 0;
     this.alert = 0;
-    this.hiding = false;
+    this.oyoBooked = false;
+    this.rumorSpread = false;
+    this.messages = [
+      { fromMe: false, text: 'Hey! Ready to roam Chandil together? Meet at the Dam, Theme Park, Water Park or Home!' },
+    ];
   }
 
   getCurrentChapter() {
-    return {
-      id: 'FREE',
-      badge: 'OPEN WORLD',
-      title: 'Chandil Open World (Jeet & Riya)',
-      desc: 'Explore Chandil Dam, S.S. +2 High School, Train & City freely together!',
-      waypoint: null,
-    };
+    return STORY_CHAPTERS[this.chapter] || STORY_CHAPTERS[0];
   }
 
-  getQuickReplies(localChar) {
-    void localChar;
+  getQuickReplies() {
     return [
-      { label: 'Kahan ho abhi?', reply: 'Chandil mein hi hoon, chalo saath ghumte hain!' },
-      { label: 'Chandil Dam chalein?', reply: 'Haan chalo! Bike ya car leke aao.' },
-      { label: 'College campus chalein?', reply: 'Haan chalo S.S. +2 High School mein prayer aur classes dekhte hain!' },
-      { label: 'OYO / PG mein milein?', reply: 'Okay, reception par milte hain!' },
+      { label: 'Meet at Chandil Dam Lake!', reply: 'On my way! Chandil Dam lake par boating aur view enjoy karte hain.' },
+      { label: 'Let’s ride 360° Theme Park!', reply: 'Yes! Dragon Coaster, SkyWheel aur Freefall dono saath karte hain.' },
+      { label: 'Chill at Water Park / OYO', reply: 'Sounds perfect! Main ready hoon, jaldi milte hain.' },
     ];
   }
 
-  advanceChatDay(textSent, autoReplyText, isMultiplayer) {
-    this.messages.push({ fromMe: true, text: textSent });
-    if (!isMultiplayer && autoReplyText) {
-      this.messages.push({ fromMe: false, text: autoReplyText });
+  advanceChatDay(playerText, partnerReply, isRemoteConnected = false) {
+    this.messages.push({ fromMe: true, text: playerText });
+    this.chatCount += 1;
+    if (!isRemoteConnected && partnerReply) {
+      this.messages.push({ fromMe: false, text: partnerReply });
     }
-    if (this.chapter === 1) {
-      if (this.chatDay < 6) {
-        this.chatDay += 1;
-        return { dayAdvanced: true, completedChatChapter: false };
-      }
-      this.chapter = 2; // Unlock 05/05/2024 Proposal!
-      return { dayAdvanced: true, completedChatChapter: true };
-    }
-    return { dayAdvanced: false, completedChatChapter: false };
+    return false;
   }
 
   receivePartnerChat(text) {
     this.messages.push({ fromMe: false, text });
-    if (this.chapter === 1) {
-      if (this.chatDay < 6) this.chatDay += 1;
-      else this.chapter = 2;
-    }
+    this.chatCount += 1;
   }
 }

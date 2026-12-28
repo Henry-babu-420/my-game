@@ -1,8 +1,15 @@
 import * as THREE from 'three';
 import { CharacterRig } from './CharacterRig.js';
-import { createSedanGeometry, createSuvGeometry, createWheelMesh } from './Vehicles.js';
+import {
+  createSedanGeometry,
+  createSuvGeometry,
+  getCarCabinGeos,
+  createWheelMesh,
+  SHARED_EXHAUST_METAL_MAT,
+} from './Vehicles.js';
 import { SURAJ_POS, SURAJ_2_POS, PANDIT_POS, JAGATI_Y, GARBHAGRIHA_FLOOR_Y } from '../world/RamMandir.js';
 import { DJ_KABIR_POS, BARTENDER_POS, BOUNCER_1_POS, BOUNCER_2_POS, CLUB_CX, CLUB_STAGE_Y } from '../world/DJClub.js';
+import { LIFEGUARD_POS, RIDE_OPERATOR_POS, JUICE_SHACK_POS, WATER_PARK_DJ_POS } from '../world/WaterPark.js';
 
 export class NPCManager {
   constructor(scene, map) {
@@ -12,6 +19,7 @@ export class NPCManager {
     this.traffic = [];
     this.ejectedDrivers = [];
     this._respawnQueue = [];
+    this._tmpDriverPos = new THREE.Vector3();
     this.spawnTownNPCs();
     this.spawnTraffic();
   }
@@ -51,56 +59,56 @@ export class NPCManager {
   }
 
   spawnTownNPCs() {
-    // Jeet's Family (Papa at Fruit Shop, Maa at Jeet's House)
-    this.addNPC('jeet_papa', "Jeet's Papa", 'family_jeet', 'fruit_papa', new THREE.Vector3(-67, 0, -14.2), 0, {
-      talkLine: 'Beta Jeet, aaj aam aur seb fresh aaye hain. Thoda dukan sambhal le ya college ja!',
+    // West Villa & Fruit Market Residents
+    this.addNPC('jeet_papa', 'Fruit Market Owner', 'family_jeet', 'fruit_papa', new THREE.Vector3(-67, 0, -14.2), 0, {
+      talkLine: 'Fresh mangoes and apples arrived today at Chandil Bazaar!',
     });
-    this.addNPC('jeet_maa', "Jeet's Maa", 'family_jeet', 'maa', new THREE.Vector3(-60.5, 0, -22.5), 0.3, {
-      talkLine: 'Time se ghar aa jana Jeet, aur chup-chaap padhai pe dhyan de.',
+    this.addNPC('jeet_maa', 'West Villa Aunty', 'family_jeet', 'maa', new THREE.Vector3(-60.5, 0, -22.5), 0.3, {
+      talkLine: 'Have a great day exploring Chandil together!',
     });
 
-    // Riya's Family (Policeman Papa, Maa, Chota Bhai, Didi, Badi Didi)
-    this.addNPC('riya_papa', "Riya's Papa (SI)", 'family_riya', 'police', new THREE.Vector3(75, 0, -26.5), 0, {
-      isFamilyAlert: true,
+    // Upper Villa Residents
+    this.addNPC('riya_papa', 'Inspector Sharma (SI)', 'family_riya', 'police', new THREE.Vector3(75, 0, -26.5), 0, {
+      isFamilyAlert: false,
       nightPos: new THREE.Vector3(74, 0, -28.5),
       patrolPts: [new THREE.Vector3(70, 0, -26.5), new THREE.Vector3(81, 0, -26.5)],
-      talkLine: 'Chandil Thana duty strict hai! Koi shararat kare toh seedha andar.',
+      talkLine: 'Chandil Police patrolling safely around the neighborhood.',
     });
-    this.addNPC('riya_maa', "Riya's Maa", 'family_riya', 'maa', new THREE.Vector3(72, 0, -28), 0.4, {
-      isFamilyAlert: true,
-      nightPos: new THREE.Vector3(72, 4.4, -30.5), // Patrols near upper stairs/balcony at night!
+    this.addNPC('riya_maa', 'Upper Villa Aunty', 'family_riya', 'maa', new THREE.Vector3(72, 0, -28), 0.4, {
+      isFamilyAlert: false,
+      nightPos: new THREE.Vector3(72, 4.4, -30.5),
       patrolPts: [new THREE.Vector3(68.5, 4.4, -31), new THREE.Vector3(71.5, 4.4, -38)],
       speed: 1.4,
-      talkLine: 'Riya upar padh rahi hai. Ghar mein shor nahi hona chahiye.',
+      talkLine: 'Upper rooftop lounge is clean and peaceful today.',
     });
-    this.addNPC('riya_bhai', 'Chota Bhai', 'family_riya', 'chota_bhai', new THREE.Vector3(79, 0, -27.5), -0.3, {
-      isFamilyAlert: true,
+    this.addNPC('riya_bhai', 'Sunny (Kid)', 'family_riya', 'chota_bhai', new THREE.Vector3(79, 0, -27.5), -0.3, {
+      isFamilyAlert: false,
       nightPos: new THREE.Vector3(78, 0, -27),
-      talkLine: 'Didi! Mere liye chocolate layi ho kya?',
+      talkLine: 'Hey! Have you tried the 360° Roller Coaster and Water Park yet?',
     });
-    this.addNPC('riya_didi', 'Riya ki Didi', 'family_riya', 'didi', new THREE.Vector3(70, 0, -24), 0.8, {
-      isFamilyAlert: true,
+    this.addNPC('riya_didi', 'Neha (Resident)', 'family_riya', 'didi', new THREE.Vector3(70, 0, -24), 0.8, {
+      isFamilyAlert: false,
       nightPos: new THREE.Vector3(67.2, 4.4, -35),
       patrolPts: [new THREE.Vector3(67.2, 4.4, -29), new THREE.Vector3(67.2, 4.4, -40)],
       speed: 1.3,
-      talkLine: 'College ki padhai kaisi chal rahi hai?',
+      talkLine: 'Lovely weather in Chandil for a drive to the Dam!',
     });
-    this.addNPC('riya_badi_didi', 'Badi Didi', 'family_riya', 'badi_didi', new THREE.Vector3(82, 0, -25), -0.8, {
-      isFamilyAlert: true,
+    this.addNPC('riya_badi_didi', 'Anjali (Resident)', 'family_riya', 'badi_didi', new THREE.Vector3(82, 0, -25), -0.8, {
+      isFamilyAlert: false,
       nightPos: new THREE.Vector3(81, 0, -27),
-      talkLine: 'Papa duty se aa gaye hain, sab time se andar aao.',
+      talkLine: 'Enjoy the open world — feel free to visit anytime.',
     });
 
-    // S.S. +2 High School Friend (Rohan) & Classmates
+    // S.S. +2 High School Students
     this.addNPC('friend_rohan', 'Rohan (Classmate)', 'friend', 'student', new THREE.Vector3(-10, 0, 168), 0.5, {
-      talkLine: 'Bro Jeet! S.S. +2 High School mein aaj naya semester start hua hai.',
+      talkLine: 'Welcome to S.S. +2 High School campus! Morning assembly & classes run daily.',
     });
     this.addNPC('student_1', 'Aman (Student)', 'student', 'student', new THREE.Vector3(14, 0, 174), -0.4, {
       patrolPts: [new THREE.Vector3(14, 0, 166), new THREE.Vector3(14, 0, 184)],
       talkLine: 'Aaj Chandil Dam ghumne ka plan ban raha hai shaam ko.',
     });
     this.addNPC('student_2', 'Priya (Student)', 'student', 'didi', new THREE.Vector3(-16, 0, 182), 1.0, {
-      talkLine: 'Riya upar garden ke paas khadi thi abhi!',
+      talkLine: 'Great vibes around the college garden and canteen today!',
     });
 
     // Chandil Police Station Constable & OYO Receptionist
@@ -161,7 +169,7 @@ export class NPCManager {
       talkLine: 'Dam ke upar aur niche dono jagah log boating aur swimming enjoy kar rahe hain!',
     });
     this.addNPC('ped_mkt_1', 'Bazaar Shopper', 'student', 'maa', new THREE.Vector3(-56, 0, -12), -0.6, {
-      talkLine: 'Jeet ke Papa ki dukan ke aam aur seb poore Chandil mein famous hain!',
+      talkLine: 'Chandil Bazaar Fruit Stall has the freshest mangoes and apples in town!',
     });
     this.addNPC('ped_mkt_2', 'Town Walker Ravi', 'student', 'student', new THREE.Vector3(11, 0, -35), 0, {
       patrolPts: [new THREE.Vector3(11, 0, -30), new THREE.Vector3(11, 0, -90)],
@@ -191,6 +199,26 @@ export class NPCManager {
 
     // Club Chandil VIP Nightclub: DJ Kabir on stage, Bartender Vicky, Bouncers & Dancing Crowd
     this._spawnDJClubCrowd();
+
+    // Chandil Aqua World Water Park Crew (Lifeguard, Slide Tower Ride Guide, Juice Shack Vendor)
+    this._spawnWaterParkCrew();
+  }
+
+  _spawnWaterParkCrew() {
+    this.addNPC('wp_lifeguard', 'Lifeguard Vikram', 'lifeguard', 'lifeguard', LIFEGUARD_POS.clone(), Math.PI / 2, {
+      talkLine: 'Chandil Aqua World mein welcome! Wave Pool deep end 1.5m hai aur sabhi 4 mega slides full safe hain!',
+    });
+    this.addNPC('wp_ride_op', 'Slide Guide Neha', 'station_staff', 'wp_guide', RIDE_OPERATOR_POS.clone(), -Math.PI / 2, {
+      talkLine: 'Seedhe Express Lift [E] lo ya stairs chadhkar 14.5m tower se King Cobra aur Blue Tsunami slides ride karo!',
+    });
+    this.addNPC('wp_juice_raju', 'Juicewala Raju', 'canteen_staff', 'wp_vendor', JUICE_SHACK_POS.clone(), Math.PI, {
+      talkLine: 'Thandi Mango Lassi, Fresh Coconut ya Nimbu Pani lo! Counter ke paas [E] dabao!',
+    });
+    this.addNPC('wp_dj_aqua', 'DJ Aqua', 'dj', 'dj_pro', WATER_PARK_DJ_POS.clone(), 0, {
+      defaultAnim: 'dj_mix',
+      keepPose: true,
+      talkLine: 'Rain Dance Arena mein welcome! Paani Wala Dance ya Aaj Blue Hai Paani Paani — console pe [E] dabake song change karo!',
+    });
   }
 
   _spawnDJClubCrowd() {
@@ -408,20 +436,27 @@ export class NPCManager {
     this._trafficShared = {
       sedanGeo: createSedanGeometry(),
       suvGeo: createSuvGeometry(),
-      glassMat: new THREE.MeshStandardMaterial({
-        color: 0x09131d,
-        metalness: 0.55,
-        roughness: 0.06,
-        envMapIntensity: 1.45,
+      cabinGeos: getCarCabinGeos(),
+      glassMat: new THREE.MeshPhysicalMaterial({
+        color: 0x0d2238,
+        metalness: 0.22,
+        roughness: 0.02,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.02,
+        ior: 1.54,
+        reflectivity: 0.98,
+        envMapIntensity: 2.2,
         transparent: true,
-        opacity: 0.80,
+        opacity: 0.36,
+        depthWrite: false,
       }),
       driverClothMat: new THREE.MeshStandardMaterial({ color: 0x3b4d63, roughness: 0.82 }),
       driverShirtAlt: new THREE.MeshStandardMaterial({ color: 0x8f3a2e, roughness: 0.82 }),
       skinMat: new THREE.MeshStandardMaterial({ color: 0xc58c64, roughness: 0.65 }),
-      helmetMat: new THREE.MeshStandardMaterial({ color: 0x161920, metalness: 0.45, roughness: 0.25 }),
+      helmetMat: new THREE.MeshPhysicalMaterial({ color: 0x161920, metalness: 0.45, roughness: 0.22, clearcoat: 0.9 }),
       chromeMat: new THREE.MeshStandardMaterial({ color: 0xd0d7de, roughness: 0.16, metalness: 0.90 }),
-      darkMat: new THREE.MeshStandardMaterial({ color: 0x181b20, roughness: 0.85 }),
+      darkMat: new THREE.MeshStandardMaterial({ color: 0x161a20, roughness: 0.85 }),
+      seatMat: new THREE.MeshStandardMaterial({ color: 0x241d18, roughness: 0.72 }),
     };
     for (const cfg of loops) {
       this._spawnSingleTraffic(cfg);
@@ -500,46 +535,57 @@ export class NPCManager {
       group.add(engine, tank, seat, hBar, muffler, lamp, torso, helmet);
     } else {
       const isSuv = tType === 'suv';
-      const body = new THREE.Mesh(
-        isSuv ? sh.suvGeo : sh.sedanGeo,
-        new THREE.MeshStandardMaterial({
-          color: cfg.color,
-          metalness: 0.65,
-          roughness: 0.22,
-          envMapIntensity: 1.35,
-        })
-      );
+      const bodyMat = new THREE.MeshPhysicalMaterial({
+        color: cfg.color,
+        metalness: 0.72,
+        roughness: 0.14,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.1,
+        ior: 1.56,
+        reflectivity: 0.95,
+        envMapIntensity: 1.85,
+      });
+      const body = new THREE.Mesh(isSuv ? sh.suvGeo : sh.sedanGeo, bodyMat);
       body.castShadow = true;
       body.receiveShadow = true;
-      group.add(body);
+      const roof = new THREE.Mesh(isSuv ? sh.cabinGeos.suvRoofGeo : sh.cabinGeos.sedanRoofGeo, bodyMat);
+      roof.castShadow = true;
+      const trimM = new THREE.Mesh(isSuv ? sh.cabinGeos.suvTrimGeo : sh.cabinGeos.sedanTrimGeo, sh.darkMat);
+      const intM = new THREE.Mesh(isSuv ? sh.cabinGeos.suvIntGeo : sh.cabinGeos.sedanIntGeo, sh.seatMat);
+      group.add(body, roof, trimM, intM);
 
-      const fGlass = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.06, isSuv ? 0.82 : 0.90), sh.glassMat);
-      fGlass.position.set(0, isSuv ? 1.39 : 1.26, isSuv ? 0.85 : 0.77);
-      fGlass.rotation.x = isSuv ? 0.84 : 0.69;
-      const rGlass = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.06, isSuv ? 0.80 : 0.90), sh.glassMat);
-      rGlass.position.set(0, isSuv ? 1.36 : 1.28, isSuv ? -1.89 : -1.16);
-      rGlass.rotation.x = isSuv ? -0.88 : -0.62;
-      const sideWin = new THREE.Mesh(new THREE.BoxGeometry(isSuv ? 1.98 : 1.88, isSuv ? 0.42 : 0.36, isSuv ? 2.12 : 1.48), sh.glassMat);
-      sideWin.position.set(0, isSuv ? 1.37 : 1.23, isSuv ? -0.52 : -0.2);
-      // Visible Seated NPC Driver + Headrest + Bumpers + ORVM Side Mirrors + Chrome Grille!
-      const drvTorso = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.38, 0.20), sh.driverClothMat);
-      drvTorso.position.set(-0.40, isSuv ? 1.06 : 0.92, 0.05);
-      const drvHead = new THREE.Mesh(new THREE.SphereGeometry(0.115, 8, 8), sh.skinMat);
-      drvHead.position.set(-0.40, isSuv ? 1.34 : 1.20, 0.06);
-      const grille = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.22, 0.08), sh.darkMat);
-      grille.position.set(0, isSuv ? 0.74 : 0.60, 2.21);
-      const bumperF = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.16, 0.12), sh.darkMat);
-      bumperF.position.set(0, 0.42, 2.19);
-      const bumperR = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.16, 0.12), sh.darkMat);
-      bumperR.position.set(0, 0.44, -2.16);
-      for (const sx of [-0.96, 0.96]) {
-        const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.08, 0.11), sh.darkMat);
-        mirror.position.set(sx, isSuv ? 1.14 : 1.02, 0.74);
-        group.add(mirror);
+      const pBeltY = isSuv ? 1.07 : 0.97;
+      const pRoofY = isSuv ? 1.64 : 1.46;
+      const pSideX = isSuv ? 0.80 : 0.76;
+      const dashY = isSuv ? 1.12 : 1.01;
+      const fGlass = new THREE.Mesh(new THREE.PlaneGeometry(1.50, isSuv ? 0.72 : 0.74), sh.glassMat);
+      fGlass.position.set(0, (pBeltY + pRoofY) * 0.5, isSuv ? 0.78 : 0.69);
+      fGlass.rotation.x = isSuv ? -0.76 : -0.82;
+      const rGlass = new THREE.Mesh(new THREE.PlaneGeometry(1.48, isSuv ? 0.68 : 0.72), sh.glassMat);
+      rGlass.position.set(0, (pBeltY + pRoofY) * 0.5, isSuv ? -1.78 : -1.10);
+      rGlass.rotation.y = Math.PI;
+      rGlass.rotation.x = isSuv ? -0.62 : -0.78;
+      group.add(fGlass, rGlass);
+      for (const sx of [-1, 1]) {
+        const sWin = new THREE.Mesh(new THREE.PlaneGeometry(isSuv ? 2.16 : 1.54, isSuv ? 0.52 : 0.44), sh.glassMat);
+        sWin.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+        sWin.position.set(sx * pSideX, (pBeltY + pRoofY) * 0.5, isSuv ? -0.52 : -0.22);
+        const mirror = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), bodyMat);
+        mirror.scale.set(1.2, 0.65, 0.72);
+        mirror.position.set(sx * 1.00, isSuv ? 1.14 : 1.02, 0.74);
+        const exhaustTip = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.18, 10), SHARED_EXHAUST_METAL_MAT);
+        exhaustTip.rotation.x = Math.PI / 2;
+        exhaustTip.position.set(sx * 0.50, 0.32, -2.18);
+        group.add(sWin, mirror, exhaustTip);
       }
-      group.add(fGlass, rGlass, sideWin, drvTorso, drvHead, grille, bumperF, bumperR);
 
-      for (const [wx, wz] of [[-0.94, 1.32], [0.94, 1.32], [-0.94, -1.32], [0.94, -1.32]]) {
+      const drvTorso = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.36, 0.18), sh.driverClothMat);
+      drvTorso.position.set(-0.42, dashY + 0.02, 0.08);
+      const drvHead = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), sh.skinMat);
+      drvHead.position.set(-0.42, dashY + 0.28, 0.09);
+      group.add(drvTorso, drvHead);
+
+      for (const [wx, wz] of [[-0.92, 1.32], [0.92, 1.32], [-0.92, -1.32], [0.92, -1.32]]) {
         const w = createWheelMesh(0.37, 0.24, false);
         w.position.set(wx, 0.37, wz);
         group.add(w);
@@ -548,12 +594,12 @@ export class NPCManager {
 
       const hl = new THREE.Mesh(
         new THREE.BoxGeometry(1.5, 0.14, 0.08),
-        new THREE.MeshStandardMaterial({ color: 0xfff6dc, emissive: 0xffeec0, emissiveIntensity: 0.7 })
+        new THREE.MeshStandardMaterial({ color: 0xfff6dc, emissive: 0xffeec0, emissiveIntensity: 1.0 })
       );
       hl.position.set(0, isSuv ? 0.82 : 0.72, 2.14);
       const tl = new THREE.Mesh(
         new THREE.BoxGeometry(1.5, 0.14, 0.08),
-        new THREE.MeshStandardMaterial({ color: 0xaa1515, emissive: 0xff1f1f, emissiveIntensity: 1.0 })
+        new THREE.MeshStandardMaterial({ color: 0xb91c1c, emissive: 0xff2222, emissiveIntensity: 1.25 })
       );
       tl.position.set(0, isSuv ? 0.86 : 0.76, -2.14);
       group.add(hl, tl);
@@ -617,7 +663,7 @@ export class NPCManager {
 
     const outX = -Math.cos(yaw);
     const outZ = Math.sin(yaw);
-    const driverPos = pos.clone().add(new THREE.Vector3(outX * 1.45, 0, outZ * 1.45));
+    const driverPos = this._tmpDriverPos.set(pos.x + outX * 1.45, pos.y, pos.z + outZ * 1.45);
     this.map.resolveHorizontalCollision(driverPos, 0.42, driverPos.y);
     driverPos.y = this.map.getSurfaceHeight(driverPos.x, driverPos.z, driverPos.y);
 
@@ -663,21 +709,21 @@ export class NPCManager {
   updateRumorDialogues() {
     for (const npc of this.npcs) {
       if (npc.id === 'student_1') {
-        npc.talkLine = 'Arre bhai! Chandil Dam pe tum aur Riya saath dikhe the — pure college mein sabko pata chal gaya!';
+        npc.talkLine = 'Chandil Dam lake view is awesome for couples!';
       } else if (npc.id === 'student_2') {
-        npc.talkLine = 'S.S. +2 High School mein ab sab bol rahe hain ki Jeet aur Riya couple hain!';
+        npc.talkLine = 'Everyone loves hanging out at the Theme Park and Water Park!';
       } else if (npc.id === 'friend_rohan') {
-        npc.talkLine = 'Haha! Maine tum dono ko Dam pe dekh liya tha — best jodi hai college ki!';
+        npc.talkLine = 'Best open world hangout spots are right here in Chandil!';
       }
     }
   }
 
   update(dt, isNight, stealthMode, playerPos, vehicles = []) {
-    // Distance-cull visible & animated NPCs (only animate <= 90m, cast shadows <= 45m, show <= 155m -> -80% draw/shadow overhead!)
-    const animDistSq = 90 * 90;
-    const visDistSq = 155 * 155;
-    const labelDistSq = 24 * 24;
-    const shadowDistSq = 45 * 45;
+    // Distance-cull visible & animated NPCs (animate <= 34m, shadows <= 18m, show <= 78m -> high FPS!)
+    const animDistSq = 26 * 26;
+    const visDistSq = 56 * 56;
+    const labelDistSq = 15 * 15;
+    const shadowDistSq = 15 * 15;
     for (const npc of this.npcs) {
       const distSqPlayer = playerPos ? npc.pos.distanceToSquared(playerPos) : 0;
       const visibleNow = distSqPlayer <= visDistSq || (stealthMode && npc.isFamilyAlert);
@@ -719,9 +765,21 @@ export class NPCManager {
           if (dist < 0.35) {
             npc.patrolIdx = (npc.patrolIdx + 1) % npc.patrolPts.length;
           } else {
-            npc.pos.x += (dx / dist) * npc.speed * dt;
-            npc.pos.z += (dz / dist) * npc.speed * dt;
-            npc.rig.group.rotation.y = Math.atan2(dx, dz);
+            const px = npc.pos.x;
+            const pz = npc.pos.z;
+            let stepX = (dx / dist) * npc.speed * dt;
+            let stepZ = (dz / dist) * npc.speed * dt;
+            npc.pos.x += stepX;
+            npc.pos.z += stepZ;
+            this.map.resolveHorizontalCollision(npc.pos, 0.42, npc.pos.y);
+            if (Math.hypot(npc.pos.x - px, npc.pos.z - pz) < npc.speed * dt * 0.3) {
+              const side = npc._steerSign || 1;
+              npc.pos.x = px + (-stepZ * side + stepX * 0.35);
+              npc.pos.z = pz + (stepX * side + stepZ * 0.35);
+              this.map.resolveHorizontalCollision(npc.pos, 0.42, npc.pos.y);
+              if (Math.hypot(npc.pos.x - px, npc.pos.z - pz) < 0.01) npc._steerSign = -side;
+            }
+            npc.rig.group.rotation.y = Math.atan2(npc.pos.x - px || dx, npc.pos.z - pz || dz);
           }
           if (inAnimRange) npc.rig.animate('walk', dt, npc.speed);
         } else {
@@ -736,9 +794,35 @@ export class NPCManager {
         if (dist < 0.35) {
           npc.patrolIdx = (npc.patrolIdx + 1) % npc.patrolPts.length;
         } else {
-          npc.pos.x += (dx / dist) * npc.speed * dt;
-          npc.pos.z += (dz / dist) * npc.speed * dt;
-          npc.rig.group.rotation.y = Math.atan2(dx, dz);
+          const px = npc.pos.x;
+          const pz = npc.pos.z;
+          let moveX = (dx / dist) * npc.speed * dt;
+          let moveZ = (dz / dist) * npc.speed * dt;
+          npc.pos.x += moveX;
+          npc.pos.z += moveZ;
+          this.map.resolveHorizontalCollision(npc.pos, 0.42, npc.pos.y);
+          for (let vi = 0; vi < vehicles.length; vi++) {
+            const v = vehicles[vi];
+            if (Math.abs(npc.pos.y - v.group.position.y) > 1.8) continue;
+            const vdx = npc.pos.x - v.group.position.x;
+            const vdz = npc.pos.z - v.group.position.z;
+            const vd = Math.hypot(vdx, vdz);
+            const minV = (v.halfW || 0.9) + 0.55;
+            if (vd < minV && vd > 0.001) {
+              npc.pos.x = v.group.position.x + (vdx / vd) * minV;
+              npc.pos.z = v.group.position.z + (vdz / vd) * minV;
+            }
+          }
+          if (Math.hypot(npc.pos.x - px, npc.pos.z - pz) < npc.speed * dt * 0.3) {
+            const side = npc._steerSign || 1;
+            npc.pos.x = px + (-moveZ * side + moveX * 0.35);
+            npc.pos.z = pz + (moveX * side + moveZ * 0.35);
+            this.map.resolveHorizontalCollision(npc.pos, 0.42, npc.pos.y);
+            if (Math.hypot(npc.pos.x - px, npc.pos.z - pz) < 0.01) npc._steerSign = -side;
+          }
+          const mdx = npc.pos.x - px;
+          const mdz = npc.pos.z - pz;
+          npc.rig.group.rotation.y = (mdx * mdx + mdz * mdz > 0.0001) ? Math.atan2(mdx, mdz) : Math.atan2(dx, dz);
         }
         if (inAnimRange) npc.rig.animate('walk', dt, npc.speed);
       } else {
@@ -777,8 +861,12 @@ export class NPCManager {
       }
     }
 
-    // Update Ambient Road Traffic (yield smoothly for player, nearby hijacker, parked vehicles, OR closed Railway Fatak!)
+    // Update Ambient Road Traffic (yield smoothly + aggressively distance-cull far traffic!)
+    const visTrafficSq = 140 * 140;
     for (const t of this.traffic) {
+      const distSqTr = playerPos ? t.group.position.distanceToSquared(playerPos) : 0;
+      const trafficVis = !playerPos || distSqTr <= visTrafficSq;
+      if (t.group.visible !== trafficVis) t.group.visible = trafficVis;
       if (t.honkCooldown > 0) t.honkCooldown = Math.max(0, t.honkCooldown - dt);
       if (t.crashTimer > 0) {
         t.crashTimer -= dt;
@@ -860,17 +948,23 @@ export class NPCManager {
         }
       }
 
-      if (t.axis === 'x') {
-        const y = this.map.getSurfaceHeight(t.pos, t.fixed, t.group.position.y);
-        const yAhead = this.map.getSurfaceHeight(t.pos + t.dir * 1.5, t.fixed, y);
-        t.group.position.set(t.pos, y, t.fixed);
-        t.group.rotation.y = t.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
-        t.group.rotation.x = THREE.MathUtils.lerp(t.group.rotation.x, Math.atan2(y - yAhead, 1.5) * 0.9, dt * 10);
+      if (trafficVis) {
+        if (t.axis === 'x') {
+          const y = this.map.getSurfaceHeight(t.pos, t.fixed, t.group.position.y);
+          const yAhead = this.map.getSurfaceHeight(t.pos + t.dir * 1.5, t.fixed, y);
+          t.group.position.set(t.pos, y, t.fixed);
+          t.group.rotation.y = t.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+          t.group.rotation.x = THREE.MathUtils.lerp(t.group.rotation.x, Math.atan2(y - yAhead, 1.5) * 0.9, dt * 10);
+        } else {
+          const y = this.map.getSurfaceHeight(t.fixed, t.pos, t.group.position.y);
+          t.group.position.set(t.fixed, y, t.pos);
+          t.group.rotation.y = t.dir > 0 ? 0 : Math.PI;
+          t.group.rotation.x = 0;
+        }
       } else {
-        const y = this.map.getSurfaceHeight(t.fixed, t.pos, t.group.position.y);
-        t.group.position.set(t.fixed, y, t.pos);
-        t.group.rotation.y = t.dir > 0 ? 0 : Math.PI;
-        t.group.rotation.x = 0;
+        const cx = t.axis === 'x' ? t.pos : t.fixed;
+        const cz = t.axis === 'x' ? t.fixed : t.pos;
+        t.group.position.set(cx, this.map.getSurfaceHeight(cx, cz, t.group.position.y), cz);
       }
     }
   }

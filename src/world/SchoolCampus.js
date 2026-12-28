@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { applyWorldBoxUVs } from './PBRMaps.js';
 import { CharacterRig } from '../entities/CharacterRig.js';
 import { getHairMaterial, getSolidHairCapMaterial, SHARED_CLOTH_BUMP, SHARED_SKIN_BUMP } from '../entities/HumanMeshBuilder.js';
 
@@ -198,15 +199,15 @@ function getSchoolHumanGeos() {
   ], false);
 
   const boyHairGeo = mergeParts([
-    { geo: new THREE.SphereGeometry(0.103, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.50), sx: 0.87, sy: 1.04, sz: 1.04, rx: -0.04, y: 0.028, z: -0.012 },
-    { geo: new THREE.SphereGeometry(0.093, 9, 6), sx: 0.86, sy: 0.88, sz: 0.86, y: 0.005, z: -0.028 },
-    { geo: new THREE.SphereGeometry(0.060, 9, 6), sx: 1.02, sy: 0.34, sz: 1.04, y: 0.091, z: 0.006 },
+    { geo: new THREE.SphereGeometry(0.104, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.50), sx: 0.88, sy: 1.04, sz: 1.04, rx: -0.09, y: 0.024, z: -0.012 },
+    { geo: new THREE.SphereGeometry(0.093, 9, 6), sx: 0.87, sy: 0.88, sz: 0.88, y: 0.005, z: -0.028 },
+    { geo: new THREE.SphereGeometry(0.064, 9, 6), sx: 1.04, sy: 0.36, sz: 1.06, y: 0.089, z: 0.006 },
   ], false);
 
   const girlHairGeo = mergeParts([
-    { geo: new THREE.SphereGeometry(0.103, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.50), sx: 0.86, sy: 1.04, sz: 1.04, rx: -0.04, y: 0.028, z: -0.012 },
-    { geo: new THREE.SphereGeometry(0.094, 9, 6), sx: 0.85, sy: 0.90, sz: 0.88, y: 0.005, z: -0.028 },
-    { geo: new THREE.SphereGeometry(0.058, 8, 6), sx: 1.03, sy: 0.32, sz: 1.00, y: 0.090, z: 0.004 },
+    { geo: new THREE.SphereGeometry(0.104, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.50), sx: 0.87, sy: 1.04, sz: 1.04, rx: -0.09, y: 0.024, z: -0.012 },
+    { geo: new THREE.SphereGeometry(0.094, 9, 6), sx: 0.86, sy: 0.90, sz: 0.89, y: 0.005, z: -0.028 },
+    { geo: new THREE.SphereGeometry(0.062, 8, 6), sx: 1.03, sy: 0.34, sz: 1.02, y: 0.089, z: 0.004 },
   ], false);
 
   const girlStrands = [];
@@ -226,10 +227,10 @@ function getSchoolHumanGeos() {
     girlStrands.push({ geo: rg });
   };
   for (const sx of [-1, 1]) {
-    mkRibbon(0.050, 0.21, 0.012, sx * 0.068, -0.010, 0.020, 0.06, sx * 1.15);
+    mkRibbon(0.044, 0.21, -0.008, sx * 0.062, -0.064, -0.020, 0.06, sx * 0.44);
   }
   for (let li = -1; li <= 1; li++) {
-    mkRibbon(0.062, 0.26, -0.012, li * 0.030, -0.068, -0.085 + Math.abs(li) * 0.005, 0.14, li * 0.20);
+    mkRibbon(0.062, 0.26, -0.012, li * 0.030, -0.070, -0.085 + Math.abs(li) * 0.005, 0.14, li * 0.20);
   }
   const girlStrandGeo = mergeParts(girlStrands, false);
 
@@ -342,7 +343,11 @@ function getConceptForRoom(room, periodNum) {
 
 export { CANTEEN_MENU, ROOM_DEFS, getConceptForRoom };
 
+const CHALKBOARD_TEX_CACHE = new Map();
+
 function makeChalkboardTexture(concept, roomTitle, periodNum) {
+  const key = `${periodNum}|${roomTitle}|${concept.subject}`;
+  if (CHALKBOARD_TEX_CACHE.has(key)) return CHALKBOARD_TEX_CACHE.get(key);
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 192;
@@ -372,6 +377,7 @@ function makeChalkboardTexture(concept, roomTitle, periodNum) {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  CHALKBOARD_TEX_CACHE.set(key, tex);
   return tex;
 }
 
@@ -389,7 +395,12 @@ export class SchoolCampus {
     this.stageAnchors = [];
     this.specialNPCs = []; // Principal, Peon, Canteen Staff, Queue Students (all voice/text interactive!)
     this.fanBladesInst = null;
+    this.fanHubInst = null;
     this.fanCenters = [];
+    this.canteenSteamPuffs = [];
+    this.archDetailMeshes = [];
+    this.deskFrameInst = null;
+    this.benchFrameInst = null;
 
     this.principalEntryGranted = false;
     this.principalDoorPivot = null;
@@ -433,15 +444,66 @@ export class SchoolCampus {
     lawn.receiveShadow = true;
     this.scene.add(lawn);
 
-    // Compound Boundary Walls with wide 18m Main Gate (X=-9..+9, Z=152)
-    m.makeBox(65, 2.6, 0.8, 0xc7ba9f, -41.5, 1.3, 152, { collide: true });
-    m.makeBox(65, 2.6, 0.8, 0xc7ba9f, 41.5, 1.3, 152, { collide: true });
-    m.makeBox(0.8, 2.6, 96, 0xc7ba9f, -74, 1.3, 200, { collide: true });
-    m.makeBox(0.8, 2.6, 96, 0xc7ba9f, 74, 1.3, 200, { collide: true });
-    m.makeBox(148, 2.6, 0.8, 0xc7ba9f, 0, 1.3, 248, { collide: true });
+    // Compound Boundary Walls with wide 18m Main Gate (X=-9..+9, Z=152) + Plastered Weathering & Plinth AO
+    const plasterWallMat = applyWorldBoxUVs(new THREE.MeshStandardMaterial({
+      color: 0xd4c8b2,
+      map: m.textures.plasterTex,
+      normalMap: m.textures.plasterNormalTex,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      roughnessMap: m.textures.plasterRoughnessTex,
+      roughness: 0.96,
+    }), 0.20, 0.20, 1.35);
+    const plinthCurbMat = applyWorldBoxUVs(new THREE.MeshStandardMaterial({
+      color: 0x6f6960,
+      map: m.textures.concreteTex,
+      normalMap: m.textures.concreteNormalTex,
+      roughnessMap: m.textures.concreteRoughnessTex,
+      roughness: 0.92,
+    }), 0.30, 0.30);
+    const aoBaseMat = new THREE.MeshStandardMaterial({
+      color: 0x151310,
+      roughness: 0.96,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+    });
+    this._plasterWallMat = plasterWallMat;
+    this._plinthCurbMat = plinthCurbMat;
+    this._aoBaseMat = aoBaseMat;
 
-    m.makeBox(1.5, 5.4, 1.5, 0x9b8e78, -9.8, 2.7, 152, { collide: true });
-    m.makeBox(1.5, 5.4, 1.5, 0x9b8e78, 9.8, 2.7, 152, { collide: true });
+    const addWallGroundDetail = (wx, wz, ww, wd, hBase = 0.28) => {
+      m.makeBox(ww + 0.14, hBase, wd + 0.14, 0x6f6960, wx, hBase * 0.5, wz, { collide: false, material: plinthCurbMat });
+      const ao = new THREE.Mesh(new THREE.BoxGeometry(ww + 0.45, 0.06, wd + 0.45), aoBaseMat);
+      ao.position.set(wx, 0.032, wz);
+      this.scene.add(ao);
+    };
+    this._addWallGroundDetail = addWallGroundDetail;
+
+    m.makeBox(65, 2.6, 0.8, 0xe5ddd0, -41.5, 1.3, 152, { collide: true, material: plasterWallMat });
+    m.makeBox(65, 2.6, 0.8, 0xe5ddd0, 41.5, 1.3, 152, { collide: true, material: plasterWallMat });
+    m.makeBox(0.8, 2.6, 96, 0xe5ddd0, -74, 1.3, 200, { collide: true, material: plasterWallMat });
+    m.makeBox(0.8, 2.6, 96, 0xe5ddd0, 74, 1.3, 200, { collide: true, material: plasterWallMat });
+    m.makeBox(148, 2.6, 0.8, 0xe5ddd0, 0, 1.3, 248, { collide: true, material: plasterWallMat });
+    for (const [wx, wz, ww, wd] of [[-41.5, 152, 65, 0.8], [41.5, 152, 65, 0.8], [-74, 200, 0.8, 96], [74, 200, 0.8, 96], [0, 248, 148, 0.8]]) {
+      m.makeBox(ww + 0.24, 0.16, wd + 0.28, 0xc8c0b4, wx, 2.64, wz, { collide: false, material: plinthCurbMat });
+      addWallGroundDetail(wx, wz, ww, wd, 0.26);
+    }
+    // Rhythmic sunlit masonry pilasters + capstones along South Town Blvd (Z=248) & flanking walls
+    for (let px = -72; px <= 72; px += 12) {
+      m.makeBox(1.15, 2.85, 1.15, 0xd8cfc0, px, 1.425, 248, { collide: false, material: plasterWallMat });
+      m.makeBox(1.32, 0.18, 1.32, 0xeee8dc, px, 2.92, 248, { collide: false, material: plinthCurbMat });
+    }
+    for (let pz = 160; pz <= 240; pz += 16) {
+      for (const sx of [-74, 74]) {
+        m.makeBox(1.15, 2.85, 1.15, 0xd8cfc0, sx, 1.425, pz, { collide: false, material: plasterWallMat });
+        m.makeBox(1.32, 0.18, 1.32, 0xeee8dc, sx, 2.92, pz, { collide: false, material: plinthCurbMat });
+      }
+    }
+
+    m.makeBox(1.5, 5.4, 1.5, 0x9b8e78, -9.8, 2.7, 152, { collide: true, material: plasterWallMat });
+    m.makeBox(1.5, 5.4, 1.5, 0x9b8e78, 9.8, 2.7, 152, { collide: true, material: plasterWallMat });
+    addWallGroundDetail(-9.8, 152, 1.6, 1.6, 0.45);
+    addWallGroundDetail(9.8, 152, 1.6, 1.6, 0.45);
     m.makeBox(21.2, 1.8, 1.2, 0x1d2d42, 0, 5.8, 152, { collide: false });
     m.addSign('S.S. +2 HIGH SCHOOL, CHANDIL', '20 CLASSROOMS • 9:00 AM - 3:00 PM', 0, 5.8, 151.3, 18.5, 2.2, Math.PI, '#162436');
     m.addSign('S.S. +2 HIGH SCHOOL, CHANDIL', 'DISCIPLINE • KNOWLEDGE • EXCELLENCE', 0, 5.8, 152.7, 18.5, 2.2, 0, '#162436');
@@ -449,6 +511,7 @@ export class SchoolCampus {
     // 2. Covered Cultural Program Stage (West Playground X=-36..-12, Z=185.5..192.5, Y=1.05m)
     const stgX = -24;
     m.makeBox(24, 1.05, 7.0, 0xa89b84, stgX, 0.525, 189.0, { map: m.textures.concreteTex, collide: false });
+    addWallGroundDetail(stgX, 189.0, 24.2, 7.2, 0.24);
     m.makeBox(2.8, 0.35, 3.2, 0x948c80, stgX - 13.4, 0.175, 189.0, { collide: false });
     m.makeBox(2.8, 0.70, 3.2, 0x948c80, stgX - 12.6, 0.35, 189.0, { collide: false });
     m.makeBox(2.8, 0.35, 3.2, 0x948c80, stgX + 13.4, 0.175, 189.0, { collide: false });
@@ -495,42 +558,242 @@ export class SchoolCampus {
 
   buildCanteenPavilion(floorMat) {
     const m = this.map;
+    const steelMat = new THREE.MeshStandardMaterial({
+      color: 0xd4dde6,
+      normalMap: m.textures.steelNormalTex || null,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughnessMap: m.textures.steelRoughnessTex || null,
+      roughness: 0.92,
+      metalness: 0.88,
+      envMapIntensity: 1.45,
+    });
+    const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x26313d, metalness: 0.64, roughness: 0.38 });
+    const woodMat = applyWorldBoxUVs(new THREE.MeshStandardMaterial({
+      color: 0xa67c54,
+      map: m.textures.woodTex || null,
+      normalMap: m.textures.woodNormalTex || null,
+      roughnessMap: m.textures.woodRoughnessTex || null,
+      roughness: 0.88,
+      metalness: 0.04,
+    }), 0.55, 0.55);
+    const corrRoofMat = applyWorldBoxUVs(new THREE.MeshStandardMaterial({
+      color: 0xa64628,
+      map: m.textures.corrugatedTex || null,
+      normalMap: m.textures.corrugatedNormalTex || null,
+      normalScale: new THREE.Vector2(1.4, 1.4),
+      roughnessMap: m.textures.corrugatedRoughnessTex || null,
+      roughness: 0.9,
+      metalness: 0.32,
+    }), 0.40, 0.32);
+    const brickDadoMat = applyWorldBoxUVs(new THREE.MeshStandardMaterial({
+      color: 0xb67a64,
+      map: m.textures.brickTex || null,
+      normalMap: m.textures.brickNormalTex || null,
+      normalScale: new THREE.Vector2(1.25, 1.25),
+      roughnessMap: m.textures.brickRoughnessTex || null,
+      roughness: 1.0,
+    }), 0.36, 0.42, 0.85);
+    const sneezeGlassMat = new THREE.MeshPhysicalMaterial({
+      color: 0xd6eefc,
+      roughness: 0.04,
+      metalness: 0.08,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.03,
+      ior: 1.5,
+      transparent: true,
+      opacity: 0.36,
+    });
+
     const canPad = new THREE.Mesh(new THREE.PlaneGeometry(27, 26), floorMat);
     canPad.rotation.x = -Math.PI / 2;
     canPad.position.set(-55.5, 0.028, 171);
     canPad.receiveShadow = true;
     this.scene.add(canPad);
-    m.makeBox(26.5, 0.35, 25.5, 0xb85228, -55.5, 4.3, 171, { collide: false });
-    for (const cx of [-68, -55.5, -43]) {
-      for (const cz of [159, 183]) m.makeBox(0.38, 4.2, 0.38, 0xdfe3e8, cx, 2.1, cz, { collide: true });
+
+    // Pitched Corrugated Metal Pavilion Roof + Exposed Steel Trusses & I-Column Plinths
+    m.makeBox(26.6, 0.24, 25.6, 0xa64628, -55.5, 4.38, 171, { collide: false, material: corrRoofMat, castShadow: true });
+    m.makeBox(26.8, 0.26, 25.8, 0x26313d, -55.5, 4.18, 171, { collide: false, material: darkSteelMat });
+    for (const tz of [159.5, 165.2, 171.0, 176.8, 182.5]) {
+      m.makeBox(25.2, 0.16, 0.18, 0x26313d, -55.5, 4.02, tz, { collide: false, material: darkSteelMat });
     }
-    m.makeBox(1.2, 3.6, 22, 0xd8cbb2, -68.2, 1.8, 171, { collide: true });
-    m.makeBox(1.6, 1.05, 16, 0x694225, -64.0, 0.525, 169, { collide: true });
+    for (const cx of [-68, -55.5, -43]) {
+      for (const cz of [159, 183]) {
+        m.makeBox(0.34, 4.2, 0.34, 0xdfe3e8, cx, 2.1, cz, { collide: true, material: darkSteelMat });
+        m.makeBox(0.56, 0.42, 0.56, 0x6c665d, cx, 0.21, cz, { collide: false, material: this._plinthCurbMat });
+      }
+    }
+
+    // Weathered Brick Dado + Plastered Concrete Canteen Back Wall + Ground AO + Clerestory Grill Windows
+    m.makeBox(1.2, 3.6, 22, 0xd8cbb2, -68.2, 1.8, 171, { collide: true, material: this._plasterWallMat });
+    m.makeBox(1.28, 1.15, 22.1, 0xc27b62, -68.2, 0.575, 171, { collide: false, material: brickDadoMat });
+    this._addWallGroundDetail(-68.2, 171, 1.35, 22.3, 0.28);
+    for (const wz of [163, 168.5, 174.0, 179.5]) {
+      m.makeBox(0.24, 0.95, 2.6, 0x222a33, -67.55, 3.05, wz, { collide: false, material: darkSteelMat });
+      m.makeBox(0.16, 0.78, 2.35, 0x284e6e, -67.52, 3.05, wz, { collide: false, material: sneezeGlassMat });
+    }
+
+    // Brushed Stainless-Steel Serving Counter + Lower Masonry Cladding + Overhead Sneeze Guard
+    m.makeBox(1.5, 0.96, 16.0, 0x6f675d, -64.0, 0.48, 169, { collide: true, material: brickDadoMat });
+    this._addWallGroundDetail(-64.0, 169, 1.65, 16.2, 0.20);
+    m.makeBox(1.72, 0.08, 16.2, 0xd4dde6, -64.0, 1.00, 169, { collide: false, material: steelMat });
+    m.makeBox(0.08, 0.08, 15.8, 0xd4dde6, -62.95, 0.94, 169, { collide: false, material: steelMat }); // tray rail bar
+    // Sneeze-guard display glass cabinet over counter front
+    m.makeBox(0.06, 0.72, 9.2, 0xd6eefc, -63.48, 1.40, 167.2, { collide: false, material: sneezeGlassMat });
+    m.makeBox(0.55, 0.05, 9.2, 0xd4dde6, -63.75, 1.76, 167.2, { collide: false, material: steelMat });
+    for (const pz of [162.7, 165.8, 168.8, 171.7]) {
+      m.makeBox(0.06, 0.76, 0.06, 0xd4dde6, -63.48, 1.40, pz, { collide: false, material: steelMat });
+    }
     m.addSign('COLLEGE CANTEEN', 'SAMOSA ₹15 | MAGGI ₹35 | CHAI ₹10 | THALI ₹70', -63.2, 3.2, 169, 9.5, 1.4, Math.PI / 2, '#7d281e');
 
-    // Kitchen Equipment: Glowing Hot Samosa Kadhai Burner, Brass Chai Kettle, Beverage Cooler Fridge & Food Display Glass
-    m.makeBox(1.4, 0.9, 2.4, 0x454c54, -66.6, 0.45, 164, { collide: true }); // Stove
-    m.makeBox(1.0, 0.25, 1.0, 0x1a1c1f, -66.6, 1.02, 164, { collide: false }); // Kadhai pan
-    const flameMat = new THREE.MeshStandardMaterial({ color: 0xff9a2e, emissive: 0xff6200, emissiveIntensity: 1.6 });
-    const glow = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.08, 12), flameMat);
-    glow.position.set(-66.6, 1.15, 164);
-    this.scene.add(glow);
+    // Kitchen Equipment: Glowing Samosa Kadhai, Brass Chai Samovar Kettle, Beverage Cooler & Stainless Serving Trays!
+    m.makeBox(1.4, 0.9, 2.4, 0x454c54, -66.6, 0.45, 164, { collide: true, material: steelMat }); // Stove
+    const kadhaiGeo = new THREE.LatheGeometry([
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(0.28, 0.03),
+      new THREE.Vector2(0.50, 0.16),
+      new THREE.Vector2(0.58, 0.30),
+    ], 16);
+    const kadhai = new THREE.Mesh(kadhaiGeo, new THREE.MeshStandardMaterial({ color: 0x202327, roughness: 0.48, metalness: 0.65, side: THREE.DoubleSide }));
+    kadhai.position.set(-66.6, 0.94, 164);
+    const oilBath = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.04, 16), new THREE.MeshStandardMaterial({ color: 0xd98a1c, roughness: 0.15, metalness: 0.1 }));
+    oilBath.position.set(-66.6, 1.13, 164);
+    const flameMat = new THREE.MeshStandardMaterial({ color: 0xff9a2e, emissive: 0xff6200, emissiveIntensity: 1.75 });
+    const glow = new THREE.Mesh(new THREE.CylinderGeometry(0.40, 0.40, 0.06, 12), flameMat);
+    glow.position.set(-66.6, 0.95, 164);
+    this.scene.add(kadhai, oilBath, glow);
 
-    m.makeBox(1.2, 0.9, 2.0, 0x454c54, -66.6, 0.45, 173, { collide: true }); // Chai kettle counter
-    m.makeBox(0.55, 0.45, 0.55, 0xc7953c, -66.6, 1.15, 173, { collide: false }); // Brass kettle
+    // Brushed Stainless Chai Kettle Counter + Brass/Copper Samovar + Kulhads & Cutting Chai Glasses
+    m.makeBox(1.25, 0.92, 2.4, 0xd4dde6, -66.6, 0.46, 173, { collide: true, material: steelMat });
+    const kettleMat = new THREE.MeshStandardMaterial({ color: 0xc97b32, roughness: 0.24, metalness: 0.88 });
+    const kettleGeo = new THREE.LatheGeometry([
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(0.24, 0.0),
+      new THREE.Vector2(0.28, 0.24),
+      new THREE.Vector2(0.20, 0.46),
+      new THREE.Vector2(0.24, 0.52),
+      new THREE.Vector2(0.04, 0.60),
+    ], 16);
+    const kettle = new THREE.Mesh(kettleGeo, kettleMat);
+    kettle.position.set(-66.5, 0.92, 172.7);
+    this.scene.add(kettle);
     m.makeBox(1.2, 2.2, 1.4, 0x24628c, -66.8, 1.1, 178, { collide: true }); // Cold drink cooler fridge
-    m.makeBox(0.9, 0.45, 2.8, 0xd8a84a, -63.8, 1.28, 166, { collide: false }); // Golden samosa & snacks display tray
 
+    // 5 Elevated Brushed Stainless-Steel Gastronorm Counter Trays with Steaming Samosas, Chutney, Jalebi & Cutting Chai Glasses!
+    const trayLipGeo = new THREE.BoxGeometry(0.84, 0.10, 1.24);
+    const samosaMat = new THREE.MeshStandardMaterial({ color: 0xd98f2b, roughness: 0.58, metalness: 0.04 });
+    const samosaGeo = new THREE.ConeGeometry(0.115, 0.17, 4);
+    const chutneyMat = new THREE.MeshStandardMaterial({ color: 0x2e8238, roughness: 0.35 });
+    const tamarindMat = new THREE.MeshStandardMaterial({ color: 0x7a1e16, roughness: 0.32 });
+    const jalebiMat = new THREE.MeshStandardMaterial({ color: 0xf27b13, emissive: 0x3b1800, emissiveIntensity: 0.18, roughness: 0.28 });
+    const kulhadMat = new THREE.MeshStandardMaterial({ color: 0xb66039, roughness: 0.88 });
+    const teaGlassMat = new THREE.MeshStandardMaterial({ color: 0xc27a3c, roughness: 0.18, metalness: 0.1 });
+
+    // Brushed Stainless Display Riser + Warm Underglow Hood Strip illuminating the food trays
+    m.makeBox(0.92, 0.08, 7.2, 0xd4dde6, -63.84, 1.08, 166.5, { collide: false, material: steelMat });
+    const cabinetLed = new THREE.Mesh(
+      new THREE.BoxGeometry(0.10, 0.04, 7.0),
+      new THREE.MeshStandardMaterial({ color: 0xfff4d4, emissive: 0xffd278, emissiveIntensity: 1.65 })
+    );
+    cabinetLed.position.set(-63.75, 1.72, 166.5);
+    this.scene.add(cabinetLed);
+
+    for (let ti = 0; ti < 5; ti++) {
+      const tz = 163.5 + ti * 1.44;
+      const pan = new THREE.Mesh(trayLipGeo, steelMat);
+      pan.position.set(-63.84, 1.15, tz);
+      this.scene.add(pan);
+      if (ti < 2) {
+        for (let sx = -1; sx <= 1; sx += 2) {
+          for (let sz = -0.38; sz <= 0.40; sz += 0.25) {
+            const sam = new THREE.Mesh(samosaGeo, samosaMat);
+            sam.position.set(-63.84 + sx * 0.16, 1.26, tz + sz);
+            sam.rotation.y = (sx + sz) * 0.6;
+            this.scene.add(sam);
+          }
+        }
+      } else if (ti === 2) {
+        for (const [bx, bz, cMat] of [[-0.14, -0.25, chutneyMat], [0.14, -0.25, tamarindMat], [0, 0.22, jalebiMat]]) {
+          const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.11, 0.09, 12), steelMat);
+          bowl.position.set(-63.84 + bx, 1.23, tz + bz);
+          const fill = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.03, 12), cMat);
+          fill.position.set(-63.84 + bx, 1.26, tz + bz);
+          this.scene.add(bowl, fill);
+        }
+      } else {
+        for (let k = 0; k < 6; k++) {
+          const gx = -64.04 + (k % 2) * 0.36;
+          const gz = tz - 0.34 + Math.floor(k / 2) * 0.34;
+          const cup = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.072, 0.050, 0.15, 10),
+            k % 2 === 0 ? kulhadMat : teaGlassMat
+          );
+          cup.position.set(gx, 1.26, gz);
+          this.scene.add(cup);
+        }
+      }
+    }
+
+    // Soft Animated Steam Wisps rising from Kadhai, Chai Samovar & Hot Samosa/Chai Counter Trays
+    const steamMat = new THREE.MeshStandardMaterial({
+      color: 0xf4f7fa,
+      roughness: 0.9,
+      transparent: true,
+      opacity: 0.26,
+      depthWrite: false,
+    });
+    const steamGeo = new THREE.SphereGeometry(0.14, 7, 6);
+    for (const [sx, sy, sz] of [
+      [-66.6, 1.32, 164.0],
+      [-66.5, 1.56, 172.7],
+      [-63.82, 1.32, 163.5],
+      [-63.82, 1.32, 164.9],
+      [-63.82, 1.32, 168.4],
+    ]) {
+      for (let p = 0; p < 3; p++) {
+        const puff = new THREE.Mesh(steamGeo, steamMat);
+        puff.position.set(sx, sy + p * 0.28, sz);
+        this.scene.add(puff);
+        this.canteenSteamPuffs.push({ mesh: puff, bx: sx, by: sy, bz: sz, phase: p * 2.1 + sz });
+      }
+    }
+
+    // Overhead Enamel Pendant Lights & Linear Kitchen Tube Lighting in Canteen
+    const canteenShadeMat = new THREE.MeshStandardMaterial({ color: 0x1e384e, roughness: 0.36, metalness: 0.55, side: THREE.DoubleSide });
+    const warmBulbMat = new THREE.MeshStandardMaterial({ color: 0xfff2d2, emissive: 0xffc66e, emissiveIntensity: 1.55 });
+    for (const [lx, lz] of [[-63.6, 164], [-63.6, 169], [-63.6, 174], [-56, 166], [-48.5, 166], [-56, 176], [-48.5, 176]]) {
+      m.makeBox(0.03, 0.72, 0.03, 0x1c2128, lx, 3.68, lz, { collide: false });
+      const shade = new THREE.Mesh(new THREE.ConeGeometry(0.30, 0.20, 12, 1, true), canteenShadeMat);
+      shade.position.set(lx, 3.30, lz);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), warmBulbMat);
+      bulb.position.set(lx, 3.24, lz);
+      this.scene.add(shade, bulb);
+    }
+    this.fanCenters.push([-56, 4.02, 166.5], [-56, 4.02, 175.5], [-48.5, 4.02, 171]);
+
+    // Detailed Wooden Canteen Tables with Steel Legs, Stainless Thali Plates & Kulhad Chai Cups
     for (let r = 0; r < 3; r++) {
       for (let c = 0; c < 2; c++) {
         const tx = -56 + c * 7.5;
         const tz = 163 + r * 7.2;
-        m.makeBox(2.8, 0.78, 1.5, 0x825532, tx, 0.39, tz, { collide: true });
-        m.makeBox(2.6, 0.44, 0.45, 0x5c3c24, tx, 0.22, tz - 1.15, { collide: false });
-        m.makeBox(2.6, 0.44, 0.45, 0x5c3c24, tx, 0.22, tz + 1.15, { collide: false });
-        // Plates & chai cups on tables
-        m.makeBox(0.45, 0.04, 0.45, 0xe8ecf0, tx - 0.55, 0.80, tz, { collide: false });
-        m.makeBox(0.45, 0.04, 0.45, 0xe8ecf0, tx + 0.55, 0.80, tz, { collide: false });
+        m.makeBox(2.8, 0.08, 1.5, 0x8a5b36, tx, 0.76, tz, { collide: false, material: woodMat });
+        m.addCollider(tx, tz, 2.8, 1.5, 0, 0.82, 'canteen_table');
+        for (const lx of [-1.22, 1.22]) {
+          m.makeBox(0.08, 0.74, 1.22, 0x26313d, tx + lx, 0.37, tz, { collide: false, material: darkSteelMat });
+        }
+        m.makeBox(2.6, 0.06, 0.44, 0x6b4528, tx, 0.43, tz - 1.15, { collide: false, material: woodMat });
+        m.makeBox(2.6, 0.06, 0.44, 0x6b4528, tx, 0.43, tz + 1.15, { collide: false, material: woodMat });
+        for (const lx of [-1.05, 1.05]) {
+          m.makeBox(0.07, 0.40, 0.36, 0x26313d, tx + lx, 0.20, tz - 1.15, { collide: false, material: darkSteelMat });
+          m.makeBox(0.07, 0.40, 0.36, 0x26313d, tx + lx, 0.20, tz + 1.15, { collide: false, material: darkSteelMat });
+        }
+        // Stainless-steel thali plates + kulhad cups on tables
+        for (const px of [-0.62, 0.62]) {
+          const thali = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.20, 0.025, 14), steelMat);
+          thali.position.set(tx + px, 0.815, tz);
+          const teaCup = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.038, 0.11, 10), kulhadMat);
+          teaCup.position.set(tx + px + 0.28, 0.86, tz + 0.16);
+          this.scene.add(thali, teaCup);
+        }
         this.canteenBenchSpots.push({ x: tx, y: 0.44, z: tz + 1.15, yaw: Math.PI });
       }
     }
@@ -547,10 +810,10 @@ export class SchoolCampus {
     }
     const ec = eatPositions.length;
     const hGeos = getSchoolHumanGeos();
-    const faceMat = new THREE.MeshStandardMaterial({ map: getSchoolFaceTex(), roughness: 0.48 });
-    const hairMat = new THREE.MeshStandardMaterial({ color: 0x1c1715, roughness: 0.42, metalness: 0.06 });
-    const eShirt = new THREE.InstancedMesh(hGeos.seatedShirtGeo, new THREE.MeshStandardMaterial({ roughness: 0.72 }), ec);
-    const eHead = new THREE.InstancedMesh(hGeos.headGeo, new THREE.MeshStandardMaterial({ color: 0xc9936c, map: getSchoolFaceTex(), roughness: 0.48 }), ec);
+    const faceMat = new THREE.MeshStandardMaterial({ map: getSchoolFaceTex(), roughness: 0.62 });
+    const hairMat = new THREE.MeshStandardMaterial({ color: 0x1c1715, roughness: 0.50, metalness: 0.04 });
+    const eShirt = new THREE.InstancedMesh(hGeos.seatedShirtGeo, new THREE.MeshStandardMaterial({ roughness: 0.85 }), ec);
+    const eHead = new THREE.InstancedMesh(hGeos.headGeo, new THREE.MeshStandardMaterial({ color: 0xc9936c, map: getSchoolFaceTex(), roughness: 0.62 }), ec);
     const eHair = new THREE.InstancedMesh(hGeos.boyHairGeo, hairMat, ec);
     const d = new THREE.Object3D();
     for (let i = 0; i < ec; i++) {
@@ -574,13 +837,16 @@ export class SchoolCampus {
     prinPad.receiveShadow = true;
     this.scene.add(prinPad);
 
-    m.makeBox(24, 4.4, 0.5, 0xdcd0b8, 56, 2.2, 159.5, { map: m.textures.plasterTex, collide: true });
-    m.makeBox(24, 4.4, 0.5, 0xdcd0b8, 56, 2.2, 182.5, { map: m.textures.plasterTex, collide: true });
-    m.makeBox(0.5, 4.4, 23, 0xdcd0b8, 67.8, 2.2, 171, { map: m.textures.plasterTex, collide: true });
-    m.makeBox(0.5, 4.4, 9.7, 0xdcd0b8, 44.2, 2.2, 164.35, { collide: true });
-    m.makeBox(0.5, 4.4, 9.7, 0xdcd0b8, 44.2, 2.2, 177.65, { collide: true });
-    m.makeBox(0.5, 1.4, 3.6, 0xdcd0b8, 44.2, 3.7, 171, { collide: false });
+    m.makeBox(24, 4.4, 0.5, 0xdcd0b8, 56, 2.2, 159.5, { collide: true, material: this._plasterWallMat });
+    m.makeBox(24, 4.4, 0.5, 0xdcd0b8, 56, 2.2, 182.5, { collide: true, material: this._plasterWallMat });
+    m.makeBox(0.5, 4.4, 23, 0xdcd0b8, 67.8, 2.2, 171, { collide: true, material: this._plasterWallMat });
+    m.makeBox(0.5, 4.4, 9.7, 0xdcd0b8, 44.2, 2.2, 164.35, { collide: true, material: this._plasterWallMat });
+    m.makeBox(0.5, 4.4, 9.7, 0xdcd0b8, 44.2, 2.2, 177.65, { collide: true, material: this._plasterWallMat });
+    m.makeBox(0.5, 1.4, 3.6, 0xdcd0b8, 44.2, 3.7, 171, { collide: false, material: this._plasterWallMat });
     m.makeBox(25.2, 0.5, 24.4, 0x38495c, 56, 4.65, 171, { collide: false });
+    for (const [wx, wz, ww, wd] of [[56, 159.5, 24, 0.5], [56, 182.5, 24, 0.5], [67.8, 171, 0.5, 23], [44.2, 164.35, 0.5, 9.7], [44.2, 177.65, 0.5, 9.7]]) {
+      this._addWallGroundDetail(wx, wz, ww, wd, 0.28);
+    }
     m.addSign('PRINCIPAL OFFICE', 'KNOCK & ASK: "MAY I COME IN, SIR?"', 43.8, 3.8, 171, 8.6, 1.45, -Math.PI / 2, '#1b2d42');
 
     // Swinging Wood/Glass Principal Door + Lock Collider (Unlocks cleanly ONLY after "May I come in, Sir?"!)
@@ -669,14 +935,129 @@ export class SchoolCampus {
     m.makeBox(0.24, 5.2, 13.0, 0x3b4046, -4.75, 2.7, 205.5, { collide: true });
     m.makeBox(0.24, 5.2, 13.0, 0x3b4046, 4.75, 2.7, 205.5, { collide: true });
 
-    m.makeBox(62, 9.2, 0.45, 0xd8cbb4, -39, 4.6, 195, { map: m.textures.buildingFacadeTex, collide: true });
-    m.makeBox(62, 9.2, 0.45, 0xd8cbb4, 39, 4.6, 195, { map: m.textures.buildingFacadeTex, collide: true });
-    m.makeBox(16, 4.6, 0.45, 0xd8cbb4, 0, 6.9, 195, { collide: true });
+    // Weathered Plastered Concrete Outer Walls + Moulded Horizontal String-Courses & Ground Base Skirting
+    m.makeBox(62, 9.2, 0.45, 0xd8cbb4, -39, 4.6, 195, { collide: true, material: this._plasterWallMat });
+    m.makeBox(62, 9.2, 0.45, 0xd8cbb4, 39, 4.6, 195, { collide: true, material: this._plasterWallMat });
+    m.makeBox(16, 4.6, 0.45, 0xd8cbb4, 0, 6.9, 195, { collide: true, material: this._plasterWallMat });
     m.addSign('ACADEMIC BLOCK • 2 FLOORS', 'CLASSES 1-10 (GROUND) • 11-12 SCI / ARTS / COM (UPSTAIRS)', 0, 8.2, 194.6, 15.5, 1.8, Math.PI, '#1d2b3a');
 
-    m.makeBox(140, 9.2, 0.45, 0xd8cbb4, 0, 4.6, 232, { map: m.textures.buildingFacadeTex, collide: true });
-    m.makeBox(0.45, 9.2, 37, 0xd8cbb4, -70, 4.6, 213.5, { map: m.textures.buildingFacadeTex, collide: true });
-    m.makeBox(0.45, 9.2, 37, 0xd8cbb4, 70, 4.6, 213.5, { map: m.textures.buildingFacadeTex, collide: true });
+    m.makeBox(140, 9.2, 0.45, 0xd8cbb4, 0, 4.6, 232, { collide: true, material: this._plasterWallMat });
+    m.makeBox(0.45, 9.2, 37, 0xd8cbb4, -70, 4.6, 213.5, { collide: true, material: this._plasterWallMat });
+    m.makeBox(0.45, 9.2, 37, 0xd8cbb4, 70, 4.6, 213.5, { collide: true, material: this._plasterWallMat });
+
+    for (const [wx, wz, ww, wd] of [[-39, 195, 62, 0.48], [39, 195, 62, 0.48], [0, 232, 140, 0.48], [-70, 213.5, 0.48, 37], [70, 213.5, 0.48, 37]]) {
+      this._addWallGroundDetail(wx, wz, ww, wd, 0.38);
+      m.makeBox(ww + 0.32, 0.22, wd + 0.36, 0x90877a, wx, 4.62, wz, { collide: false, material: this._plinthCurbMat });
+      m.makeBox(ww + 0.40, 0.28, wd + 0.44, 0x867e72, wx, 9.36, wz, { collide: false, material: this._plinthCurbMat });
+    }
+    // Overhanging Porch Chajja Canopy above Academic Entryway
+    m.makeBox(16.6, 0.26, 3.2, 0x7c756b, 0, 4.55, 193.4, { collide: false, material: this._plinthCurbMat });
+    for (const px of [-7.2, 7.2]) {
+      m.makeBox(0.46, 4.5, 0.46, 0xd8ccb8, px, 2.25, 192.1, { collide: true, material: this._plasterWallMat });
+      this._addWallGroundDetail(px, 192.1, 0.54, 0.54, 0.30);
+    }
+
+    // Recessed Architectural Window Frames + Reflective Physical Glass + Parallax Interior Depth Mapping (Instanced!)
+    const winPlacements = [];
+    for (const fy of [2.42, 7.02]) {
+      for (const wx of [-62, -52, -42, -32, -22, 22, 32, 42, 52, 62]) {
+        if (fy < 4.0 && wx > -38 && wx < -10) continue; // Keep clear of Assembly Stage canopy behind Stage
+        winPlacements.push({ x: wx, y: fy, z: 194.74, ry: 0 });
+      }
+      for (const wx of [-62, -52, -42, -32, -22, 22, 32, 42, 52, 62]) {
+        winPlacements.push({ x: wx, y: fy, z: 232.26, ry: Math.PI });
+      }
+      if (fy > 5.0) {
+        winPlacements.push({ x: -4.2, y: fy, z: 194.74, ry: 0 }, { x: 4.2, y: fy, z: 194.74, ry: 0 });
+      }
+      for (const wz of [200.5, 209.5, 218.5, 226.5]) {
+        winPlacements.push({ x: -70.26, y: fy, z: wz, ry: Math.PI / 2 });
+        winPlacements.push({ x: 70.26, y: fy, z: wz, ry: -Math.PI / 2 });
+      }
+    }
+    for (const px of [49.0, 56.0, 63.0]) winPlacements.push({ x: px, y: 2.38, z: 159.22, ry: 0 });
+    for (const pz of [164.5, 177.5]) winPlacements.push({ x: 43.92, y: 2.38, z: pz, ry: Math.PI / 2 });
+
+    const wc = winPlacements.length;
+    const chajjaGeo = mergeGeometries([
+      new THREE.BoxGeometry(3.55, 0.14, 0.48).translate(0, 1.05, -0.14), // Overhanging concrete sunshade chajja
+      new THREE.BoxGeometry(3.45, 0.12, 0.34).translate(0, -1.02, -0.08), // Bottom drip sill
+      new THREE.BoxGeometry(0.18, 2.02, 0.22).translate(-1.62, 0, -0.04), // Left plaster jamb
+      new THREE.BoxGeometry(0.18, 2.02, 0.22).translate(1.62, 0, -0.04),  // Right plaster jamb
+    ], false);
+    const mullionGeo = mergeGeometries([
+      new THREE.BoxGeometry(3.12, 0.06, 0.08).translate(0, 0.94, 0.02),
+      new THREE.BoxGeometry(3.12, 0.06, 0.08).translate(0, -0.94, 0.02),
+      new THREE.BoxGeometry(0.06, 1.88, 0.08).translate(0, 0, 0.02),
+      new THREE.BoxGeometry(0.06, 1.88, 0.08).translate(-1.53, 0, 0.02),
+      new THREE.BoxGeometry(0.06, 1.88, 0.08).translate(1.53, 0, 0.02),
+      new THREE.BoxGeometry(3.08, 0.045, 0.04).translate(0, 0.32, 0.01),
+      new THREE.BoxGeometry(3.08, 0.045, 0.04).translate(0, -0.32, 0.01),
+    ], false);
+    const winGlassMat = new THREE.MeshPhysicalMaterial({
+      color: 0x162b3d,
+      roughness: 0.03,
+      metalness: 0.22,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.02,
+      ior: 1.54,
+      reflectivity: 0.98,
+      envMapIntensity: 2.35,
+    });
+    winGlassMat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vClassWinPos;')
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          vec4 wpWin = vec4(transformed, 1.0);
+          #ifdef USE_INSTANCING
+            wpWin = instanceMatrix * wpWin;
+          #endif
+          vClassWinPos = (modelMatrix * wpWin).xyz;`
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vClassWinPos;')
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+          {
+            vec3 rDir = normalize(vClassWinPos - cameraPosition);
+            vec3 cell = vec3(8.0, 4.6, 8.0);
+            vec3 rel = mod(vClassWinPos + vec3(400.0), cell) / cell;
+            vec3 sD = vec3(rDir.x >= 0.0 ? 1.0 : -1.0, rDir.y >= 0.0 ? 1.0 : -1.0, rDir.z >= 0.0 ? 1.0 : -1.0);
+            vec3 bDist = max(((sD * 0.5 + 0.5) - rel) * cell / (rDir + sD * 0.0005), vec3(0.001));
+            float tH = min(bDist.x, min(bDist.y, bDist.z));
+            vec3 hP = fract((vClassWinPos + rDir * min(tH, 10.0) + vec3(400.0)) / cell);
+            vec3 interior = vec3(0.07, 0.11, 0.15);
+            if (bDist.y <= bDist.x && bDist.y <= bDist.z && rDir.y > 0.0) {
+              float tube = smoothstep(0.10, 0.02, abs(fract(hP.x * 2.0) - 0.5)) * smoothstep(0.42, 0.18, abs(hP.z - 0.5));
+              interior = mix(vec3(0.20, 0.24, 0.28), vec3(1.0, 0.95, 0.84) * 1.18, tube);
+            } else if (bDist.y <= bDist.x && bDist.y <= bDist.z) {
+              interior = vec3(0.12, 0.09, 0.07);
+            } else {
+              float boardBand = smoothstep(0.18, 0.04, abs(hP.y - 0.55)) * smoothstep(0.32, 0.18, abs(hP.x - 0.5));
+              interior = mix(vec3(0.16, 0.20, 0.24) * (0.65 + 0.35 * hP.y), vec3(0.08, 0.24, 0.14), boardBand * 0.7);
+            }
+            totalEmissiveRadiance += interior * 0.52;
+          }`
+        );
+    };
+    const chajjaInst = new THREE.InstancedMesh(chajjaGeo, this._plinthCurbMat, wc);
+    const mullionInst = new THREE.InstancedMesh(mullionGeo, new THREE.MeshStandardMaterial({ color: 0x242c36, metalness: 0.58, roughness: 0.36 }), wc);
+    const glassInst = new THREE.InstancedMesh(new THREE.BoxGeometry(3.08, 1.88, 0.03), winGlassMat, wc);
+    const wd = new THREE.Object3D();
+    for (let i = 0; i < wc; i++) {
+      const wp = winPlacements[i];
+      wd.position.set(wp.x, wp.y, wp.z);
+      wd.rotation.set(0, wp.ry, 0);
+      wd.updateMatrix();
+      chajjaInst.setMatrixAt(i, wd.matrix);
+      mullionInst.setMatrixAt(i, wd.matrix);
+      glassInst.setMatrixAt(i, wd.matrix);
+    }
+    chajjaInst.castShadow = true;
+    this.scene.add(chajjaInst, mullionInst, glassInst);
 
     for (const floorY of [0.05, 4.65]) {
       const wallH = 4.35;
@@ -706,12 +1087,22 @@ export class SchoolCampus {
       this.fanCenters.push([cx, floorY + 4.1, (r.z0 + r.z1) / 2]);
     }
 
-    const hallLampMat = new THREE.MeshStandardMaterial({ color: 0xfff8e6, emissive: 0xffefc2, emissiveIntensity: 0.9 });
+      const hallLampMat = new THREE.MeshStandardMaterial({ color: 0xfff8e6, emissive: 0xffefc2, emissiveIntensity: 1.05 });
     for (const fy of [4.35, 8.95]) {
       for (let lx = -60; lx <= 60; lx += 15) {
         const panel = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.08, 0.65), hallLampMat);
         panel.position.set(lx, fy, 213.0);
         this.scene.add(panel);
+      }
+      // Two Overhead Tube-Light Fixtures inside every classroom
+      for (const r of ROOM_DEFS.filter((rm) => (rm.floor === 0 ? 4.35 : 8.95) === fy)) {
+        const rcx = (r.x0 + r.x1) / 2;
+        const rcz = (r.z0 + r.z1) / 2;
+        for (const ox of [-2.8, 2.8]) {
+          const roomLamp = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.06, 0.14), hallLampMat);
+          roomLamp.position.set(rcx + ox, fy - 0.18, rcz);
+          this.scene.add(roomLamp);
+        }
       }
     }
   }
@@ -801,43 +1192,98 @@ export class SchoolCampus {
       });
     }
 
-    const deskTopInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.75, 0.08, 0.56), new THREE.MeshStandardMaterial({ color: 0x855834, roughness: 0.72 }), deskPositions.length);
-    const benchInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.72, 0.44, 0.36), new THREE.MeshStandardMaterial({ color: 0x5c3c22, roughness: 0.8 }), deskPositions.length);
+    // Detailed Sheesham/Teak Wooden Student Desks & Slatted Backrest Benches with Steel Frames (4 Clean Instanced Calls!)
+    const deskWoodGeo = mergeGeometries([
+      new THREE.BoxGeometry(1.78, 0.06, 0.56).translate(0, 0.76, 0),
+      new THREE.BoxGeometry(1.66, 0.04, 0.40).translate(0, 0.57, 0.02),
+      new THREE.BoxGeometry(1.70, 0.24, 0.04).translate(0, 0.62, -0.22),
+    ], false);
+    const deskSteelGeo = mergeGeometries([
+      new THREE.BoxGeometry(0.055, 0.74, 0.055).translate(-0.82, 0.37, -0.22),
+      new THREE.BoxGeometry(0.055, 0.74, 0.055).translate(0.82, 0.37, -0.22),
+      new THREE.BoxGeometry(0.055, 0.74, 0.055).translate(-0.82, 0.37, 0.22),
+      new THREE.BoxGeometry(0.055, 0.74, 0.055).translate(0.82, 0.37, 0.22),
+      new THREE.BoxGeometry(0.045, 0.045, 0.44).translate(-0.82, 0.14, 0),
+      new THREE.BoxGeometry(0.045, 0.045, 0.44).translate(0.82, 0.14, 0),
+    ], false);
+    const benchWoodGeo = mergeGeometries([
+      new THREE.BoxGeometry(1.74, 0.055, 0.36).translate(0, 0.44, 0),
+      new THREE.BoxGeometry(1.74, 0.16, 0.045).translate(0, 0.74, 0.17),
+    ], false);
+    const benchSteelGeo = mergeGeometries([
+      new THREE.BoxGeometry(0.045, 0.44, 0.045).translate(-0.78, 0.22, -0.13),
+      new THREE.BoxGeometry(0.045, 0.44, 0.045).translate(0.78, 0.22, -0.13),
+      new THREE.BoxGeometry(0.045, 0.80, 0.045).translate(-0.78, 0.40, 0.14),
+      new THREE.BoxGeometry(0.045, 0.80, 0.045).translate(0.78, 0.40, 0.14),
+    ], false);
+
+    const woodDeskMat = applyWorldBoxUVs(new THREE.MeshStandardMaterial({
+      color: 0xc29264,
+      map: this.map.textures.woodTex || null,
+      normalMap: this.map.textures.woodNormalTex || null,
+      roughnessMap: this.map.textures.woodRoughnessTex || null,
+      roughness: 0.88,
+      metalness: 0.04,
+    }), 0.85, 0.85);
+    const woodBenchMat = applyWorldBoxUVs(new THREE.MeshStandardMaterial({
+      color: 0xa6784c,
+      map: this.map.textures.woodTex || null,
+      normalMap: this.map.textures.woodNormalTex || null,
+      roughnessMap: this.map.textures.woodRoughnessTex || null,
+      roughness: 0.90,
+      metalness: 0.04,
+    }), 0.85, 0.85);
+    const frameSteelMat = new THREE.MeshStandardMaterial({ color: 0x242a32, roughness: 0.42, metalness: 0.62 });
+
+    const deskTopInst = new THREE.InstancedMesh(deskWoodGeo, woodDeskMat, deskPositions.length);
+    const deskFrameInst = new THREE.InstancedMesh(deskSteelGeo, frameSteelMat, deskPositions.length);
+    const benchInst = new THREE.InstancedMesh(benchWoodGeo, woodBenchMat, deskPositions.length);
+    const benchFrameInst = new THREE.InstancedMesh(benchSteelGeo, frameSteelMat, deskPositions.length);
+
     const d = new THREE.Object3D();
     for (let i = 0; i < deskPositions.length; i++) {
       const p = deskPositions[i];
-      d.position.set(p.x, p.y + 0.76, p.z);
+      d.position.set(p.x, p.y, p.z);
       d.rotation.set(0, p.rotY, 0);
       d.updateMatrix();
       deskTopInst.setMatrixAt(i, d.matrix);
+      deskFrameInst.setMatrixAt(i, d.matrix);
 
       const benchBack = p.rotY === 0 ? 0.46 : -0.46;
-      d.position.set(p.x, p.y + 0.22, p.z + benchBack);
+      d.position.set(p.x, p.y, p.z + benchBack);
       d.updateMatrix();
       benchInst.setMatrixAt(i, d.matrix);
+      benchFrameInst.setMatrixAt(i, d.matrix);
     }
     this.deskTopInst = deskTopInst;
+    this.deskFrameInst = deskFrameInst;
     this.benchInst = benchInst;
-    this.scene.add(deskTopInst, benchInst);
+    this.benchFrameInst = benchFrameInst;
+    this.scene.add(deskTopInst, deskFrameInst, benchInst, benchFrameInst);
 
-    const bagsMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.28, 0.34, 0.18), new THREE.MeshStandardMaterial({ roughness: 0.75 }), bagPositions.length);
+    const bookColors = [0x263b54, 0x5c362c, 0x2c4736, 0x3b4048];
+    const notebookGeo = mergeGeometries([
+      new THREE.BoxGeometry(0.24, 0.028, 0.18).translate(0, 0.014, 0),
+      new THREE.BoxGeometry(0.22, 0.012, 0.16).translate(0.02, 0.032, 0.01),
+    ], false);
+    const bagsMesh = new THREE.InstancedMesh(notebookGeo, new THREE.MeshStandardMaterial({ roughness: 0.78 }), bagPositions.length);
     for (let i = 0; i < bagPositions.length; i++) {
       const b = bagPositions[i];
-      d.position.set(b.x, b.y + 0.1, b.z);
-      d.rotation.set(0, (i % 5) * 0.12, 0);
+      d.position.set(b.x, b.y - 0.055, b.z);
+      d.rotation.set(0, ((i % 5) - 2) * 0.18, 0);
       d.updateMatrix();
       bagsMesh.setMatrixAt(i, d.matrix);
-      bagsMesh.setColorAt(i, new THREE.Color(b.color));
+      bagsMesh.setColorAt(i, new THREE.Color(bookColors[i % bookColors.length]));
     }
     this.bagsMesh = bagsMesh;
     this.scene.add(bagsMesh);
 
     const count = seatStudentTransforms.length;
     const hGeos = getSchoolHumanGeos();
-    const shirtInst = new THREE.InstancedMesh(hGeos.seatedShirtGeo, new THREE.MeshStandardMaterial({ roughness: 0.74 }), count);
-    const pantInst = new THREE.InstancedMesh(hGeos.seatedPantGeo, new THREE.MeshStandardMaterial({ roughness: 0.82 }), count);
-    const headInst = new THREE.InstancedMesh(hGeos.headGeo, new THREE.MeshStandardMaterial({ map: getSchoolFaceTex(), roughness: 0.48 }), count);
-    const hairInst = new THREE.InstancedMesh(hGeos.boyHairGeo, new THREE.MeshStandardMaterial({ color: 0x1c1715, roughness: 0.42 }), count);
+    const shirtInst = new THREE.InstancedMesh(hGeos.seatedShirtGeo, new THREE.MeshStandardMaterial({ roughness: 0.85 }), count);
+    const pantInst = new THREE.InstancedMesh(hGeos.seatedPantGeo, new THREE.MeshStandardMaterial({ roughness: 0.88 }), count);
+    const headInst = new THREE.InstancedMesh(hGeos.headGeo, new THREE.MeshStandardMaterial({ map: getSchoolFaceTex(), roughness: 0.62 }), count);
+    const hairInst = new THREE.InstancedMesh(hGeos.boyHairGeo, new THREE.MeshStandardMaterial({ color: 0x1c1715, roughness: 0.50 }), count);
     const skins = [0xdba982, 0xc78f65, 0xe3b996, 0xb57952];
 
     for (let i = 0; i < count; i++) {
@@ -865,11 +1311,26 @@ export class SchoolCampus {
 
   buildCeilingFans() {
     if (!this.fanCenters.length) return;
-    const fanMat = new THREE.MeshStandardMaterial({ color: 0xe6eaef, roughness: 0.45, metalness: 0.3 });
-    const fanGeo = new THREE.BoxGeometry(1.5, 0.04, 0.16);
-    const inst = new THREE.InstancedMesh(fanGeo, fanMat, this.fanCenters.length * 2);
+    const fanMat = new THREE.MeshStandardMaterial({ color: 0xe6eaef, roughness: 0.36, metalness: 0.42 });
+    const hubGeo = mergeGeometries([
+      new THREE.CylinderGeometry(0.025, 0.025, 0.34, 8).translate(0, 0.17, 0),
+      new THREE.CylinderGeometry(0.06, 0.085, 0.09, 10).translate(0, 0.30, 0),
+      new THREE.CylinderGeometry(0.14, 0.14, 0.08, 12).translate(0, -0.01, 0),
+    ], false);
+    const hubInst = new THREE.InstancedMesh(hubGeo, new THREE.MeshStandardMaterial({ color: 0x4b3526, roughness: 0.42, metalness: 0.5 }), this.fanCenters.length);
+    const fanGeo = new THREE.BoxGeometry(0.68, 0.025, 0.15).translate(0.42, -0.01, 0);
+    const inst = new THREE.InstancedMesh(fanGeo, fanMat, this.fanCenters.length * 3);
+    const d = new THREE.Object3D();
+    for (let i = 0; i < this.fanCenters.length; i++) {
+      const [fx, fy, fz] = this.fanCenters[i];
+      d.position.set(fx, fy, fz);
+      d.rotation.set(0, 0, 0);
+      d.updateMatrix();
+      hubInst.setMatrixAt(i, d.matrix);
+    }
+    this.fanHubInst = hubInst;
     this.fanBladesInst = inst;
-    this.scene.add(inst);
+    this.scene.add(hubInst, inst);
     this.updateFans(0);
   }
 
@@ -878,14 +1339,13 @@ export class SchoolCampus {
     const d = new THREE.Object3D();
     for (let i = 0; i < this.fanCenters.length; i++) {
       const [fx, fy, fz] = this.fanCenters[i];
+      const baseAngle = t * 4.8 + i * 0.6;
       d.position.set(fx, fy, fz);
-      d.rotation.set(0, t * 4.5 + i * 0.4, 0);
-      d.updateMatrix();
-      this.fanBladesInst.setMatrixAt(i * 2, d.matrix);
-
-      d.rotation.set(0, t * 4.5 + i * 0.4 + Math.PI / 2, 0);
-      d.updateMatrix();
-      this.fanBladesInst.setMatrixAt(i * 2 + 1, d.matrix);
+      for (let b = 0; b < 3; b++) {
+        d.rotation.set(0, baseAngle + (b * Math.PI * 2) / 3, 0);
+        d.updateMatrix();
+        this.fanBladesInst.setMatrixAt(i * 3 + b, d.matrix);
+      }
     }
     this.fanBladesInst.instanceMatrix.needsUpdate = true;
   }
@@ -915,11 +1375,11 @@ export class SchoolCampus {
     const hGeos = getSchoolHumanGeos();
     const hairSolidMat = getSolidHairCapMaterial(0x1a1513);
     const hairStrandMat = getHairMaterial(0x1a1513);
-    const body = new THREE.InstancedMesh(hGeos.assemblyShirtGeo, new THREE.MeshStandardMaterial({ roughness: 0.76, bumpMap: SHARED_CLOTH_BUMP, bumpScale: 0.005 }), n);
-    const legs = new THREE.InstancedMesh(hGeos.standingLegGeo, new THREE.MeshStandardMaterial({ roughness: 0.84, vertexColors: true, bumpMap: SHARED_CLOTH_BUMP, bumpScale: 0.005 }), n);
-    const head = new THREE.InstancedMesh(hGeos.headGeo, new THREE.MeshStandardMaterial({ map: getSchoolFaceTex(), roughness: 0.44, bumpMap: SHARED_SKIN_BUMP, bumpScale: 0.0012 }), n);
-    const armL = new THREE.InstancedMesh(hGeos.armGeo, new THREE.MeshStandardMaterial({ roughness: 0.46, bumpMap: SHARED_SKIN_BUMP, bumpScale: 0.0012 }), n);
-    const armR = new THREE.InstancedMesh(hGeos.armGeo, new THREE.MeshStandardMaterial({ roughness: 0.46, bumpMap: SHARED_SKIN_BUMP, bumpScale: 0.0012 }), n);
+    const body = new THREE.InstancedMesh(hGeos.assemblyShirtGeo, new THREE.MeshStandardMaterial({ roughness: 0.86, bumpMap: SHARED_CLOTH_BUMP, bumpScale: 0.005 }), n);
+    const legs = new THREE.InstancedMesh(hGeos.standingLegGeo, new THREE.MeshStandardMaterial({ roughness: 0.90, vertexColors: true, bumpMap: SHARED_CLOTH_BUMP, bumpScale: 0.005 }), n);
+    const head = new THREE.InstancedMesh(hGeos.headGeo, new THREE.MeshStandardMaterial({ map: getSchoolFaceTex(), roughness: 0.62, bumpMap: SHARED_SKIN_BUMP, bumpScale: 0.0012 }), n);
+    const armL = new THREE.InstancedMesh(hGeos.armGeo, new THREE.MeshStandardMaterial({ roughness: 0.64, bumpMap: SHARED_SKIN_BUMP, bumpScale: 0.0012 }), n);
+    const armR = new THREE.InstancedMesh(hGeos.armGeo, new THREE.MeshStandardMaterial({ roughness: 0.64, bumpMap: SHARED_SKIN_BUMP, bumpScale: 0.0012 }), n);
     const hairB = new THREE.InstancedMesh(hGeos.boyHairGeo, hairSolidMat, Math.max(1, boyCount));
     const hairG = new THREE.InstancedMesh(hGeos.girlHairGeo, hairSolidMat, Math.max(1, girlCount));
     const hairGS = new THREE.InstancedMesh(hGeos.girlStrandGeo, hairStrandMat, Math.max(1, girlCount));
@@ -1356,9 +1816,24 @@ export class SchoolCampus {
     }
 
     const nearCampusMesh = !playerPos || campusEdgeDist < 125;
+    for (const sp of this.canteenSteamPuffs) {
+      sp.mesh.visible = nearCampusMesh;
+      if (nearCampusMesh) {
+        const cycle = (t * 0.55 + sp.phase) % 1.0;
+        sp.mesh.position.set(
+          sp.bx + Math.sin(t * 2.2 + sp.phase) * 0.09,
+          sp.by + cycle * 0.92,
+          sp.bz + Math.cos(t * 1.9 + sp.phase) * 0.09
+        );
+        sp.mesh.scale.setScalar(0.65 + cycle * 1.15);
+      }
+    }
     if (this.deskTopInst) this.deskTopInst.visible = nearCampusMesh;
+    if (this.deskFrameInst) this.deskFrameInst.visible = nearCampusMesh;
     if (this.benchInst) this.benchInst.visible = nearCampusMesh;
+    if (this.benchFrameInst) this.benchFrameInst.visible = nearCampusMesh;
     if (this.fanBladesInst) this.fanBladesInst.visible = nearCampusMesh;
+    if (this.fanHubInst) this.fanHubInst.visible = nearCampusMesh;
     if (this.seatedMeshes) for (const sm of this.seatedMeshes) sm.visible = wantSeated && nearCampusMesh;
     if (this.bagsMesh) this.bagsMesh.visible = wantBags && nearCampusMesh;
     if (this.assemblyMeshes) for (const am of this.assemblyMeshes) am.visible = wantAssembly && nearCampusMesh;
