@@ -841,10 +841,12 @@ export class NPCManager {
         }
         if (inAnimRange) npc.rig.animate('walk', dt, npc.speed);
       } else {
-        npc.pos.lerp(npc.dayPos, dt * 1.5);
-        const rDiff = Math.atan2(Math.sin(npc.rotY - npc.rig.group.rotation.y), Math.cos(npc.rotY - npc.rig.group.rotation.y));
-        npc.rig.group.rotation.y += rDiff * Math.min(1, dt * 4.5);
-        if (inAnimRange) npc.rig.animate(npc.defaultAnim || 'idle', dt, 0);
+        if (visibleNow) {
+          npc.pos.lerp(npc.dayPos, dt * 1.5);
+          const rDiff = Math.atan2(Math.sin(npc.rotY - npc.rig.group.rotation.y), Math.cos(npc.rotY - npc.rig.group.rotation.y));
+          npc.rig.group.rotation.y += rDiff * Math.min(1, dt * 4.5);
+          if (inAnimRange) npc.rig.animate(npc.defaultAnim || 'idle', dt, 0);
+        }
       }
     }
 
@@ -878,10 +880,23 @@ export class NPCManager {
 
     // Update Ambient Road Traffic (yield smoothly + aggressively distance-cull far traffic!)
     const visTrafficSq = 85 * 85;
+    const activeTrafficLogicSq = 145 * 145;
     for (const t of this.traffic) {
       const distSqTr = playerPos ? t.group.position.distanceToSquared(playerPos) : 0;
       const trafficVis = !playerPos || distSqTr <= visTrafficSq;
       if (t.group.visible !== trafficVis) t.group.visible = trafficVis;
+      if (!trafficVis && t.crashTimer <= 0 && distSqTr > activeTrafficLogicSq) {
+        t.pos += t.dir * t.speed * dt;
+        const minB = t.min ?? -240;
+        const maxB = t.max ?? 240;
+        if (t.pos > maxB) t.pos = minB;
+        if (t.pos < minB) t.pos = maxB;
+        const cx = t.axis === 'x' ? t.pos : t.fixed;
+        const cz = t.axis === 'x' ? t.fixed : t.pos;
+        t.group.position.x = cx;
+        t.group.position.z = cz;
+        continue;
+      }
       if (t.honkCooldown > 0) t.honkCooldown = Math.max(0, t.honkCooldown - dt);
       if (t.crashTimer > 0) {
         t.crashTimer -= dt;

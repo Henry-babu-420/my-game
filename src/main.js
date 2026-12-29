@@ -21,7 +21,7 @@ const ROOM_SESSION_TTL_MS = 2 * 60 * 60 * 1000;
 class ChandilGame {
   constructor() {
     this.canvas = document.getElementById('game-canvas');
-    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.flightLookTimer = 0;
     this.trainLookTimer = 0;
@@ -57,8 +57,22 @@ class ChandilGame {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.45, 1650);
 
+    let savedPreset = 'med';
+    let pinnedPreset = false;
+    try {
+      const s = localStorage.getItem('chandil_gfx_preset');
+      if (s === 'low' || s === 'med' || s === 'high') {
+        savedPreset = s;
+        pinnedPreset = true;
+      }
+    } catch { /* ignore */ }
+    this._gfxUserPinned = pinnedPreset;
+    this._autoTuneFrames = 0;
+    this._autoTuneTime = 0;
+    this._autoTuneDone = false;
+
     this.sound = new SoundEngine();
-    this.lighting = new LightingEngine(this.scene, this.renderer, { graphicsMode: 'unified' });
+    this.lighting = new LightingEngine(this.scene, this.renderer, { graphicsPreset: savedPreset });
     this.lighting.setupPostProcessing(this.camera);
     this._camProjScreenMat = new THREE.Matrix4();
     this._camFrustum = new THREE.Frustum();
@@ -73,6 +87,7 @@ class ChandilGame {
     this.hud = new HUDManager();
     this.story = new StoryManager();
     this.npcAI = new NPCDialogueEngine(this.sound);
+    this.applyGraphicsPreset(savedPreset, false);
 
     this.localChar = 'jeet';
     this.playerName = '';
@@ -1670,7 +1685,41 @@ class ChandilGame {
     }
   }
 
+  applyGraphicsPreset(preset, persist = true, showToast = false) {
+    const p = this.lighting.setGraphicsPreset(preset);
+    const budgets = { low: 60, med: 120, high: 160 };
+    this.particles?.setBudget?.(budgets[p] || 120);
+    this._baseCamFar = p === 'low' ? 560 : 1650;
+    if (this.camera && this.camera.far !== this._baseCamFar) {
+      this.camera.far = this._baseCamFar;
+      this.camera.updateProjectionMatrix();
+    }
+    this.hud?.setGfxPresetLabel?.(p);
+    if (persist) {
+      this._gfxUserPinned = true;
+      try { localStorage.setItem('chandil_gfx_preset', p); } catch { /* ignore */ }
+    }
+    if (showToast) {
+      const desc = p === 'low'
+        ? 'GFX: LOW (DPR 1.0 • No Bloom • Fast FPS)'
+        : p === 'high'
+          ? 'GFX: HIGH (Full Bloom • 1536 Shadows)'
+          : 'GFX: MED (Balanced Bloom • 1024 Shadows)';
+      this.hud?.toast?.(desc, 2200);
+    }
+  }
+
   bindUIEvents() {
+    const cycleGfx = () => {
+      const cur = this.lighting.graphicsPreset || 'med';
+      const next = cur === 'low' ? 'med' : cur === 'med' ? 'high' : 'low';
+      this.applyGraphicsPreset(next, true, true);
+    };
+    const gfxBtn = document.getElementById('btn-gfx-preset');
+    const lobbyGfxBtn = document.getElementById('btn-lobby-gfx');
+    if (gfxBtn) gfxBtn.onclick = cycleGfx;
+    if (lobbyGfxBtn) lobbyGfxBtn.onclick = cycleGfx;
+    this.hud?.setGfxPresetLabel?.(this.lighting.graphicsPreset || 'med');
     this.hud.setAmusementRideCallbacks?.({
       onCam: (m) => this.setAmusementCamMode(m),
       onCenter: () => {
@@ -3673,6 +3722,20 @@ class ChandilGame {
       return;
     }
 
+    // Auto-select LOW after initial 2s if unpinned MED averages < 32 FPS on integrated GPUs
+    if (!this._autoTuneDone && !this._gfxUserPinned && this.lighting.graphicsPreset === 'med') {
+      this._autoTuneTime += dt;
+      this._autoTuneFrames += 1;
+      if (this._autoTuneTime >= 2.0) {
+        this._autoTuneDone = true;
+        const avgFps = this._autoTuneFrames / this._autoTuneTime;
+        if (avgFps < 32) {
+          this.applyGraphicsPreset('low', false, false);
+          this.hud?.toast?.(`⚡ Auto-tuned GFX: LOW (${Math.round(avgFps)} FPS) for smooth play`, 2800);
+        }
+      }
+    }
+
     this.updatePlayerAndAI(dt);
     this.map.schoolCampus?.update(dt, this.sky.timeHours, this.player.pos, this.sound, this.hud);
     this.npcs.update(dt, this.sky.isNight(), false, this.player.pos, this.vehicles);
@@ -3801,9 +3864,9 @@ class ChandilGame {
       vhp: vehIdx >= 0 ? Math.round(this.player.vehicle.hp) : 0,
     });
 
-    // HUD & Minimap Update (throttle DOM + 2D minimap redraw to ~12 Hz for zero DOM/GC lag)
+    // HUD & Minimap Update (throttle DOM + cached-canvas minimap blit to ~16 Hz for zero DOM/GC lag)
     this.minimapTimer += dt;
-    if (this.minimapTimer >= 0.08) {
+    if (this.minimapTimer >= 0.06) {
       this.minimapTimer = 0;
       const onlineCount = this.mp.getPeerCount();
       const onlineStr = this.roomMode === 'squad'

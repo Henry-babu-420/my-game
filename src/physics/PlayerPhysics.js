@@ -18,6 +18,7 @@ export class PlayerPhysics {
     this.velZ = 0;
     this._exitCand = new THREE.Vector3();
     this._exitBefore = new THREE.Vector3();
+    this._fxTmp = new THREE.Vector3();
   }
 
   toggleVehicle() {
@@ -222,7 +223,12 @@ export class PlayerPhysics {
           break;
         }
       }
-      g.player.pos.copy(bestPos || v.group.position.clone().add(new THREE.Vector3(isJet ? -5.55 : isFixedWing ? -4.85 : isTruck ? -2.35 : 2.2, 0.25, isTruck ? 2.0 : 0)));
+      if (bestPos) {
+        g.player.pos.copy(bestPos);
+      } else {
+        this._fxTmp.set(isJet ? -5.55 : isFixedWing ? -4.85 : isTruck ? -2.35 : 2.2, 0.25, isTruck ? 2.0 : 0);
+        g.player.pos.copy(v.group.position).add(this._fxTmp);
+      }
       g.player.pos.x = THREE.MathUtils.clamp(g.player.pos.x, -700, 620);
       g.player.pos.z = THREE.MathUtils.clamp(g.player.pos.z, -730, 520);
       const exitWaterLv = g.map.getWaterLevel(g.player.pos.x, g.player.pos.z, g.player.pos.y);
@@ -478,7 +484,17 @@ export class PlayerPhysics {
       : input;
     for (const v of g.vehicles) {
       const isDriver = g.player.vehicle === v && !g.player.isPassenger;
+      if (isDriver || v.remoteControlled || v.driver !== null) {
+        v._settledIdle = false;
+      } else if (v._settledIdle && Math.abs(v.speed) < 0.02 && Math.abs(v.vy || 0) < 0.02 && v.type !== 'boat' && v.type !== 'heli' && v.type !== 'plane' && v.type !== 'jet') {
+        if (!(v.type === 'f1' && (v.boostIntensity > 0.02 || v._f1PopTimer > 0))) {
+          continue;
+        }
+      }
       v.update(dt, isDriver ? lockedInput : input, g.map, g.sky.isNight(), g.particles, g.sound, isDriver);
+      if (!isDriver && !v.remoteControlled && v.driver === null && Math.abs(v.speed) < 0.02 && Math.abs(v.vy || 0) < 0.02 && v.type !== 'boat' && v.type !== 'heli' && v.type !== 'plane' && v.type !== 'jet') {
+        v._settledIdle = true;
+      }
     }
 
     // 2. Resolve solid collisions between all vehicles, traffic cars & NPCs
@@ -1099,7 +1115,8 @@ export class PlayerPhysics {
         g.map.waterPark?.emitWaterRipple?.(g.player.pos.x, g.player.pos.z, 1.65);
         const burst = Math.min(10, 4 + Math.round(impactSpd * 0.45));
         for (let k = 0; k < burst; k++) {
-          g.particles.emitWaterSpray(new THREE.Vector3(g.player.pos.x + (Math.random() - 0.5) * 0.6, waterLevel + 0.05, g.player.pos.z + (Math.random() - 0.5) * 0.6), Math.max(4, impactSpd * 0.6));
+          this._fxTmp.set(g.player.pos.x + (Math.random() - 0.5) * 0.6, waterLevel + 0.05, g.player.pos.z + (Math.random() - 0.5) * 0.6);
+          g.particles.emitWaterSpray(this._fxTmp, Math.max(4, impactSpd * 0.6));
         }
       }
       const bedY = waterLevel > 5.0
@@ -1147,7 +1164,8 @@ export class PlayerPhysics {
             this._wakeTimer = 0;
             g.map.waterPark?.emitWaterRipple?.(g.player.pos.x, g.player.pos.z, swimMoving ? 0.92 : 0.46);
             if (swimMoving) {
-              g.particles.emitWaterSpray(new THREE.Vector3(g.player.pos.x, waterLevel + 0.04, g.player.pos.z), 5);
+              this._fxTmp.set(g.player.pos.x, waterLevel + 0.04, g.player.pos.z);
+              g.particles.emitWaterSpray(this._fxTmp, 5);
               this._swimSplashCd = (this._swimSplashCd || 0) - wakeInt;
               if (this._swimSplashCd <= 0) {
                 this._swimSplashCd = 0.9;
@@ -1161,13 +1179,15 @@ export class PlayerPhysics {
           g.player.bubbleTimer += dt;
           if (g.player.bubbleTimer > 0.16) {
             g.player.bubbleTimer = 0;
-            g.particles.emitScubaBubbles(g.player.pos.clone().add(new THREE.Vector3(0, 1.1, 0)));
+            this._fxTmp.set(g.player.pos.x, g.player.pos.y + 1.1, g.player.pos.z);
+            g.particles.emitScubaBubbles(this._fxTmp);
           }
         }
       }
     } else {
       if (g.player.inWater) {
-        g.particles.emitWaterSpray(new THREE.Vector3(g.player.pos.x, (waterLevel ?? g.player.pos.y) + 0.04, g.player.pos.z), 3);
+        this._fxTmp.set(g.player.pos.x, (waterLevel ?? g.player.pos.y) + 0.04, g.player.pos.z);
+        g.particles.emitWaterSpray(this._fxTmp, 3);
       }
       if (g.player.inWater && onJettyOrDam && input.up) {
         g.player.pos.y = Math.max(g.player.pos.y, 14.95);
@@ -1288,6 +1308,7 @@ export class PlayerPhysics {
       for (let j = i + 1; j < g.vehicles.length; j++) {
         const b = g.vehicles[j];
         if (b.destroyed || b._raceProtectUntilMs > nowMs) continue;
+        if (a._settledIdle && b._settledIdle) continue;
         if (Math.abs(a.group.position.y - b.group.position.y) > 2.2) continue;
         const bHW = b.halfW || 0.90;
         const bHL = b.halfL || 2.15;
@@ -1305,6 +1326,8 @@ export class PlayerPhysics {
           b.group.position.z += hit.nz * hit.overlap * 0.5;
           g.map.resolveHorizontalCollision(a.group.position, Math.min(0.85, aHW), a.group.position.y);
           g.map.resolveHorizontalCollision(b.group.position, Math.min(0.85, bHW), b.group.position.y);
+          a._settledIdle = false;
+          b._settledIdle = false;
 
           const massOf = (type) => (type === 'truck' ? 5.5 : (type === 'suv' || type === 'police') ? 2.4 : type === 'car' ? 1.6 : type === 'auto' ? 0.75 : type === 'bike' ? 0.55 : 0.25);
           const mA = massOf(a.type);
@@ -1413,7 +1436,8 @@ export class PlayerPhysics {
           npc.pos.z += nz * overlap;
           if (Math.abs(v.speed) > 4.5 && npc.knockTimer <= 0) {
             g.npcs.hitNPC(npc, nx, nz, Math.abs(v.speed));
-            g.particles.emitInjury(npc.pos.clone().add(new THREE.Vector3(0, 0.9, 0)));
+            this._fxTmp.set(npc.pos.x, npc.pos.y + 0.9, npc.pos.z);
+      g.particles.emitInjury(this._fxTmp);
             g.sound.playCrash(0.6);
             v.speed *= 0.65;
             if (g.player.vehicle === v) {

@@ -1,7 +1,101 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-function querySegHeight(segs, x, z, halfW) {
+function buildSegSpatialGrid(segs, pad = 24, cellSize = 64) {
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  const buckets = new Map();
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
+    const sMinX = Math.min(s.x0, s.x1) - pad;
+    const sMaxX = Math.max(s.x0, s.x1) + pad;
+    const sMinZ = Math.min(s.z0, s.z1) - pad;
+    const sMaxZ = Math.max(s.z0, s.z1) + pad;
+    if (sMinX < minX) minX = sMinX;
+    if (sMaxX > maxX) maxX = sMaxX;
+    if (sMinZ < minZ) minZ = sMinZ;
+    if (sMaxZ > maxZ) maxZ = sMaxZ;
+    const gx0 = Math.floor(sMinX / cellSize);
+    const gx1 = Math.floor(sMaxX / cellSize);
+    const gz0 = Math.floor(sMinZ / cellSize);
+    const gz1 = Math.floor(sMaxZ / cellSize);
+    for (let gx = gx0; gx <= gx1; gx++) {
+      for (let gz = gz0; gz <= gz1; gz++) {
+        const key = `${gx},${gz}`;
+        let list = buckets.get(key);
+        if (!list) { list = []; buckets.set(key, list); }
+        list.push(i);
+      }
+    }
+  }
+  return {
+    cellSize,
+    minX,
+    maxX,
+    minZ,
+    maxZ,
+    buckets,
+    seen: new Int32Array(segs.length),
+    stamp: 0,
+  };
+}
+
+function querySegHeight(segs, x, z, halfW, grid = null, hint = null) {
+  if (grid) {
+    if (x < grid.minX - halfW || x > grid.maxX + halfW || z < grid.minZ - halfW || z > grid.maxZ + halfW) return -1;
+    // Fast-path warm segment hint (e.g. last frame's closest segment)
+    if (hint && hint.idx >= 0 && hint.idx < segs.length) {
+      const s = segs[hint.idx];
+      const vx = s.x1 - s.x0;
+      const vz = s.z1 - s.z0;
+      const lenSq = vx * vx + vz * vz;
+      const u = lenSq > 0.001 ? THREE.MathUtils.clamp(((x - s.x0) * vx + (z - s.z0) * vz) / lenSq, 0, 1) : 0;
+      const d = Math.hypot(x - (s.x0 + u * vx), z - (s.z0 + u * vz));
+      if (d < halfW * 0.65) {
+        return s.y0 + u * (s.y1 - s.y0);
+      }
+    }
+    const cs = grid.cellSize;
+    const gx0 = Math.floor((x - halfW) / cs);
+    const gx1 = Math.floor((x + halfW) / cs);
+    const gz0 = Math.floor((z - halfW) / cs);
+    const gz1 = Math.floor((z + halfW) / cs);
+    const stamp = ++grid.stamp;
+    const seen = grid.seen;
+    let bestD = halfW;
+    let bestY = -1;
+    let bestIdx = -1;
+    for (let gx = gx0; gx <= gx1; gx++) {
+      for (let gz = gz0; gz <= gz1; gz++) {
+        const list = grid.buckets.get(`${gx},${gz}`);
+        if (!list) continue;
+        for (let b = 0; b < list.length; b++) {
+          const i = list[b];
+          if (seen[i] === stamp) continue;
+          seen[i] = stamp;
+          const s = segs[i];
+          const minX = Math.min(s.x0, s.x1) - halfW;
+          const maxX = Math.max(s.x0, s.x1) + halfW;
+          if (x < minX || x > maxX) continue;
+          const minZ = Math.min(s.z0, s.z1) - halfW;
+          const maxZ = Math.max(s.z0, s.z1) + halfW;
+          if (z < minZ || z > maxZ) continue;
+          const vx = s.x1 - s.x0;
+          const vz = s.z1 - s.z0;
+          const lenSq = vx * vx + vz * vz;
+          const u = lenSq > 0.001 ? THREE.MathUtils.clamp(((x - s.x0) * vx + (z - s.z0) * vz) / lenSq, 0, 1) : 0;
+          const d = Math.hypot(x - (s.x0 + u * vx), z - (s.z0 + u * vz));
+          if (d < bestD) {
+            bestD = d;
+            bestY = s.y0 + u * (s.y1 - s.y0);
+            bestIdx = i;
+          }
+        }
+      }
+    }
+    if (hint && bestIdx >= 0) hint.idx = bestIdx;
+    return bestY;
+  }
+
   let bestD = halfW;
   let bestY = -1;
   for (let i = 0; i < segs.length; i++) {
@@ -138,13 +232,13 @@ export function createSeamlessHighwayMaterialSet(isF1 = false) {
   const mapTex = new THREE.CanvasTexture(colCanvas);
   mapTex.wrapS = THREE.ClampToEdgeWrapping;
   mapTex.wrapT = THREE.RepeatWrapping;
-  mapTex.anisotropy = 8;
+  mapTex.anisotropy = 4;
   mapTex.colorSpace = THREE.SRGBColorSpace;
 
   const roughTex = new THREE.CanvasTexture(rghCanvas);
   roughTex.wrapS = THREE.ClampToEdgeWrapping;
   roughTex.wrapT = THREE.RepeatWrapping;
-  roughTex.anisotropy = 8;
+  roughTex.anisotropy = 4;
 
   return new THREE.MeshStandardMaterial({
     map: mapTex,
@@ -396,7 +490,8 @@ function createTunnelRockOverburdenGeo(pts, innerSpan = 26.0, outerSpan = 56.0, 
         const a1 = a0 + 1;
         const b0 = (i + 1) * ringVerts + a;
         const b1 = b0 + 1;
-        indices.push(a0, b0, a1, a1, b0, b1);
+        // Outward (+Y) winding so FrontSide rock shell renders cleanly with 50% less overdraw!
+        indices.push(a0, a1, b0, a1, b1, b0);
       }
     }
   }
@@ -512,17 +607,32 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
   pushSegs(loopPts, loopSegs);
   pushSegs(westConnPts, westConnSegs);
   pushSegs(eastConnPts, eastConnSegs);
+  const loopGrid = buildSegSpatialGrid(loopSegs, 36, 64);
+  const westConnGrid = buildSegSpatialGrid(westConnSegs, 30, 64);
+  const eastConnGrid = buildSegSpatialGrid(eastConnSegs, 30, 64);
+  const _hintLoop = { idx: -1 };
+  const _hintWest = { idx: -1 };
+  const _hintEast = { idx: -1 };
 
   // 1. Seamless Asphalt Ribbons (loopMesh sits slightly higher at +0.036m so F1 through-lanes stay continuous!)
-  const loopMesh = new THREE.Mesh(buildRibbonGeo(loopPts, f1Width, 1 / 22, true, 0.036), map._f1CircuitMat);
+  const loopGeo = buildRibbonGeo(loopPts, f1Width, 1 / 22, true, 0.036);
+  loopGeo.computeBoundingSphere();
+  const loopMesh = new THREE.Mesh(loopGeo, map._f1CircuitMat);
+  loopMesh.castShadow = false;
   loopMesh.receiveShadow = true;
   scene.add(loopMesh);
 
-  const westConnMesh = new THREE.Mesh(buildRibbonGeo(westConnPts, connWidth, 1 / 20, false, 0.030), map._f1HighwayMat);
+  const westConnGeo = buildRibbonGeo(westConnPts, connWidth, 1 / 20, false, 0.030);
+  westConnGeo.computeBoundingSphere();
+  const westConnMesh = new THREE.Mesh(westConnGeo, map._f1HighwayMat);
+  westConnMesh.castShadow = false;
   westConnMesh.receiveShadow = true;
   scene.add(westConnMesh);
 
-  const eastConnMesh = new THREE.Mesh(buildRibbonGeo(eastConnPts, connWidth, 1 / 20, false, 0.030), map._f1HighwayMat);
+  const eastConnGeo = buildRibbonGeo(eastConnPts, connWidth, 1 / 20, false, 0.030);
+  eastConnGeo.computeBoundingSphere();
+  const eastConnMesh = new THREE.Mesh(eastConnGeo, map._f1HighwayMat);
+  eastConnMesh.castShadow = false;
   eastConnMesh.receiveShadow = true;
   scene.add(eastConnMesh);
 
@@ -673,7 +783,10 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     metalness: 0.04,
   });
   if (concreteParts.length) {
-    const m = new THREE.Mesh(mergeGeometries(concreteParts, false), concreteMat);
+    const cg = mergeGeometries(concreteParts, false);
+    cg.computeBoundingSphere();
+    const m = new THREE.Mesh(cg, concreteMat);
+    m.castShadow = false;
     m.receiveShadow = true;
     scene.add(m);
     for (const g of concreteParts) g.dispose();
@@ -681,7 +794,10 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
 
   const kerbMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0.02 });
   if (kerbParts.length) {
-    const km = new THREE.Mesh(mergeGeometries(kerbParts, false), kerbMat);
+    const kg = mergeGeometries(kerbParts, false);
+    kg.computeBoundingSphere();
+    const km = new THREE.Mesh(kg, kerbMat);
+    km.castShadow = false;
     km.receiveShadow = true;
     scene.add(km);
     for (const g of kerbParts) g.dispose();
@@ -786,7 +902,7 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     normalMap: map.textures.rockNormalTex,
     roughnessMap: map.textures.rockRoughnessTex,
     roughness: 0.92,
-    side: THREE.DoubleSide,
+    side: THREE.FrontSide,
   });
   const portalMat = new THREE.MeshStandardMaterial({
     color: 0x868c94,
@@ -821,12 +937,18 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
       }
     }
     // Inner concrete vault (8.6m high, 25m wide)
-    const vaultMesh = new THREE.Mesh(createTunnelVaultGeo(tPts, 25.0, 8.6), tunnelVaultMat);
+    const vaultGeo = createTunnelVaultGeo(tPts, 25.0, 8.6);
+    vaultGeo.computeBoundingSphere();
+    const vaultMesh = new THREE.Mesh(vaultGeo, tunnelVaultMat);
+    vaultMesh.castShadow = false;
     vaultMesh.receiveShadow = true;
     scene.add(vaultMesh);
 
-    // Hollow 3D hillside rock overburden arching over the vault (never blocks the road!)
-    const rockShell = new THREE.Mesh(createTunnelRockOverburdenGeo(tPts, 27.6, 60.0, 19.8), rockOverMat);
+    // Hollow 3D hillside rock overburden arching over the vault (FrontSide + frustum culled!)
+    const rockGeo = createTunnelRockOverburdenGeo(tPts, 27.6, 60.0, 19.8);
+    rockGeo.computeBoundingSphere();
+    const rockShell = new THREE.Mesh(rockGeo, rockOverMat);
+    rockShell.castShadow = false;
     rockShell.receiveShadow = true;
     scene.add(rockShell);
 
@@ -917,7 +1039,7 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     const tex = new THREE.CanvasTexture(c);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
-    tex.anisotropy = 8;
+    tex.anisotropy = 4;
     tex.colorSpace = THREE.SRGBColorSpace;
     return new THREE.MeshStandardMaterial({
       map: tex,
@@ -963,7 +1085,9 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     geo.setIndex(idx);
     geo.computeVertexNormals();
+    geo.computeBoundingSphere();
     const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = false;
     mesh.receiveShadow = true;
     scene.add(mesh);
 
@@ -1192,7 +1316,7 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     { id: 'S3', name: 'NW Dam Ridge Tunnel', x: -286, z: -675, r: 22 },
     { id: 'S4', name: 'NE Dalma Tunnel', x: 195, z: -675, r: 22 },
   ];
-  const speedTrap = { x: 520, z: -20, r: 20 };
+  const speedTrap = { x: 520, z: 18, r: 20 };
   let bestLapMs = 0;
   try {
     const saved = Number(localStorage.getItem('chandil_f1_best_ms'));
@@ -1213,19 +1337,40 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
   const loopLen = Math.max(1, loopCurve.getLength());
   const ARC_SAMPLES = 400;
   const arcPts = new Array(ARC_SAMPLES);
+  const arcGrid = new Map();
+  const ARC_CELL = 80;
   for (let i = 0; i < ARC_SAMPLES; i++) {
-    arcPts[i] = loopCurve.getPointAt(i / ARC_SAMPLES);
+    const pt = loopCurve.getPointAt(i / ARC_SAMPLES);
+    arcPts[i] = pt;
+    const key = `${Math.floor(pt.x / ARC_CELL)},${Math.floor(pt.z / ARC_CELL)}`;
+    let list = arcGrid.get(key);
+    if (!list) { list = []; arcGrid.set(key, list); }
+    list.push(i);
   }
   const findClosestLoopU = (px, pz) => {
-    let bestI = 0;
+    let bestI = -1;
     let bestD2 = Infinity;
-    for (let i = 0; i < ARC_SAMPLES; i++) {
-      const dx = arcPts[i].x - px;
-      const dz = arcPts[i].z - pz;
-      const d2 = dx * dx + dz * dz;
-      if (d2 < bestD2) {
-        bestD2 = d2;
-        bestI = i;
+    const cx = Math.floor(px / ARC_CELL);
+    const cz = Math.floor(pz / ARC_CELL);
+    for (let gx = cx - 1; gx <= cx + 1; gx++) {
+      for (let gz = cz - 1; gz <= cz + 1; gz++) {
+        const list = arcGrid.get(`${gx},${gz}`);
+        if (!list) continue;
+        for (let k = 0; k < list.length; k++) {
+          const i = list[k];
+          const dx = arcPts[i].x - px;
+          const dz = arcPts[i].z - pz;
+          const d2 = dx * dx + dz * dz;
+          if (d2 < bestD2) { bestD2 = d2; bestI = i; }
+        }
+      }
+    }
+    if (bestI < 0) {
+      for (let i = 0; i < ARC_SAMPLES; i++) {
+        const dx = arcPts[i].x - px;
+        const dz = arcPts[i].z - pz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bestD2) { bestD2 = d2; bestI = i; }
       }
     }
     let bestU = bestI / ARC_SAMPLES;
@@ -1262,15 +1407,15 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     return { x: gx, y: gy, z: gz, yaw: Math.atan2(tang.x, tang.z), u };
   };
 
-  // Straight-Road Glowing Boost Pads & High-Risk DRS Dare Zones (2 low-draw-call InstancedMeshes!)
+  // Straight-Road Glowing Boost Pads & High-Risk DRS Dare Zones (positioned strictly before braking zones & after chicane exits!)
   const boostPadSpecs = [
-    { name: 'East Straight S/F', x: 520, z: -105, lateral: 0.0, isDare: false },
-    { name: 'East Trap DRS Dare', x: 520, z: -30, lateral: 4.2, isDare: true },
-    { name: 'East Tunnel Exit', x: 520, z: 230, lateral: -3.6, isDare: false },
+    { name: 'East Straight S/F', x: 520, z: -118, lateral: 0.0, isDare: false },
+    { name: 'East Trap DRS Dare', x: 520, z: 195, lateral: 4.2, isDare: true },
+    { name: 'East Tunnel Exit', x: 520, z: 275, lateral: -3.6, isDare: false },
     { name: 'South Valley Straight', x: 200, z: 465, lateral: 0.0, isDare: false },
     { name: 'South Ridge DRS Dare', x: -230, z: 465, lateral: -4.2, isDare: true },
-    { name: 'West Canyon Straight', x: -635, z: 205, lateral: 3.4, isDare: false },
-    { name: 'West Dam Straight', x: -635, z: -35, lateral: 0.0, isDare: false },
+    { name: 'West Canyon Straight', x: -635, z: 185, lateral: 3.4, isDare: false },
+    { name: 'West Dam Straight', x: -635, z: -155, lateral: 0.0, isDare: false },
     { name: 'NW Hairpin DRS Dare', x: -635, z: -435, lateral: -4.2, isDare: true },
     { name: 'North Dam Straight', x: -95, z: -675, lateral: 0.0, isDare: false },
     { name: 'NE Chicane DRS Dare', x: 335, z: -675, lateral: 4.2, isDare: true },
@@ -1348,17 +1493,405 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     scene.add(drsInst);
   }
 
+  // 8. Realistic F1 Alternating Left <-> Right Chicanes on BOTH Main Straights (low draw calls, clear >= 9.5m gates!)
+  // sideSign = -1 anchors barrier to Driver's RIGHT (-rx) leaving open LEFT corridor; +1 anchors to LEFT (+rx) leaving open RIGHT corridor
+  const chicaneSpecs = [
+    { id: 'E1', groupName: 'East Straight Chicane', x: 520, z: -44, sideSign: -1 }, // Flick Left (+X)
+    { id: 'E2', groupName: 'East Straight Chicane', x: 520, z: -10, sideSign: 1 },  // Flick Right (-X)
+    { id: 'W1', groupName: 'West Back Straight Chicane', x: -635, z: 10, sideSign: 1 },   // Flick Right (+X)
+    { id: 'W2', groupName: 'West Back Straight Chicane', x: -635, z: -24, sideSign: -1 }, // Flick Left (-X)
+    { id: 'W3', groupName: 'West Back Straight Chicane', x: -635, z: -58, sideSign: 1 },  // Flick Right -> Exit
+  ];
+
+  const chicaneObstacles = [];
+  const chicaneBarrierParts = [];
+  const chicaneKerbParts = [];
+  const tyreTransforms = [];
+  const bollardTransforms = [];
+  const brakePostTransforms = [];
+
+  for (const cs of chicaneSpecs) {
+    const u = findClosestLoopU(cs.x, cs.z);
+    const pose = getPoseAtU(u, 0);
+    const tang = loopCurve.getTangentAt(u);
+    tang.y = 0;
+    if (tang.lengthSq() > 1e-6) tang.normalize();
+    else tang.set(0, 0, cs.z >= -60 && cs.x > 0 ? 1 : -1);
+    const tx = tang.x;
+    const tz = tang.z;
+    const rx = tang.z;   // Driver's Left
+    const rz = -tang.x;
+    const yaw = Math.atan2(tx, tz);
+    const cq = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0));
+
+    // Anchor at outer guardrail (+-11.05m) and protrude past center to -+0.78m + 0.72m tyre nose = -+1.50m (9.50m clear gap!)
+    const wallEdgeLat = cs.sideSign * 11.05;
+    const innerEdgeLat = -cs.sideSign * 0.78;
+    const rectMinLat = Math.min(wallEdgeLat, innerEdgeLat);
+    const rectMaxLat = Math.max(wallEdgeLat, innerEdgeLat);
+    const tyreR = 0.72;
+    const tipLat = innerEdgeLat - cs.sideSign * tyreR; // -+1.50m
+    const halfDepth = 1.15;
+    const bodySpan = rectMaxLat - rectMinLat; // ~11.83m
+
+    // 7 alternating Red & White FIA Tecpro padded ribs + dark plinth & top safety rail
+    const segCount = 7;
+    const segW = bodySpan / segCount;
+    for (let s = 0; s < segCount; s++) {
+      const segLat = rectMinLat + (s + 0.5) * segW;
+      const sx = pose.x + rx * segLat;
+      const sz = pose.z + rz * segLat;
+      const col = s % 2 === 0 ? 0xdc2626 : 0xf8fafc;
+      pushColoredBox(chicaneBarrierParts, segW + 0.02, 0.96, 2.24, col, cq, sx, pose.y + 0.60, sz);
+      pushColoredBox(chicaneBarrierParts, segW + 0.02, 0.16, 2.38, 0x334155, cq, sx, pose.y + 0.08, sz);
+      pushColoredBox(chicaneBarrierParts, segW + 0.02, 0.12, 2.34, s % 2 === 0 ? 0xf8fafc : 0xdc2626, cq, sx, pose.y + 1.14, sz);
+    }
+
+    // Twin slim steel pylons mounting the bidirectional directional chevron arrow board cleanly above the island
+    const boardLat = (rectMinLat + rectMaxLat) * 0.5;
+    const bx = pose.x + rx * boardLat;
+    const bz = pose.z + rz * boardLat;
+    pushColoredBox(chicaneBarrierParts, 0.14, 1.45, 0.14, 0x334155, cq, bx + rx * -1.4, pose.y + 1.45, bz + rz * -1.4);
+    pushColoredBox(chicaneBarrierParts, 0.14, 1.45, 0.14, 0x334155, cq, bx + rx * 1.4, pose.y + 1.45, bz + rz * 1.4);
+
+    // Bidirectional high-contrast chevron arrow board (NEVER mirrored: forward traffic sees open gap direction; reverse traffic sees opposite!)
+    const gapIsLeftFwd = cs.sideSign < 0;
+    const fwdTitle = gapIsLeftFwd ? '<<<  CHICANE LEFT  <<<' : '>>>  CHICANE RIGHT  >>>';
+    const fwdSub = gapIsLeftFwd ? 'KEEP LEFT • 9.5m RACING GATE' : 'KEEP RIGHT • 9.5m RACING GATE';
+    const revTitle = gapIsLeftFwd ? '>>>  CHICANE RIGHT  >>>' : '<<<  CHICANE LEFT  <<<';
+    const revSub = gapIsLeftFwd ? 'KEEP RIGHT • 9.5m RACING GATE' : 'KEEP LEFT • 9.5m RACING GATE';
+    addBackedSign(
+      map,
+      fwdTitle,
+      fwdSub,
+      bx - tx * 0.09,
+      pose.y + 2.02,
+      bz - tz * 0.09,
+      4.9,
+      1.18,
+      yaw + Math.PI,
+      gapIsLeftFwd ? '#b91c1c' : '#1d4ed8',
+      revTitle,
+      revSub
+    );
+
+    // Rounded black/red rubber tyre-stack impact nose facing oncoming traffic at inner tip
+    const tyreX = pose.x + rx * innerEdgeLat;
+    const tyreZ = pose.z + rz * innerEdgeLat;
+    tyreTransforms.push({ x: tyreX, y: pose.y, z: tyreZ, r: tyreR });
+
+    // Visual non-blocking flexible orange/white apex bollard cones right off the rounded nose tip
+    for (const bs of [-0.95, 0.95]) {
+      bollardTransforms.push({
+        x: pose.x + rx * (tipLat - cs.sideSign * 0.35) + tx * bs,
+        y: pose.y,
+        z: pose.z + rz * (tipLat - cs.sideSign * 0.35) + tz * bs,
+      });
+    }
+
+    // Flush sloped F1 red/white apex rumble kerbs tucked on the racing edge around the nose (+0.035m, zero flip!)
+    const kerbLat = tipLat - cs.sideSign * 0.45;
+    for (let k = -2; k <= 2; k++) {
+      const kCol = Math.abs(k) % 2 === 0 ? 0xdc2626 : 0xf8fafc;
+      pushColoredBox(
+        chicaneKerbParts,
+        0.78,
+        0.06,
+        1.15,
+        kCol,
+        cq,
+        pose.x + rx * kerbLat + tx * (k * 1.18),
+        pose.y + 0.035,
+        pose.z + rz * kerbLat + tz * (k * 1.18)
+      );
+    }
+
+    chicaneObstacles.push({
+      id: cs.id,
+      groupName: cs.groupName,
+      cx: pose.x,
+      cy: pose.y,
+      cz: pose.z,
+      u: pose.u,
+      tx,
+      tz,
+      rx,
+      rz,
+      sideSign: cs.sideSign,
+      rectMinLat,
+      rectMaxLat,
+      tipLat,
+      halfDepth,
+      tyreX,
+      tyreZ,
+      tyreR,
+      openGapMeters: Number((11.0 - Math.abs(tipLat)).toFixed(2)),
+    });
+  }
+
+  // Merge chicane barriers & kerbs cleanly (castShadow = false on low stripes/kerbs for low-end PC FPS)
+  if (chicaneBarrierParts.length) {
+    const chMesh = new THREE.Mesh(mergeGeometries(chicaneBarrierParts, false), kerbMat);
+    chMesh.receiveShadow = true;
+    chMesh.castShadow = false;
+    scene.add(chMesh);
+    for (const g of chicaneBarrierParts) g.dispose();
+  }
+  if (chicaneKerbParts.length) {
+    const ckMesh = new THREE.Mesh(mergeGeometries(chicaneKerbParts, false), kerbMat);
+    ckMesh.receiveShadow = true;
+    ckMesh.castShadow = false;
+    scene.add(ckMesh);
+    for (const g of chicaneKerbParts) g.dispose();
+  }
+
+  // Instanced stacked FIA black/red rubber tyres at each chicane nose (3 tyres per stack -> 2 InstancedMeshes)
+  if (tyreTransforms.length) {
+    const blkTyreMat = new THREE.MeshStandardMaterial({ color: 0x16191f, roughness: 0.88, metalness: 0.04 });
+    const redTyreMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.72, metalness: 0.04 });
+    const tyreGeo = new THREE.CylinderGeometry(0.72, 0.72, 0.38, 14);
+    const blkInst = new THREE.InstancedMesh(tyreGeo, blkTyreMat, tyreTransforms.length * 2);
+    const redInst = new THREE.InstancedMesh(tyreGeo, redTyreMat, tyreTransforms.length);
+    blkInst.castShadow = false;
+    redInst.castShadow = false;
+    let bi = 0;
+    for (let i = 0; i < tyreTransforms.length; i++) {
+      const t = tyreTransforms[i];
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.position.set(t.x, t.y + 0.20, t.z);
+      dummy.updateMatrix();
+      blkInst.setMatrixAt(bi++, dummy.matrix);
+
+      dummy.position.set(t.x, t.y + 0.59, t.z);
+      dummy.updateMatrix();
+      redInst.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(t.x, t.y + 0.98, t.z);
+      dummy.updateMatrix();
+      blkInst.setMatrixAt(bi++, dummy.matrix);
+    }
+    blkInst.instanceMatrix.needsUpdate = true;
+    redInst.instanceMatrix.needsUpdate = true;
+    blkInst.computeBoundingSphere();
+    redInst.computeBoundingSphere();
+    scene.add(blkInst, redInst);
+  }
+
+  // Visual non-blocking orange/white apex bollard cones
+  if (bollardTransforms.length) {
+    const bolGeo = new THREE.CylinderGeometry(0.085, 0.125, 0.86, 8);
+    const bolMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.45 });
+    const colGeo = new THREE.CylinderGeometry(0.095, 0.105, 0.24, 8);
+    const colMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0xffffff, emissiveIntensity: 0.18, roughness: 0.35 });
+    const bolInst = new THREE.InstancedMesh(bolGeo, bolMat, bollardTransforms.length);
+    const colInst = new THREE.InstancedMesh(colGeo, colMat, bollardTransforms.length);
+    bolInst.castShadow = false;
+    colInst.castShadow = false;
+    for (let i = 0; i < bollardTransforms.length; i++) {
+      const b = bollardTransforms[i];
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.position.set(b.x, b.y + 0.43, b.z);
+      dummy.updateMatrix();
+      bolInst.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(b.x, b.y + 0.62, b.z);
+      dummy.updateMatrix();
+      colInst.setMatrixAt(i, dummy.matrix);
+    }
+    bolInst.instanceMatrix.needsUpdate = true;
+    colInst.instanceMatrix.needsUpdate = true;
+    bolInst.computeBoundingSphere();
+    colInst.computeBoundingSphere();
+    scene.add(bolInst, colInst);
+  }
+
+  // 150 / 100 / 50 Braking Distance Marker Boards strictly OUTSIDE outer guardrails before each Chicane entry
+  const entryChicanes = [chicaneObstacles[0], chicaneObstacles[2]]; // E1 and W1
+  for (const ec of entryChicanes) {
+    for (const distM of [150, 100, 50]) {
+      const bPose = getPoseAtU(ec.u - distM / loopLen, 0);
+      const bTang = loopCurve.getTangentAt(bPose.u);
+      bTang.y = 0;
+      if (bTang.lengthSq() > 1e-6) bTang.normalize();
+      const bRx = bTang.z;
+      const bRz = -bTang.x;
+      const bYaw = Math.atan2(bTang.x, bTang.z);
+      for (const side of [-1, 1]) {
+        const mx = bPose.x + bRx * (side * 12.65);
+        const mz = bPose.z + bRz * (side * 12.65);
+        brakePostTransforms.push({ x: mx, y: bPose.y, z: mz });
+        addBackedSign(
+          map,
+          `${distM}m`,
+          'CHICANE BRAKING',
+          mx,
+          bPose.y + 2.35,
+          mz,
+          1.85,
+          1.25,
+          bYaw + Math.PI,
+          '#0f172a'
+        );
+      }
+    }
+  }
+  if (brakePostTransforms.length) {
+    const bpGeo = new THREE.CylinderGeometry(0.08, 0.09, 2.4, 6);
+    const bpMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7, metalness: 0.4 });
+    const bpInst = new THREE.InstancedMesh(bpGeo, bpMat, brakePostTransforms.length);
+    bpInst.castShadow = false;
+    for (let i = 0; i < brakePostTransforms.length; i++) {
+      const bp = brakePostTransforms[i];
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.position.set(bp.x, bp.y + 1.2, bp.z);
+      dummy.updateMatrix();
+      bpInst.setMatrixAt(i, dummy.matrix);
+    }
+    bpInst.instanceMatrix.needsUpdate = true;
+    bpInst.computeBoundingSphere();
+    scene.add(bpInst);
+  }
+
+  let chicaneMinX = Infinity, chicaneMaxX = -Infinity, chicaneMinZ = Infinity, chicaneMaxZ = -Infinity;
+  for (let i = 0; i < chicaneObstacles.length; i++) {
+    const ch = chicaneObstacles[i];
+    if (ch.cx - 16 < chicaneMinX) chicaneMinX = ch.cx - 16;
+    if (ch.cx + 16 > chicaneMaxX) chicaneMaxX = ch.cx + 16;
+    if (ch.cz - 16 < chicaneMinZ) chicaneMinZ = ch.cz - 16;
+    if (ch.cz + 16 > chicaneMaxZ) chicaneMaxZ = ch.cz + 16;
+  }
+
+  let tunMinX = Infinity, tunMaxX = -Infinity, tunMinZ = Infinity, tunMaxZ = -Infinity;
+  for (let i = 0; i < tunnelBoxes.length; i++) {
+    const tb = tunnelBoxes[i];
+    if (tb.minX < tunMinX) tunMinX = tb.minX;
+    if (tb.maxX > tunMaxX) tunMaxX = tb.maxX;
+    if (tb.minZ < tunMinZ) tunMinZ = tb.minZ;
+    if (tb.maxZ > tunMaxZ) tunMaxZ = tb.maxZ;
+  }
+
+  const lastChicaneHit = {
+    active: false,
+    nx: 0,
+    nz: 0,
+    isTyre: false,
+    openDirX: 0,
+    openDirZ: 0,
+  };
+
+  const resolveChicaneCollisions = (pos, radius = 0.75, y = 0) => {
+    if (pos.x + radius < chicaneMinX || pos.x - radius > chicaneMaxX || pos.z + radius < chicaneMinZ || pos.z - radius > chicaneMaxZ) {
+      return false;
+    }
+    let hit = false;
+    for (let i = 0; i < chicaneObstacles.length; i++) {
+      const ch = chicaneObstacles[i];
+      if (y + 1.6 <= ch.cy - 0.5 || y >= ch.cy + 2.2) continue;
+      const dx = pos.x - ch.cx;
+      const dz = pos.z - ch.cz;
+      if (dx * dx + dz * dz > (13.6 + radius) * (13.6 + radius)) continue;
+
+      // 1. Rounded inner rubber tyre stack nose (smooth circular bevel deflection!)
+      const tdx = pos.x - ch.tyreX;
+      const tdz = pos.z - ch.tyreZ;
+      const minTyreDist = ch.tyreR + radius;
+      const tDistSq = tdx * tdx + tdz * tdz;
+      if (tDistSq < minTyreDist * minTyreDist) {
+        const tDist = Math.sqrt(tDistSq);
+        let nx = 0;
+        let nz = 0;
+        if (tDist > 0.001) {
+          nx = tdx / tDist;
+          nz = tdz / tDist;
+        } else {
+          nx = -ch.sideSign * ch.rx;
+          nz = -ch.sideSign * ch.rz;
+        }
+        const push = minTyreDist - tDist;
+        pos.x += nx * push;
+        pos.z += nz * push;
+        lastChicaneHit.active = true;
+        lastChicaneHit.nx = nx;
+        lastChicaneHit.nz = nz;
+        lastChicaneHit.isTyre = true;
+        lastChicaneHit.openDirX = -ch.sideSign * ch.rx;
+        lastChicaneHit.openDirZ = -ch.sideSign * ch.rz;
+        hit = true;
+      }
+
+      // 2. Main Tecpro padded rectangular body in local tangent/lateral frame
+      const ldx = pos.x - ch.cx;
+      const ldz = pos.z - ch.cz;
+      const s = ldx * ch.tx + ldz * ch.tz;
+      const lat = ldx * ch.rx + ldz * ch.rz;
+      const cs = THREE.MathUtils.clamp(s, -ch.halfDepth, ch.halfDepth);
+      const clat = THREE.MathUtils.clamp(lat, ch.rectMinLat, ch.rectMaxLat);
+      const ds = s - cs;
+      const dlat = lat - clat;
+      const dSq = ds * ds + dlat * dlat;
+      if (dSq < radius * radius) {
+        let pS = 0;
+        let pLat = 0;
+        if (dSq > 1e-6) {
+          const d = Math.sqrt(dSq);
+          const push = radius - d;
+          pS = (ds / d) * push;
+          pLat = (dlat / d) * push;
+        } else {
+          const distFront = ch.halfDepth + s + radius;
+          const distBack = ch.halfDepth - s + radius;
+          const distTip = Math.abs(lat - (-ch.sideSign * 0.78)) + radius;
+          if (distTip < Math.min(distFront, distBack)) {
+            pLat = -ch.sideSign * distTip;
+          } else if (s <= 0) {
+            pS = -distFront;
+          } else {
+            pS = distBack;
+          }
+        }
+        const pushX = ch.tx * pS + ch.rx * pLat;
+        const pushZ = ch.tz * pS + ch.rz * pLat;
+        pos.x += pushX;
+        pos.z += pushZ;
+        const pLen = Math.hypot(pushX, pushZ) || 1;
+        lastChicaneHit.active = true;
+        lastChicaneHit.nx = pushX / pLen;
+        lastChicaneHit.nz = pushZ / pLen;
+        lastChicaneHit.isTyre = false;
+        lastChicaneHit.openDirX = -ch.sideSign * ch.rx;
+        lastChicaneHit.openDirZ = -ch.sideSign * ch.rz;
+        hit = true;
+      }
+    }
+    return hit;
+  };
+
   return {
     loopSegs,
     westConnSegs,
     eastConnSegs,
+    loopGrid,
+    westConnGrid,
+    eastConnGrid,
+    queryLoopHeight: (x, z, hw = 11.4) => querySegHeight(loopSegs, x, z, hw, loopGrid, _hintLoop),
+    queryWestConnHeight: (x, z, hw = 8.4) => querySegHeight(westConnSegs, x, z, hw, westConnGrid, _hintWest),
+    queryEastConnHeight: (x, z, hw = 8.4) => querySegHeight(eastConnSegs, x, z, hw, eastConnGrid, _hintEast),
     tunnelBoxes,
     placementObstacles,
+    chicaneObstacles,
     checkpoints,
     speedTrap,
     boostPads,
     loopLength: loopLen,
     sfU,
+    consumeChicaneHit() {
+      if (!lastChicaneHit.active) return null;
+      lastChicaneHit.active = false;
+      return lastChicaneHit;
+    },
+    resolveChicaneCollisions,
     updateBoostPadGlow(nowSec = performance.now() * 0.001) {
       padMat.opacity = 0.78 + Math.sin(nowSec * 6.0) * 0.16;
     },
@@ -1418,7 +1951,7 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
         if (lapState.active) lapState.active = false;
         return;
       }
-      const onLoop = querySegHeight(loopSegs, playerPos.x, playerPos.z, 15.0) >= 0;
+      const onLoop = querySegHeight(loopSegs, playerPos.x, playerPos.z, 15.0, loopGrid, _hintLoop) >= 0;
       const driving = Boolean(vehicle && vehicle.type !== 'plane' && vehicle.type !== 'jet' && vehicle.type !== 'heli');
       const nowMs = performance.now();
 
@@ -1503,49 +2036,62 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
       let bestD = 999;
       let bestY = 0;
       let bestHW = 11.0;
-      const scan = (segs, hw) => {
-        for (let i = 0; i < segs.length; i++) {
-          const s = segs[i];
-          const minX = Math.min(s.x0, s.x1) - 70;
-          const maxX = Math.max(s.x0, s.x1) + 70;
-          if (x < minX || x > maxX) continue;
-          const minZ = Math.min(s.z0, s.z1) - 70;
-          const maxZ = Math.max(s.z0, s.z1) + 70;
-          if (z < minZ || z > maxZ) continue;
-          const vx = s.x1 - s.x0;
-          const vz = s.z1 - s.z0;
-          const lenSq = vx * vx + vz * vz;
-          const u = lenSq > 0.001 ? THREE.MathUtils.clamp(((x - s.x0) * vx + (z - s.z0) * vz) / lenSq, 0, 1) : 0;
-          const d = Math.hypot(x - (s.x0 + u * vx), z - (s.z0 + u * vz));
-          if (d < bestD) {
-            bestD = d;
-            bestY = s.y0 + u * (s.y1 - s.y0);
-            bestHW = hw;
+      const scanGrid = (grid, segs, hw) => {
+        const searchR = 70;
+        if (x < grid.minX - searchR || x > grid.maxX + searchR || z < grid.minZ - searchR || z > grid.maxZ + searchR) return;
+        const cs = grid.cellSize;
+        const gx0 = Math.floor((x - searchR) / cs);
+        const gx1 = Math.floor((x + searchR) / cs);
+        const gz0 = Math.floor((z - searchR) / cs);
+        const gz1 = Math.floor((z + searchR) / cs);
+        const stamp = ++grid.stamp;
+        const seen = grid.seen;
+        for (let gx = gx0; gx <= gx1; gx++) {
+          for (let gz = gz0; gz <= gz1; gz++) {
+            const list = grid.buckets.get(`${gx},${gz}`);
+            if (!list) continue;
+            for (let b = 0; b < list.length; b++) {
+              const i = list[b];
+              if (seen[i] === stamp) continue;
+              seen[i] = stamp;
+              const s = segs[i];
+              const vx = s.x1 - s.x0;
+              const vz = s.z1 - s.z0;
+              const lenSq = vx * vx + vz * vz;
+              const u = lenSq > 0.001 ? THREE.MathUtils.clamp(((x - s.x0) * vx + (z - s.z0) * vz) / lenSq, 0, 1) : 0;
+              const d = Math.hypot(x - (s.x0 + u * vx), z - (s.z0 + u * vz));
+              if (d < bestD) {
+                bestD = d;
+                bestY = s.y0 + u * (s.y1 - s.y0);
+                bestHW = hw;
+              }
+            }
           }
         }
       };
-      scan(loopSegs, 11.0);
-      scan(westConnSegs, 8.0);
-      scan(eastConnSegs, 8.0);
+      scanGrid(loopGrid, loopSegs, 11.0);
+      scanGrid(westConnGrid, westConnSegs, 8.0);
+      scanGrid(eastConnGrid, eastConnSegs, 8.0);
       return { dist: bestD, roadY: bestY, halfW: bestHW };
     },
     getSurfaceHeight(x, z, currentY = 0) {
       let best = -1;
-      const ly = querySegHeight(loopSegs, x, z, 11.4);
+      const ly = querySegHeight(loopSegs, x, z, 11.4, loopGrid, _hintLoop);
       if (ly >= 0 && (ly < 2.5 || currentY >= ly - 3.2)) best = Math.max(best, ly);
-      const wy = querySegHeight(westConnSegs, x, z, 8.4);
+      const wy = querySegHeight(westConnSegs, x, z, 8.4, westConnGrid, _hintWest);
       if (wy >= 0 && (wy < 2.5 || currentY >= wy - 3.2)) best = Math.max(best, wy);
-      const ey = querySegHeight(eastConnSegs, x, z, 8.4);
+      const ey = querySegHeight(eastConnSegs, x, z, 8.4, eastConnGrid, _hintEast);
       if (ey >= 0 && (ey < 2.5 || currentY >= ey - 3.2)) best = Math.max(best, ey);
       return best;
     },
     isOnF1Corridor(x, z, margin = 0) {
-      if (querySegHeight(loopSegs, x, z, 11.0 + margin) >= 0) return true;
-      if (querySegHeight(westConnSegs, x, z, 8.0 + margin) >= 0) return true;
-      if (querySegHeight(eastConnSegs, x, z, 8.0 + margin) >= 0) return true;
+      if (querySegHeight(loopSegs, x, z, 11.0 + margin, loopGrid, _hintLoop) >= 0) return true;
+      if (querySegHeight(westConnSegs, x, z, 8.0 + margin, westConnGrid, _hintWest) >= 0) return true;
+      if (querySegHeight(eastConnSegs, x, z, 8.0 + margin, eastConnGrid, _hintEast) >= 0) return true;
       return false;
     },
     isInsideTunnel(x, z) {
+      if (x < tunMinX || x > tunMaxX || z < tunMinZ || z > tunMaxZ) return null;
       for (let i = 0; i < tunnelBoxes.length; i++) {
         const tb = tunnelBoxes[i];
         if (x >= tb.minX && x <= tb.maxX && z >= tb.minZ && z <= tb.maxZ) return tb;
@@ -1559,27 +2105,45 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     },
     constrainGuardrails(pos, radius, y) {
       let hit = false;
-      const checkSegs = (segs, hw, isLoop) => {
+      const checkSegs = (grid, segs, hw, isLoop) => {
+        const reach = hw + 2.5;
+        if (pos.x < grid.minX - reach || pos.x > grid.maxX + reach || pos.z < grid.minZ - reach || pos.z > grid.maxZ + reach) return;
+        const cs = grid.cellSize;
+        const gx0 = Math.floor((pos.x - reach) / cs);
+        const gx1 = Math.floor((pos.x + reach) / cs);
+        const gz0 = Math.floor((pos.z - reach) / cs);
+        const gz1 = Math.floor((pos.z + reach) / cs);
+        const stamp = ++grid.stamp;
+        const seen = grid.seen;
         let bestIdx = -1;
-        let bestD = hw + 2.5;
+        let bestD = reach;
         let bestCx = 0;
         let bestCz = 0;
         let bestH = -1;
-        for (let i = 0; i < segs.length; i++) {
-          const s = segs[i];
-          const vx = s.x1 - s.x0;
-          const vz = s.z1 - s.z0;
-          const lenSq = vx * vx + vz * vz;
-          const u = lenSq > 0.001 ? THREE.MathUtils.clamp(((pos.x - s.x0) * vx + (pos.z - s.z0) * vz) / lenSq, 0, 1) : 0;
-          const cx = s.x0 + u * vx;
-          const cz = s.z0 + u * vz;
-          const d = Math.hypot(pos.x - cx, pos.z - cz);
-          if (d < bestD) {
-            bestD = d;
-            bestIdx = i;
-            bestCx = cx;
-            bestCz = cz;
-            bestH = s.y0 + u * (s.y1 - s.y0);
+        for (let gx = gx0; gx <= gx1; gx++) {
+          for (let gz = gz0; gz <= gz1; gz++) {
+            const list = grid.buckets.get(`${gx},${gz}`);
+            if (!list) continue;
+            for (let b = 0; b < list.length; b++) {
+              const i = list[b];
+              if (seen[i] === stamp) continue;
+              seen[i] = stamp;
+              const s = segs[i];
+              const vx = s.x1 - s.x0;
+              const vz = s.z1 - s.z0;
+              const lenSq = vx * vx + vz * vz;
+              const u = lenSq > 0.001 ? THREE.MathUtils.clamp(((pos.x - s.x0) * vx + (pos.z - s.z0) * vz) / lenSq, 0, 1) : 0;
+              const cx = s.x0 + u * vx;
+              const cz = s.z0 + u * vz;
+              const d = Math.hypot(pos.x - cx, pos.z - cz);
+              if (d < bestD) {
+                bestD = d;
+                bestIdx = i;
+                bestCx = cx;
+                bestCz = cz;
+                bestH = s.y0 + u * (s.y1 - s.y0);
+              }
+            }
           }
         }
         if (bestIdx >= 0 && y >= bestH - 1.2 && y <= bestH + 2.8) {
@@ -1594,9 +2158,10 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
           }
         }
       };
-      checkSegs(loopSegs, 11.0, true);
-      checkSegs(westConnSegs, 8.0, false);
-      checkSegs(eastConnSegs, 8.0, false);
+      checkSegs(loopGrid, loopSegs, 11.0, true);
+      checkSegs(westConnGrid, westConnSegs, 8.0, false);
+      checkSegs(eastConnGrid, eastConnSegs, 8.0, false);
+      if (resolveChicaneCollisions(pos, radius, y)) hit = true;
       return hit;
     },
   };

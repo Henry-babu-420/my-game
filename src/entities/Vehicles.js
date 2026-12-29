@@ -1521,6 +1521,8 @@ const SHARED_BOAT_GEO = createBoatGeometry();
 export class ParticleFX {
   constructor(scene, poolSize = 96) {
     this.scene = scene;
+    this.maxActiveParticles = 120;
+    this.activeCount = 0;
     this.pool = [];
     this.cursor = 0;
     this.geo = new THREE.SphereGeometry(0.16, 5, 5);
@@ -1698,10 +1700,17 @@ export class ParticleFX {
     return tex;
   }
 
+  setBudget(maxActive = 120) {
+    this.maxActiveParticles = Math.max(32, Math.min(200, Number(maxActive) || 120));
+  }
+
   emit(pos, color, count = 8, speed = 5, life = 0.7, scale = 1.0, rise = 2.5) {
+    const budget = this.maxActiveParticles;
     for (let i = 0; i < count; i++) {
       const p = this.pool[this.cursor];
+      if (!p.active && this.activeCount >= budget) return;
       this.cursor = (this.cursor + 1) % this.pool.length;
+      if (!p.active) this.activeCount += 1;
       p.active = true;
       p.life = life;
       p.maxLife = life;
@@ -1763,8 +1772,10 @@ export class ParticleFX {
 
   emitAirWisp(pos, yaw, onRoad = true, speedNorm = 0.6) {
     if (!this.wispPool || !this.wispPool.length) return;
+    if (this.activeCount >= this.maxActiveParticles) return;
     const w = this.wispPool[this.wispCursor];
     this.wispCursor = (this.wispCursor + 1) % this.wispPool.length;
+    if (!w.active) this.activeCount += 1;
     w.active = true;
     w.life = 0.21;
     w.maxLife = 0.21;
@@ -1784,8 +1795,10 @@ export class ParticleFX {
 
   emitWingVortex(pos, yaw, intensity = 0.5, boosting = false) {
     if (!this.vortexPool || !this.vortexPool.length) return;
+    if (this.activeCount >= this.maxActiveParticles) return;
     const v = this.vortexPool[this.vortexCursor];
     this.vortexCursor = (this.vortexCursor + 1) % this.vortexPool.length;
+    if (!v.active) this.activeCount += 1;
     v.active = true;
     v.life = boosting ? 0.28 : 0.22;
     v.maxLife = v.life;
@@ -1901,6 +1914,7 @@ export class ParticleFX {
   }
 
   update(dt) {
+    let live = 0;
     for (let i = 0; i < this.pool.length; i++) {
       const p = this.pool[i];
       if (!p.active) continue;
@@ -1910,6 +1924,7 @@ export class ParticleFX {
         p.mesh.visible = false;
         continue;
       }
+      live++;
       p.vy -= 4.5 * dt;
       p.mesh.position.x += p.vx * dt;
       p.mesh.position.y += p.vy * dt;
@@ -1926,6 +1941,7 @@ export class ParticleFX {
         w.mesh.visible = false;
         continue;
       }
+      live++;
       const prog = 1 - w.life / w.maxLife;
       w.mesh.position.x += w.vx * dt;
       w.mesh.position.z += w.vz * dt;
@@ -1946,6 +1962,7 @@ export class ParticleFX {
           w.mesh.visible = false;
           continue;
         }
+        live++;
         const prog = 1 - w.life / w.maxLife;
         w.mesh.position.x += w.vx * dt;
         w.mesh.position.z += w.vz * dt;
@@ -1964,6 +1981,7 @@ export class ParticleFX {
           v.mesh.visible = false;
           continue;
         }
+        live++;
         const prog = 1 - v.life / v.maxLife;
         v.mesh.position.x += v.vx * dt;
         v.mesh.position.y += v.vy * dt;
@@ -1984,6 +2002,7 @@ export class ParticleFX {
           b.sprite.visible = false;
           continue;
         }
+        live++;
         const prog = 1 - b.life / b.maxLife;
         b.sprite.position.x += b.vx * dt;
         b.sprite.position.y += b.vy * dt;
@@ -1994,6 +2013,7 @@ export class ParticleFX {
         b.mat.opacity = Math.max(0, b.baseOpacity * Math.pow(1 - prog, b.isFlash ? 1.5 : 1.15));
       }
     }
+    this.activeCount = live;
   }
 
   emitSkidMark() {}
@@ -4594,9 +4614,9 @@ export class Vehicle {
           this.dustTimer = 0;
           particleFx.emitBoatWake(this.group.position, fwd, this.speed);
           if (Math.abs(this.speed) > 3.2) {
-            const stern = this.group.position.clone().addScaledVector(fwd, -3.1);
-            stern.y = 14.56;
-            particleFx.emitWaterSpray(stern, this.speed);
+            this._tmp.copy(this.group.position).addScaledVector(fwd, -3.1);
+            this._tmp.y = 14.56;
+            particleFx.emitWaterSpray(this._tmp, this.speed);
           }
         }
       }
@@ -4848,8 +4868,10 @@ export class Vehicle {
 
         const beforeColX = this.group.position.x;
         const beforeColZ = this.group.position.z;
+        map.f1Loop?.consumeChicaneHit?.();
         const wallRad = Math.min(0.86, this.halfW || this.radius);
         map.resolveHorizontalCollision(this.group.position, wallRad, this.group.position.y);
+        let stepChicaneHit = map.f1Loop?.consumeChicaneHit?.() || null;
         if (map.train && map.train.resolveSolidTrainCollision(this.group.position, Math.min(1.05, this.halfW + 0.15), this.group.position.y, false)) {
           hitWall = true;
           maxNormalImpactSpd = Math.max(maxNormalImpactSpd, Math.abs(this.speed));
@@ -4864,6 +4886,8 @@ export class Vehicle {
             const probeY = Math.max(this.group.position.y, map.getSurfaceHeight(px, pz, this.group.position.y));
             const probe = this._tmp.set(px, probeY, pz);
             map.resolveHorizontalCollision(probe, probeRad, probeY);
+            const chProbe = map.f1Loop?.consumeChicaneHit?.();
+            if (chProbe && !stepChicaneHit) stepChicaneHit = chProbe;
             this.group.position.x += probe.x - px;
             this.group.position.z += probe.z - pz;
           }
@@ -4879,7 +4903,44 @@ export class Vehicle {
         const pushDx = this.group.position.x - beforeColX;
         const pushDz = this.group.position.z - beforeColZ;
         const pushLen = Math.hypot(pushDx, pushDz);
-        if (pushLen > 0.035) {
+        if (pushLen > 0.025) {
+          if (stepChicaneHit) {
+            // Smooth tangential sliding along FIA Tecpro barrier & rounded tyre nose (never trap cars at 0-1 km/h!)
+            const nx = stepChicaneHit.nx;
+            const nz = stepChicaneHit.nz;
+            const vx = fwd.x * this.speed;
+            const vz = fwd.z * this.speed;
+            const vDotN = vx * nx + vz * nz;
+            const tx = -nz;
+            const tz = nx;
+            let vTan = vx * tx + vz * tz;
+            // Ensure even square-on barrier hits gently deflect toward the open 9.5m corridor instead of stalling
+            const openDot = stepChicaneHit.openDirX * tx + stepChicaneHit.openDirZ * tz;
+            if (Math.abs(vTan) < 3.5) {
+              vTan = (openDot >= 0 ? 1 : -1) * Math.max(4.5, absSpd * 0.38);
+            }
+            const tanKeep = stepChicaneHit.isTyre ? 0.92 : 0.84;
+            const reflNorm = vDotN < 0 ? -vDotN * 0.14 : vDotN;
+            const nvx = tx * (vTan * tanKeep) + nx * reflNorm;
+            const nvz = tz * (vTan * tanKeep) + nz * reflNorm;
+            const newSpd = Math.hypot(nvx, nvz);
+            this.speed = this.speed >= 0 ? Math.max(4.0, Math.min(absSpd, newSpd)) : -Math.max(4.0, Math.min(absSpd, newSpd));
+            if (newSpd > 0.5) {
+              const targetSlideYaw = Math.atan2(nvx * (this.speed >= 0 ? 1 : -1), nvz * (this.speed >= 0 ? 1 : -1));
+              let dYaw = targetSlideYaw - this.group.rotation.y;
+              while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+              while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+              this.group.rotation.y += dYaw * (stepChicaneHit.isTyre ? 0.36 : 0.22);
+            }
+            this.group.rotation.z = 0;
+            this.longVel = this.speed;
+            if (isControlled && this._f1KerbSparkTimer <= 0) {
+              this._f1KerbSparkTimer = 0.12;
+              this._tmp.copy(this.group.position).setY(this.group.position.y + 0.32);
+              particleFx?.emitCrash?.(this._tmp);
+            }
+            break;
+          }
           // Normal velocity component INTO obstacle: glancing wall/barrier scrapes slide smoothly with ZERO damage!
           const headDot = Math.abs((pushDx * fwd.x + pushDz * fwd.z) / pushLen);
           const normalSpd = Math.abs(this.speed) * headDot;

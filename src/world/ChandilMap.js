@@ -181,6 +181,22 @@ function createCurvedRoadRibbon(pts, width, texRepeatPerMeter = 1 / 18) {
 }
 
 function queryPolylineHeight(segs, x, z, maxHalfWidth = 6.2) {
+  if (!segs || !segs.length) return -1;
+  let b = segs._bounds;
+  if (!b) {
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (let i = 0; i < segs.length; i++) {
+      const s = segs[i];
+      if (s.x0 < minX) minX = s.x0; if (s.x1 < minX) minX = s.x1;
+      if (s.x0 > maxX) maxX = s.x0; if (s.x1 > maxX) maxX = s.x1;
+      if (s.z0 < minZ) minZ = s.z0; if (s.z1 < minZ) minZ = s.z1;
+      if (s.z0 > maxZ) maxZ = s.z0; if (s.z1 > maxZ) maxZ = s.z1;
+    }
+    b = segs._bounds = { minX, maxX, minZ, maxZ };
+  }
+  if (x < b.minX - maxHalfWidth || x > b.maxX + maxHalfWidth || z < b.minZ - maxHalfWidth || z > b.maxZ + maxHalfWidth) {
+    return -1;
+  }
   let bestH = -1;
   let bestD = maxHalfWidth;
   for (let i = 0; i < segs.length; i++) {
@@ -5149,9 +5165,9 @@ export class ChandilMap {
 
     const tun = this.f1Loop?.isInsideTunnel?.(x, z);
     if (tun && y < tun.ceilY + 1.0) return tun.name;
-    if (this.f1Loop?.westConnSegs && queryPolylineHeight(this.f1Loop.westConnSegs, x, z, 11) >= 0) return 'WEST DAM Y-JUNCTION ↔ F1 LOOP';
-    if (this.f1Loop?.eastConnSegs && queryPolylineHeight(this.f1Loop.eastConnSegs, x, z, 11) >= 0) return 'EAST DAM CONNECTOR ↔ F1 LOOP';
-    if (this.f1Loop?.loopSegs && queryPolylineHeight(this.f1Loop.loopSegs, x, z, 14) >= 0) return 'CHANDIL F1 PERIMETER HIGHWAY';
+    if (this.f1Loop?.queryWestConnHeight && this.f1Loop.queryWestConnHeight(x, z, 11) >= 0) return 'WEST DAM Y-JUNCTION ↔ F1 LOOP';
+    if (this.f1Loop?.queryEastConnHeight && this.f1Loop.queryEastConnHeight(x, z, 11) >= 0) return 'EAST DAM CONNECTOR ↔ F1 LOOP';
+    if (this.f1Loop?.queryLoopHeight && this.f1Loop.queryLoopHeight(x, z, 14) >= 0) return 'CHANDIL F1 PERIMETER HIGHWAY';
     if (queryPolylineHeight(this.westGhatSegs, x, z, 11) >= 0) return 'WEST MOUNTAIN GHAT ↔ DAM CREST';
     if (queryPolylineHeight(this.eastGhatSegs, x, z, 11) >= 0) return 'EAST MOUNTAIN GHAT ↔ AIRPORT EXPWY';
     if (Math.abs(x - RIVER_X) < 30 && BRIDGE_ZS.some((bz) => Math.abs(z - bz) < 11)) return 'SUBARNAREKHA OVERBRIDGE ARCH';
@@ -5189,16 +5205,17 @@ export class ChandilMap {
       }
     }
     const isNightCity = Boolean(this.skyWeather?.isNight?.());
-    if (this._nightLightPools && this._nightLightPools.visible !== isNightCity) {
-      this._nightLightPools.visible = isNightCity;
-    }
-    if (this._corpGlassMat) this._corpGlassMat.emissiveIntensity = isNightCity ? 0.58 : 0.02;
-    if (this._aptGlassMat) this._aptGlassMat.emissiveIntensity = isNightCity ? 0.56 : 0.02;
-    for (let i = 0; i < this._neonCityMats.length; i++) {
-      this._neonCityMats[i].emissiveIntensity = isNightCity ? 2.55 : 0.42;
-    }
-    for (let i = 0; i < this._glowSignMats.length; i++) {
-      this._glowSignMats[i].emissiveIntensity = isNightCity ? 1.50 : 0.25;
+    if (this._lastNightMatState !== isNightCity) {
+      this._lastNightMatState = isNightCity;
+      if (this._nightLightPools) this._nightLightPools.visible = isNightCity;
+      if (this._corpGlassMat) this._corpGlassMat.emissiveIntensity = isNightCity ? 0.58 : 0.02;
+      if (this._aptGlassMat) this._aptGlassMat.emissiveIntensity = isNightCity ? 0.56 : 0.02;
+      for (let i = 0; i < this._neonCityMats.length; i++) {
+        this._neonCityMats[i].emissiveIntensity = isNightCity ? 2.55 : 0.42;
+      }
+      for (let i = 0; i < this._glowSignMats.length; i++) {
+        this._glowSignMats[i].emissiveIntensity = isNightCity ? 1.50 : 0.25;
+      }
     }
     if (this.waterMeshes.length) {
       this.textures.waterTex.offset.x += dt * 0.032;

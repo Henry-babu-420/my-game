@@ -197,7 +197,9 @@ export class LightingEngine {
     this.scene = scene;
     this.renderer = renderer;
     this.sky = new SkyWeather(scene);
-    this.graphicsMode = options.graphicsMode === 'smooth' ? 'smooth' : 'unified';
+    const validPreset = (options.graphicsPreset === 'low' || options.graphicsPreset === 'high') ? options.graphicsPreset : 'med';
+    this.graphicsPreset = validPreset;
+    this.graphicsMode = (options.graphicsMode === 'smooth' || validPreset === 'low') ? 'smooth' : 'unified';
     this.hdriDayRT = null;
     this.hdriNightRT = null;
     this.hdriDayTex = null;
@@ -223,6 +225,8 @@ export class LightingEngine {
     this._verySlowFrames = 0;
     this._autoDegradedBloom = false;
     this._precompiled = false;
+    this._shadowFrame = 0;
+    this._lastShadowPos = new THREE.Vector3(1e6, 1e6, 1e6);
 
     if (this.renderer) {
       this.configureRenderer();
@@ -233,8 +237,24 @@ export class LightingEngine {
 
   _getTargetPixelRatio() {
     const raw = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1;
+    if (this.graphicsPreset === 'low') return 1.0;
+    if (this.graphicsPreset === 'high') return Math.min(raw, this._dprFastClamp ? 1.25 : 1.5);
     const cap = (this._dprFastClamp || this._lowFpsFallback) ? 1.0 : 1.25;
     return Math.min(raw, cap);
+  }
+
+  setGraphicsPreset(preset) {
+    const p = (preset === 'low' || preset === 'high') ? preset : 'med';
+    this.graphicsPreset = p;
+    this._lowFpsFallback = (p === 'low');
+    this.setGraphicsMode(p === 'low' ? 'smooth' : 'unified');
+    this.configureSoftSunShadows();
+    this._applyPixelRatioIfChanged();
+    if (this.renderer?.shadowMap) {
+      this.renderer.shadowMap.autoUpdate = (p === 'high');
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+    return this.graphicsPreset;
   }
 
   _applyPixelRatioIfChanged() {
@@ -265,7 +285,7 @@ export class LightingEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.shadowMap.autoUpdate = true;
+    this.renderer.shadowMap.autoUpdate = this.graphicsPreset === 'high';
     this.renderer.shadowMap.needsUpdate = true;
     this._activeDpr = this._getTargetPixelRatio();
     this.renderer.setPixelRatio(this._activeDpr);
@@ -275,7 +295,11 @@ export class LightingEngine {
     const sun = this.sky.sunLight;
     if (!sun) return;
     sun.castShadow = true;
-    const targetRes = this._lowFpsFallback ? 1024 : 2048;
+    const targetRes = this.graphicsPreset === 'low'
+      ? 512
+      : this.graphicsPreset === 'high'
+        ? 1536
+        : 1024;
     if (sun.shadow.mapSize.x !== targetRes || sun.shadow.mapSize.y !== targetRes) {
       sun.shadow.mapSize.set(targetRes, targetRes);
       if (sun.shadow.map) {
@@ -284,18 +308,20 @@ export class LightingEngine {
       }
     }
     sun.shadow.camera.near = 16;
-    sun.shadow.camera.far = 220;
-    const d = 75;
-    sun.shadow.camera.left = -d;
-    sun.shadow.camera.right = d;
-    sun.shadow.camera.top = d;
-    sun.shadow.camera.bottom = -d;
-    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.camera.far = this.graphicsPreset === 'low' ? 190 : 220;
+    const d = this.graphicsPreset === 'low' ? 56 : this.graphicsPreset === 'high' ? 84 : 70;
+    if (sun.shadow.camera.right !== d) {
+      sun.shadow.camera.left = -d;
+      sun.shadow.camera.right = d;
+      sun.shadow.camera.top = d;
+      sun.shadow.camera.bottom = -d;
+      sun.shadow.camera.updateProjectionMatrix();
+    }
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.055;
-    sun.shadow.radius = 1.6;
+    sun.shadow.radius = this.graphicsPreset === 'low' ? 1.0 : 1.5;
     if (this.renderer?.shadowMap) {
-      this.renderer.shadowMap.autoUpdate = true;
+      this.renderer.shadowMap.autoUpdate = this.graphicsPreset === 'high';
       this.renderer.shadowMap.needsUpdate = true;
     }
   }
@@ -461,6 +487,7 @@ export class LightingEngine {
   getPostFXDebugState() {
     const postActive = this.graphicsMode !== 'smooth' && Boolean(this.composer);
     return {
+      graphicsPreset: this.graphicsPreset,
       graphicsMode: this.graphicsMode,
       composerReady: Boolean(this.composer),
       pixelRatioCap: this._getTargetPixelRatio(),
@@ -477,6 +504,7 @@ export class LightingEngine {
       fxaaEnabled: Boolean(postActive && this.fxaaPass?.enabled),
       gradeEnabled: Boolean(postActive && this.fxaaPass?.enabled),
       shadowMapSize: this.sky?.sunLight?.shadow?.mapSize?.x ?? 1024,
+      shadowAutoUpdate: Boolean(this.renderer?.shadowMap?.autoUpdate),
       autoDegradedBloom: this._autoDegradedBloom,
     };
   }
@@ -567,15 +595,27 @@ export class LightingEngine {
           }
         }
         const sun = this.sky?.sunLight;
-        this.renderer.shadowMap.autoUpdate = true;
         if (sun) {
           sun.castShadow = !insideClub && sunActive;
         }
-        if ((this._wasInsideClub && !insideClub) || this.sky?.isNight?.() !== Boolean(this._lastSunState === 1)) {
-          this._lastSunState = this.sky?.isNight?.() ? 1 : 0;
-          this.renderer.shadowMap.needsUpdate = true;
-        }
+        const nightState = this.sky?.isNight?.() ? 1 : 0;
+        const stateChanged = (this._wasInsideClub && !insideClub) || (nightState !== this._lastSunState);
+        this._lastSunState = nightState;
         this._wasInsideClub = insideClub;
+
+        if (this.graphicsPreset === 'high') {
+          this.renderer.shadowMap.autoUpdate = true;
+        } else {
+          this.renderer.shadowMap.autoUpdate = false;
+          this._shadowFrame += 1;
+          const interval = this.graphicsPreset === 'low' ? 3 : 2;
+          const moveThreshSq = this.graphicsPreset === 'low' ? 6.25 : 2.25;
+          const movedSq = playerPos ? this._lastShadowPos.distanceToSquared(playerPos) : 0;
+          if (stateChanged || (this._shadowFrame % interval === 0) || movedSq >= moveThreshSq) {
+            if (playerPos) this._lastShadowPos.copy(playerPos);
+            this.renderer.shadowMap.needsUpdate = true;
+          }
+        }
       }
     }
   }

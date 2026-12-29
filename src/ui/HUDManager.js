@@ -79,6 +79,12 @@ export class HUDManager {
     this.vehBoostWrap = document.getElementById('veh-boost-wrap');
     this.vehBoostBar = document.getElementById('veh-boost-bar');
     this.vehBoostPct = document.getElementById('veh-boost-pct');
+    this.vehOdWrap = document.getElementById('veh-od-chips');
+    this.vehChipSlip = document.getElementById('veh-chip-slip');
+    this.vehChipOd = document.getElementById('veh-chip-od');
+    this.f1HudPill = document.getElementById('f1-hud-pill');
+    this.btnGfxPreset = document.getElementById('btn-gfx-preset');
+    this.btnLobbyGfx = document.getElementById('btn-lobby-gfx');
     this.speedLinesCanvas = document.getElementById('speed-lines-canvas');
     this.slCtx = this.speedLinesCanvas ? this.speedLinesCanvas.getContext('2d') : null;
     this._slVisible = false;
@@ -252,109 +258,159 @@ export class HUDManager {
     if (this.objectiveText) this.objectiveText.textContent = text;
   }
 
+  setGfxPresetLabel(preset) {
+    const lbl = `GFX: ${String(preset || 'med').toUpperCase()}`;
+    if (this.btnGfxPreset) {
+      this.btnGfxPreset.textContent = lbl;
+      this.btnGfxPreset.classList.toggle('active', preset !== 'low');
+    }
+    if (this.btnLobbyGfx) {
+      this.btnLobbyGfx.textContent = lbl;
+      this.btnLobbyGfx.classList.toggle('active', preset !== 'low');
+    }
+  }
+
   updateVehicleHUD(vehicle, scubaState = null) {
+    const vc = this._vehCache || (this._vehCache = {});
     if (!vehicle) {
-      this.vehicleHud.classList.add('hidden');
-      if (this.vehBoostWrap) this.vehBoostWrap.classList.add('hidden');
-      if (this.vehGearBadge) this.vehGearBadge.classList.add('hidden');
-      if (this.vehRpmWrap) this.vehRpmWrap.classList.add('hidden');
+      if (vc.shown !== false) {
+        vc.shown = false;
+        vc.isF1 = false;
+        this.vehicleHud.classList.add('hidden');
+        if (this.vehBoostWrap) this.vehBoostWrap.classList.add('hidden');
+        if (this.vehGearBadge) this.vehGearBadge.classList.add('hidden');
+        if (this.vehRpmWrap) this.vehRpmWrap.classList.add('hidden');
+      }
       if (scubaState && scubaState.inWater) {
-        this.vehicleHint.classList.remove('hidden');
         const depth = Math.max(0, ((scubaState.waterLevel ?? 14.5) - scubaState.y)).toFixed(1);
-        this.vehicleHint.textContent = `SWIM / SCUBA (${depth}m Depth): [WASD] Swim  •  [Q / C] Dive Deep  •  [SPACE / E] Swim Up`;
-      } else {
+        const hText = `SWIM / SCUBA (${depth}m Depth): [WASD] Swim  •  [Q / C] Dive Deep  •  [SPACE / E] Swim Up`;
+        if (vc.hintShown !== true) { vc.hintShown = true; this.vehicleHint.classList.remove('hidden'); }
+        if (vc.hintText !== hText) { vc.hintText = hText; this.vehicleHint.textContent = hText; }
+      } else if (vc.hintShown !== false) {
+        vc.hintShown = false;
         this.vehicleHint.classList.add('hidden');
       }
       return;
     }
-    this.vehicleHud.classList.remove('hidden');
-    this.vehicleHint.classList.remove('hidden');
+    if (vc.shown !== true) { vc.shown = true; this.vehicleHud.classList.remove('hidden'); }
+    if (vc.hintShown !== true) { vc.hintShown = true; this.vehicleHint.classList.remove('hidden'); }
+
     const isF1 = vehicle.type === 'f1';
     const gearText = vehicle.gear ? (typeof vehicle.gear === 'number' ? `G${vehicle.gear}` : `${vehicle.gear}`) : 'N';
     const gearTag = !isF1 && vehicle.gear ? ` • ${gearText}` : '';
-    this.vehName.textContent = `${vehicle.name}${gearTag}`;
+    const vNameText = `${vehicle.name}${gearTag}`;
+    if (vc.vName !== vNameText) { vc.vName = vNameText; this.vehName.textContent = vNameText; }
+
     if (this.vehGearBadge) {
-      this.vehGearBadge.classList.toggle('hidden', !isF1);
-      if (isF1) this.vehGearBadge.textContent = gearText;
+      if (vc.isF1 !== isF1) this.vehGearBadge.classList.toggle('hidden', !isF1);
+      if (isF1 && vc.gearText !== gearText) { vc.gearText = gearText; this.vehGearBadge.textContent = gearText; }
     }
     if (this.vehRpmWrap) {
-      this.vehRpmWrap.classList.toggle('hidden', !isF1);
+      if (vc.isF1 !== isF1) this.vehRpmWrap.classList.toggle('hidden', !isF1);
       if (isF1 && this.vehRpmLeds.length) {
         const rpmFrac = Math.max(0, Math.min(1, vehicle.rpmNorm ?? 0.2));
         const lit = Math.round(rpmFrac * this.vehRpmLeds.length);
-        for (let i = 0; i < this.vehRpmLeds.length; i++) {
-          const led = this.vehRpmLeds[i];
-          const on = i < lit;
-          led.className = !on ? 'veh-rpm-led' : (i < 4 ? 'veh-rpm-led on-low' : i < 6 ? 'veh-rpm-led on-mid' : 'veh-rpm-led on-high');
+        if (vc.rpmLit !== lit) {
+          vc.rpmLit = lit;
+          for (let i = 0; i < this.vehRpmLeds.length; i++) {
+            const on = i < lit;
+            this.vehRpmLeds[i].className = !on ? 'veh-rpm-led' : (i < 4 ? 'veh-rpm-led on-low' : i < 6 ? 'veh-rpm-led on-mid' : 'veh-rpm-led on-high');
+          }
         }
       }
     }
     const kmh = Math.round(Math.abs(vehicle.speed) * 3.6);
-    this.vehSpeed.textContent = kmh;
-    if (this.vehSpeedBar) {
-      const topKmh = vehicle.type === 'f1' ? 510 : (vehicle.type === 'plane' || vehicle.type === 'jet') ? 240 : vehicle.type === 'heli' ? 140 : vehicle.type === 'truck' ? 105 : vehicle.type === 'auto' ? 68 : vehicle.type === 'cycle' ? 35 : 160;
-      this.vehSpeedBar.style.width = `${Math.min(100, Math.round((kmh / topKmh) * 100))}%`;
-    }
-    if (this.vehBoostWrap) {
-      const isF1 = vehicle.type === 'f1';
-      this.vehBoostWrap.classList.toggle('hidden', !isF1);
-      if (isF1) {
-        const pct = Math.max(0, Math.min(100, Math.round(vehicle.boostMeter ?? 100)));
-        if (this.vehBoostBar) {
-          this.vehBoostBar.style.width = `${pct}%`;
-          this.vehBoostBar.classList.toggle('active', !!(vehicle.isBoosting || vehicle.padBoostTimer > 0 || vehicle.autoPopActiveTimer > 0));
-        }
-        if (this.vehBoostPct) this.vehBoostPct.textContent = `${pct}%`;
-        const odWrap = document.getElementById('veh-od-chips');
-        const slipEl = document.getElementById('veh-chip-slip');
-        const odEl = document.getElementById('veh-chip-od');
-        const showSlip = !!vehicle.slipstreaming;
-        const showOd = kmh >= 340 || !!vehicle.isBoosting || (vehicle.padBoostTimer || 0) > 0;
-        if (odWrap) odWrap.classList.toggle('hidden', !showSlip && !showOd);
-        if (slipEl) slipEl.classList.toggle('hidden', !showSlip);
-        if (odEl) {
-          odEl.classList.toggle('hidden', !showOd);
-          odEl.textContent = kmh >= 460 ? '⚡ 500 KM/H PEAK!' : '500 KM/H OVERDRIVE';
+    if (vc.kmh !== kmh) {
+      vc.kmh = kmh;
+      this.vehSpeed.textContent = kmh;
+      if (this.vehSpeedBar) {
+        const topKmh = isF1 ? 510 : (vehicle.type === 'plane' || vehicle.type === 'jet') ? 240 : vehicle.type === 'heli' ? 140 : vehicle.type === 'truck' ? 105 : vehicle.type === 'auto' ? 68 : vehicle.type === 'cycle' ? 35 : 160;
+        const spPct = Math.min(100, Math.round((kmh / topKmh) * 100));
+        if (vc.spPct !== spPct) {
+          vc.spPct = spPct;
+          this.vehSpeedBar.style.width = `${spPct}%`;
         }
       }
     }
+    if (this.vehBoostWrap) {
+      if (vc.isF1 !== isF1) this.vehBoostWrap.classList.toggle('hidden', !isF1);
+      if (isF1) {
+        const pct = Math.max(0, Math.min(100, Math.round(vehicle.boostMeter ?? 100)));
+        const bAct = !!(vehicle.isBoosting || vehicle.padBoostTimer > 0 || vehicle.autoPopActiveTimer > 0);
+        if (this.vehBoostBar) {
+          if (vc.boostPct !== pct) this.vehBoostBar.style.width = `${pct}%`;
+          if (vc.bAct !== bAct) { vc.bAct = bAct; this.vehBoostBar.classList.toggle('active', bAct); }
+        }
+        if (this.vehBoostPct && vc.boostPct !== pct) this.vehBoostPct.textContent = `${pct}%`;
+        vc.boostPct = pct;
+
+        const showSlip = !!vehicle.slipstreaming;
+        const showOd = kmh >= 340 || !!vehicle.isBoosting || (vehicle.padBoostTimer || 0) > 0;
+        const odText = kmh >= 460 ? '⚡ 500 KM/H PEAK!' : '500 KM/H OVERDRIVE';
+        if (this.vehOdWrap && (vc.showSlip !== showSlip || vc.showOd !== showOd)) {
+          this.vehOdWrap.classList.toggle('hidden', !showSlip && !showOd);
+        }
+        if (this.vehChipSlip && vc.showSlip !== showSlip) this.vehChipSlip.classList.toggle('hidden', !showSlip);
+        if (this.vehChipOd) {
+          if (vc.showOd !== showOd) this.vehChipOd.classList.toggle('hidden', !showOd);
+          if (vc.odText !== odText) { vc.odText = odText; this.vehChipOd.textContent = odText; }
+        }
+        vc.showSlip = showSlip;
+        vc.showOd = showOd;
+      }
+    }
+    vc.isF1 = isF1;
+
     const isAir = vehicle.type === 'heli' || vehicle.type === 'plane' || vehicle.type === 'jet' || vehicle.type === 'flight';
-    this.vehAltWrap.classList.toggle('hidden', !isAir);
+    if (vc.isAir !== isAir) { vc.isAir = isAir; this.vehAltWrap.classList.toggle('hidden', !isAir); }
+
+    let hintStr = '';
     if (vehicle.type === 'train') {
       const rem = vehicle.dwellRemaining > 0 ? ` • Departs ${Math.floor(vehicle.dwellRemaining / 60)}:${String(Math.ceil(vehicle.dwellRemaining % 60)).padStart(2, '0')}` : '';
       const camLbl = vehicle.camMode && vehicle.camMode !== 'interior' ? ` • CAM: ${vehicle.camMode.toUpperCase()}` : '';
-      this.vehicleHint.textContent = vehicle.seated
+      hintStr = vehicle.seated
         ? `TRAIN SEAT (${vehicle.station || 'LOOP LINE'}${rem}${camLbl}): Drag Mouse 360° • [V] Window / Roof / Exterior • [E / WASD] Stand • [H] Horn • [F] Exit`
         : `TRAIN (${vehicle.station || 'LOOP LINE'}${rem}${camLbl}): [WASD] Walk • [V] Window / Roof / Exterior • [E] Sit • [SPACE] Jump • [H] Horn • [F] Exit`;
     } else if (vehicle.type === 'flight') {
-      this.vehAlt.textContent = Math.max(0, Math.round(vehicle.alt || 0));
+      const altVal = Math.max(0, Math.round(vehicle.alt || 0));
+      if (vc.altVal !== altVal) { vc.altVal = altVal; this.vehAlt.textContent = altVal; }
       const rem = vehicle.dwellRemaining > 0 ? ` • Departs 0:${String(Math.ceil(vehicle.dwellRemaining)).padStart(2, '0')}` : '';
       const phaseTxt = vehicle.phase === 'parked' ? `GATE BOARDING${rem}` : (vehicle.phase || 'IN FLIGHT').replace('_', ' ').toUpperCase();
-      this.vehicleHint.textContent = vehicle.seated
+      hintStr = vehicle.seated
         ? `SEAT ${vehicle.seatCode || ''} (${phaseTxt}): Drag Mouse Look 360° • [V] Window / Tail-Fin / Exterior • [E / WASD] Stand • [F] Exit`
         : `CABIN (${phaseTxt}): [WASD] Walk • Drag Mouse / Scroll Look Out • [V] Tail-Fin / Exterior • [E] Sit • [F] Exit`;
     } else if (isAir) {
-      this.vehAlt.textContent = Math.max(0, Math.round(vehicle.group.position.y));
-      this.vehicleHint.textContent = vehicle.type === 'heli'
+      const altVal = Math.max(0, Math.round(vehicle.group.position.y));
+      if (vc.altVal !== altVal) { vc.altVal = altVal; this.vehAlt.textContent = altVal; }
+      hintStr = vehicle.type === 'heli'
         ? 'HELI: [E / SPACE] Fly Up  •  [Q / C] Descend  •  [WASD] Fly  •  [V] Cockpit Cam  •  [F] Exit'
         : `${vehicle.type === 'jet' ? 'EXEC JET' : 'PLANE'}: [E / W] Takeoff & Fly Up  •  [Q / C] Nose Down  •  [V] Cockpit Cam  •  [F] Exit`;
     } else if (vehicle.type === 'boat') {
-      this.vehicleHint.textContent = 'BOAT: [W / S] Throttle  •  [A / D] Steer  •  [SPACE] Brake  •  [F] Exit / Dive';
+      hintStr = 'BOAT: [W / S] Throttle  •  [A / D] Steer  •  [SPACE] Brake  •  [F] Exit / Dive';
     } else if (vehicle.type === 'truck') {
-      this.vehicleHint.textContent = 'TRUCK: [WASD] Drive  •  [SPACE] Air Brake  •  [H] Highway Air Horn  •  [F] Exit';
+      hintStr = 'TRUCK: [WASD] Drive  •  [SPACE] Air Brake  •  [H] Highway Air Horn  •  [F] Exit';
     } else if (vehicle.type === 'auto') {
-      this.vehicleHint.textContent = 'AUTO RICKSHAW: [WASD] Drive  •  [SPACE] Brake  •  [H] Klaxon Horn  •  [F] Exit';
+      hintStr = 'AUTO RICKSHAW: [WASD] Drive  •  [SPACE] Brake  •  [H] Klaxon Horn  •  [F] Exit';
     } else if (vehicle.type === 'f1') {
-      this.vehicleHint.textContent = '[WASD] Drive  •  [SHIFT / B] 500km/h Overdrive  •  [C] Chase / Wide / T-Cam  •  [SPACE] Brake  •  [F] Exit';
+      hintStr = '[WASD] Drive  •  [SHIFT / B] 500km/h Overdrive  •  [C] Chase / Wide / T-Cam  •  [SPACE] Brake  •  [F] Exit';
     } else {
-      this.vehicleHint.textContent = '[WASD] Drive  •  [SPACE] Brake  •  [H] Horn / Siren  •  [F] Exit';
+      hintStr = '[WASD] Drive  •  [SPACE] Brake  •  [H] Horn / Siren  •  [F] Exit';
     }
+    if (vc.hintText !== hintStr) { vc.hintText = hintStr; this.vehicleHint.textContent = hintStr; }
+
     const maxHp = Math.max(1, vehicle.maxHp || 150);
     const hpPct = Math.round(Math.max(0, Math.min(100, (vehicle.hp / maxHp) * 100)));
-    const justHit = vehicle._lastHitFlashAtMs && (performance.now() - vehicle._lastHitFlashAtMs < 260);
-    this.vehHpFill.style.width = `${hpPct}%`;
-    this.vehHpFill.style.background = hpPct > 45 ? '#5ca96c' : hpPct > 22 ? '#f59e0b' : '#d9483b';
-    this.vehHpFill.classList.toggle('hit-flash', !!justHit);
+    const justHit = Boolean(vehicle._lastHitFlashAtMs && (performance.now() - vehicle._lastHitFlashAtMs < 260));
+    if (vc.hpPct !== hpPct) {
+      vc.hpPct = hpPct;
+      this.vehHpFill.style.width = `${hpPct}%`;
+      const hpCol = hpPct > 45 ? '#5ca96c' : hpPct > 22 ? '#f59e0b' : '#d9483b';
+      if (vc.hpCol !== hpCol) { vc.hpCol = hpCol; this.vehHpFill.style.background = hpCol; }
+    }
+    if (vc.justHit !== justHit) {
+      vc.justHit = justHit;
+      this.vehHpFill.classList.toggle('hit-flash', justHit);
+    }
   }
 
   updateSpeedStreaks(dt, kmh, isBoosting = false, show = false, steer = 0) {
@@ -902,6 +958,17 @@ export class HUDManager {
     drawRect(-69, 465, 114, 25, '#f59e0b');
     drawRect(520, -160, 26, 6, '#ef4444');
 
+    // Alternating Red/White F1 Chicanes (East Straight: z=-44/-10, West Back Straight: z=+10/-24/-58)
+    const drawChicaneBar = (wx, wz, ww) => {
+      drawRect(wx, wz, ww, 3.2, '#f8fafc');
+      drawRect(wx - ww * 0.25, wz, ww * 0.45, 3.2, '#ef4444');
+    };
+    drawChicaneBar(515.25, -44, 12.5);
+    drawChicaneBar(524.75, -10, 12.5);
+    drawChicaneBar(-639.95, 10, 12.5);
+    drawChicaneBar(-630.45, -24, 12.5);
+    drawChicaneBar(-639.85, -58, 12.5);
+
     // Concrete Subarnarekha Overbridges
     for (const bz of [-111, 0, 140, 260, 340]) {
       drawRect(-94, bz, 56, 16, '#7a838e');
@@ -1199,6 +1266,8 @@ export class HUDManager {
       ['EAST MTN TUNNEL', 520, 95, '#fbbf24'],
       ['SOUTH RIDGE TUNNEL', -69, 465, '#fbbf24'],
       ['START / FINISH', 520, -160, '#f87171'],
+      ['EAST CHICANE', 548, -27, '#fca5a5'],
+      ['WEST CHICANE', -665, -24, '#fca5a5'],
       ['WEST Y-JUNCTION', -255, -198, '#93c5fd'],
       ['EAST DAM MERGE', 325, -165, '#93c5fd'],
     ];
@@ -1503,12 +1572,14 @@ export class HUDManager {
   }
 
   updateF1Hud(data) {
-    const el = document.getElementById('f1-hud-pill');
+    const el = this.f1HudPill || document.getElementById('f1-hud-pill');
     if (!el) return;
+    const fc = this._f1HudCache || (this._f1HudCache = {});
     if (!data) {
-      el.classList.add('hidden');
+      if (fc.shown !== false) { fc.shown = false; el.classList.add('hidden'); }
       return;
     }
+    if (fc.shown !== true) { fc.shown = true; el.classList.remove('hidden'); }
     const fmt = (ms) => {
       if (!ms || ms <= 0) return '--:--.-';
       const s = ms / 1000;
@@ -1516,9 +1587,9 @@ export class HUDManager {
       const rem = (s % 60).toFixed(1).padStart(4, '0');
       return `${String(m).padStart(2, '0')}:${rem}`;
     };
-    el.classList.remove('hidden');
     const posPrefix = (data.pos >= 1 && data.total >= 2) ? `P${data.pos}/${data.total} • ` : '';
-    el.textContent = `🏎️ ${posPrefix}LAP ${data.lap} • ${data.sector} • ${fmt(data.elapsedMs)} • BEST ${fmt(data.bestMs)} • ${data.topKmh || 0} km/h`;
+    const txt = `🏎️ ${posPrefix}LAP ${data.lap} • ${data.sector} • ${fmt(data.elapsedMs)} • BEST ${fmt(data.bestMs)} • ${data.topKmh || 0} km/h`;
+    if (fc.txt !== txt) { fc.txt = txt; el.textContent = txt; }
   }
 
   bindF1RaceCallbacks({ onTrigger, onAccept, onDecline, onStartNow, onCancel, onFreeDrive, onRaceAgain }) {

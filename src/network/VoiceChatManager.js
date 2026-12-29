@@ -636,6 +636,7 @@ export class VoiceChatManager {
 
   update(dt) {
     if (!this.isRoomActive()) return;
+    if (!this.micEnabled && (!this.speakerEnabled || this.peers.size === 0)) return;
     this._meterTimer += dt;
     if (this._meterTimer < 0.1) return; // 10 Hz lightweight check
     this._meterTimer = 0;
