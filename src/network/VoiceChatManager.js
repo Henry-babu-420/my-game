@@ -379,97 +379,109 @@ export class VoiceChatManager {
     if (this.peers.has(remotePeerId)) return this.peers.get(remotePeerId);
     if (typeof RTCPeerConnection === 'undefined') return null;
 
-    const myId = this.getMyPeerId();
-    const polite = myId > remotePeerId;
-    const pc = new RTCPeerConnection({ iceServers: getSharedIceServers() });
-
-    const audioEl = typeof document !== 'undefined' ? document.createElement('audio') : null;
-    if (audioEl) {
-      audioEl.autoplay = true;
-      audioEl.playsInline = true;
-      audioEl.muted = !this.speakerEnabled;
-      audioEl.volume = 1.0;
-      audioEl.style.display = 'none';
-      document.body?.appendChild(audioEl);
-    }
-
+    let pc = null;
+    let audioEl = null;
     let audioTransceiver = null;
-    const localTrack = this.localStream?.getAudioTracks?.()?.[0] || null;
     try {
-      audioTransceiver = pc.addTransceiver(localTrack || 'audio', {
-        direction: 'sendrecv',
-        streams: this.localStream ? [this.localStream] : undefined,
-      });
-    } catch {
-      if (localTrack && this.localStream) {
-        try { pc.addTrack(localTrack, this.localStream); } catch { /* ignore */ }
+      const myId = this.getMyPeerId();
+      const polite = myId > remotePeerId;
+      pc = new RTCPeerConnection({ iceServers: getSharedIceServers() });
+
+      audioEl = typeof document !== 'undefined' ? document.createElement('audio') : null;
+      if (audioEl) {
+        audioEl.autoplay = true;
+        audioEl.playsInline = true;
+        audioEl.muted = !this.speakerEnabled;
+        audioEl.volume = 1.0;
+        audioEl.style.display = 'none';
+        document.body?.appendChild(audioEl);
       }
-    }
 
-    const entry = {
-      peerId: remotePeerId,
-      pc,
-      audioTransceiver,
-      mediaCall: null,
-      audioEl,
-      stream: null,
-      polite,
-      makingOffer: false,
-      needsOffer: false,
-      ignoreOffer: false,
-      remoteMicOn: false,
-      remoteSpeaking: false,
-      rAnalyser: null,
-      rSource: null,
-      rData: null,
-    };
-    this.peers.set(remotePeerId, entry);
+      const localTrack = this.localStream?.getAudioTracks?.()?.[0] || null;
+      try {
+        audioTransceiver = pc.addTransceiver(localTrack || 'audio', {
+          direction: 'sendrecv',
+          streams: this.localStream ? [this.localStream] : undefined,
+        });
+      } catch {
+        if (localTrack && this.localStream) {
+          try { pc.addTrack(localTrack, this.localStream); } catch { /* ignore */ }
+        }
+      }
 
-    pc.onicecandidate = (ev) => {
-      if (ev.candidate) {
+      const entry = {
+        peerId: remotePeerId,
+        pc,
+        audioTransceiver,
+        mediaCall: null,
+        audioEl,
+        stream: null,
+        polite,
+        makingOffer: false,
+        needsOffer: false,
+        ignoreOffer: false,
+        remoteMicOn: false,
+        remoteSpeaking: false,
+        rAnalyser: null,
+        rSource: null,
+        rData: null,
+      };
+      this.peers.set(remotePeerId, entry);
+
+      pc.onicecandidate = (ev) => {
+        if (ev.candidate) {
+          this._sendVoiceSignal(remotePeerId, {
+            type: 'VOICE_ICE',
+            candidate: ev.candidate,
+          });
+        }
+      };
+
+      pc.onsignalingstatechange = () => {
+        if (pc.signalingState === 'stable' && entry.needsOffer) {
+          entry.needsOffer = false;
+          this._triggerOffer(entry).catch(() => {});
+        }
+      };
+
+      pc.onnegotiationneeded = () => {
+        if (!entry.polite || this.localStream) {
+          this._triggerOffer(entry).catch(() => {});
+        }
+      };
+
+      pc.ontrack = (ev) => {
+        const stream = ev.streams?.[0] || new MediaStream([ev.track]);
+        this._attachRemoteStream(entry, stream);
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'failed' && !entry.polite) {
+          this._triggerOffer(entry, { iceRestart: true }).catch(() => {});
+        }
+      };
+
+      if (!polite) {
+        setTimeout(() => {
+          if (!this._destroyed && this.peers.get(remotePeerId) === entry) {
+            this._triggerOffer(entry).catch(() => {});
+          }
+        }, 0);
+      }
+      if (this.micEnabled && this.localStream) {
+        this._tryStartPeerJSMediaCall(entry);
         this._sendVoiceSignal(remotePeerId, {
-          type: 'VOICE_ICE',
-          candidate: ev.candidate,
+          type: 'VOICE_MUTE_STATE',
+          micOn: true,
+          speaking: this.localSpeaking,
         });
       }
-    };
-
-    pc.onsignalingstatechange = () => {
-      if (pc.signalingState === 'stable' && entry.needsOffer) {
-        entry.needsOffer = false;
-        this._triggerOffer(entry).catch(() => {});
-      }
-    };
-
-    pc.onnegotiationneeded = () => {
-      if (!entry.polite || this.localStream) {
-        this._triggerOffer(entry).catch(() => {});
-      }
-    };
-
-    pc.ontrack = (ev) => {
-      const stream = ev.streams?.[0] || new MediaStream([ev.track]);
-      this._attachRemoteStream(entry, stream);
-    };
-
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed' && !entry.polite) {
-        this._triggerOffer(entry, { iceRestart: true }).catch(() => {});
-      }
-    };
-
-    if (!polite) {
-      this._triggerOffer(entry).catch(() => {});
+      return entry;
+    } catch {
+      try { pc?.close?.(); } catch { /* ignore */ }
+      try { audioEl?.remove?.(); } catch { /* ignore */ }
+      return null;
     }
-    if (this.micEnabled && this.localStream) {
-      this._tryStartPeerJSMediaCall(entry);
-      this._sendVoiceSignal(remotePeerId, {
-        type: 'VOICE_MUTE_STATE',
-        micOn: true,
-        speaking: this.localSpeaking,
-      });
-    }
-    return entry;
   }
 
   async _triggerOffer(entry, opts = {}) {

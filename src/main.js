@@ -554,13 +554,13 @@ class ChandilGame {
   _syncVoicePeers() {
     if (!this.voice) return;
     if (this.playMode === 'solo') {
-      this.voice.closeAllPeers();
+      try { this.voice.closeAllPeers(); } catch (_) {}
       this.hud.updateVoiceHUD({ visible: false, micEnabled: false, micBlocked: false, speakerEnabled: this.voice.speakerEnabled, localSpeaking: false });
       this._refreshRoomRosterUI();
       return;
     }
     if (!this.mp?.connected) {
-      this.voice.closeAllPeers();
+      try { this.voice.closeAllPeers(); } catch (_) {}
       this.hud.updateVoiceHUD({
         visible: true,
         micEnabled: !!this.voice.micEnabled,
@@ -578,8 +578,14 @@ class ChandilGame {
         if (!remoteIds.includes(pid)) remoteIds.push(pid);
       }
     }
-    this.voice.syncPeers(remoteIds);
     this._refreshRoomRosterUI();
+    // Run WebRTC voice setup asynchronously AFTER room handshake/HUD update so voice never blocks room join
+    setTimeout(() => {
+      if (this.playMode === 'solo' || !this.mp?.connected) return;
+      try {
+        this.voice.syncPeers(remoteIds);
+      } catch (_) {}
+    }, 0);
   }
 
   _refreshRoomRosterUI() {
@@ -680,7 +686,7 @@ class ChandilGame {
     if (this.started) return;
     this.sound.init();
     this.sound.warmUpSpeech();
-    this.voice?.unlockFromGesture?.();
+    try { this.voice?.unlockFromGesture?.(); } catch (_) {}
     this.sound.setDJTrackChangeListener((track, idx) => {
       this.map.djClub?.setDJTrackTitle(track.number, track.title);
       if (this._activeDJVenue === 'club') this.hud.updateDJMenuActive(idx, this.sound.djPlaylist);
@@ -929,7 +935,22 @@ class ChandilGame {
     this.partner.rig.setLabelVisible(true);
     this.partner.rig.setCastShadow(true);
 
-    if (this.localChar === 'jeet') {
+    if (this.roomMode === 'squad' && this.playMode === 'host') {
+      const h0 = this.map.playerHouses?.[0];
+      if (h0) {
+        this.player.pos.copy(h0.spawn);
+        this.player.yaw = h0.yaw;
+        this.camYaw = -1.72;
+      } else {
+        this.player.pos.set(-56.0, 0, -10.8);
+        this.player.yaw = 1.48;
+        this.camYaw = -1.72;
+      }
+      this.camPitch = 0.16;
+      this.camDist = 5.6;
+      this.partner.pos.set(76, 4.4, -36);
+      this.map.setHouseOwnerName?.(0, this.getPlayerDisplayName());
+    } else if (this.localChar === 'jeet') {
       this.player.pos.set(-56.0, 0, -10.8);
       this.player.yaw = 1.48;
       this.camYaw = -1.72;
@@ -949,23 +970,14 @@ class ChandilGame {
     this.scene.add(this.player.rig.group);
     this.scene.add(this.partner.rig.group);
 
-    const roomCode = document.getElementById('room-code-input').value || 'COUPLE05';
-    const pin = document.getElementById('room-pin-input').value || '0505';
+    const roomCode = (document.getElementById('room-code-input')?.value || (this.roomMode === 'squad' ? 'SQUAD05' : 'COUPLE05')).trim().toUpperCase();
+    const pin = (document.getElementById('room-pin-input')?.value || '0505').trim();
     this.hud.setPartnerFollowUI(this.partner.followMode, false);
     this.hud.bindVoiceCallbacks({
       onToggleMic: () => this.voice?.toggleMic?.(),
       onToggleSpeaker: () => this.voice?.toggleSpeaker?.(),
       onLeaveRoom: () => this.leaveMultiplayerRoom(),
     });
-
-    if (this.playMode !== 'solo') {
-      this._saveRoomSession({
-        playerId: rejoinSession?.playerId || this.mp.playerId,
-        reconnectToken: rejoinSession?.reconnectToken || this.mp.reconnectToken,
-      });
-    } else {
-      this._clearRoomSession();
-    }
 
     this.mp.start(
       {
@@ -981,6 +993,13 @@ class ChandilGame {
         isRejoin: !!rejoinSession,
       },
       (status, text) => {
+        if (!this.started) {
+          const lobbySt = document.getElementById('lobby-status');
+          if (lobbySt) {
+            lobbySt.style.color = status === 'error' ? '#f87171' : '';
+            lobbySt.textContent = text;
+          }
+        }
         if (status === 'host_closed') {
           this._handleHostClosedRoom(text || 'Host disconnected — room closed');
           return;
@@ -1002,30 +1021,42 @@ class ChandilGame {
         }
         this.hud.toast(text);
         const coopInfo = document.getElementById('phone-coop-info');
-        coopInfo.innerHTML = '';
-        const c1 = document.createElement('div');
-        c1.className = 'story-card active';
-        const dYou = document.createElement('div');
-        dYou.style.cssText = 'color:#d6a44e;font-weight:700;margin-bottom:4px;';
-        dYou.textContent = `You: ${this.getPlayerDisplayName()} • Partner: ${this.getPartnerDisplayName()}`;
-        c1.appendChild(dYou);
-        const strong1 = document.createElement('strong');
-        strong1.textContent = `Private Room: ${this.mp.roomCode || roomCode}`;
-        const dPin = document.createElement('div');
-        dPin.style.cssText = 'color:#a4adb6;margin-top:4px;';
-        dPin.textContent = `Secret PIN: ${this.mp.pin || pin}`;
-        const dStat = document.createElement('div');
-        dStat.style.cssText = 'color:#d6a44e;margin-top:4px;';
-        dStat.textContent = `Status: ${text}`;
-        c1.append(strong1, dPin, dStat);
+        if (coopInfo) {
+          coopInfo.innerHTML = '';
+          const c1 = document.createElement('div');
+          c1.className = 'story-card active';
+          const dYou = document.createElement('div');
+          dYou.style.cssText = 'color:#d6a44e;font-weight:700;margin-bottom:4px;';
+          dYou.textContent = this.roomMode === 'squad'
+            ? `You: ${this.getPlayerDisplayName()} • Squad (${this.mp.getPeerCount()}/${this.maxPlayers})`
+            : `You: ${this.getPlayerDisplayName()} • Partner: ${this.getPartnerDisplayName()}`;
+          c1.appendChild(dYou);
+          const strong1 = document.createElement('strong');
+          strong1.textContent = `Private Room: ${this.mp.roomCode || roomCode}`;
+          const dPin = document.createElement('div');
+          dPin.style.cssText = 'color:#a4adb6;margin-top:4px;';
+          dPin.textContent = `Secret PIN: ${this.mp.pin || pin}`;
+          const dStat = document.createElement('div');
+          dStat.style.cssText = `color:${status === 'error' ? '#f87171' : '#d6a44e'};margin-top:4px;`;
+          dStat.textContent = `Status: ${text}`;
+          c1.append(strong1, dPin, dStat);
 
-        const c2 = document.createElement('div');
-        c2.className = 'story-card';
-        c2.innerHTML = '<strong>Free Cloudflare Hosting</strong><div style="color:#a4adb6;margin-top:4px;">Share your Cloudflare Pages URL + same Room Code & PIN with your partner to play together anywhere.</div>';
-        coopInfo.append(c1, c2);
+          const c2 = document.createElement('div');
+          c2.className = 'story-card';
+          c2.innerHTML = '<strong>Free Cloudflare Hosting</strong><div style="color:#a4adb6;margin-top:4px;">Share your Cloudflare Pages URL + same Room Code & PIN with your partner to play together anywhere.</div>';
+          coopInfo.append(c1, c2);
+        }
       },
       (msg) => this.handleNetworkMessage(msg)
     );
+    if (this.playMode !== 'solo' && this.mp.lastStatus !== 'error') {
+      this._saveRoomSession({
+        playerId: rejoinSession?.playerId || this.mp.playerId,
+        reconnectToken: rejoinSession?.reconnectToken || this.mp.reconnectToken,
+      });
+    } else if (this.playMode === 'solo') {
+      this._clearRoomSession();
+    }
     this._refreshRoomRosterUI();
 
     this.syncObjectiveUI();
@@ -1215,14 +1246,14 @@ class ChandilGame {
       f1Race: this.f1Race?.getSnapshotState?.() || null,
       vehicles: this.vehicles.map((v, idx) => ({
         idx,
-        hp: v.hp,
-        maxHp: v.maxHp,
+        hp: Number.isFinite(v.hp) ? v.hp : 100,
+        maxHp: Number.isFinite(v.maxHp) ? v.maxHp : 150,
         hitsTaken: v.hitsTaken || 0,
-        destroyed: v.destroyed,
-        x: Number(v.group.position.x.toFixed(2)),
-        y: Number(v.group.position.y.toFixed(2)),
-        z: Number(v.group.position.z.toFixed(2)),
-        yaw: Number(v.group.rotation.y.toFixed(3)),
+        destroyed: !!v.destroyed,
+        x: Number((Number.isFinite(v.group.position.x) ? v.group.position.x : 0).toFixed(2)),
+        y: Number((Number.isFinite(v.group.position.y) ? v.group.position.y : 0).toFixed(2)),
+        z: Number((Number.isFinite(v.group.position.z) ? v.group.position.z : 0).toFixed(2)),
+        yaw: Number((Number.isFinite(v.group.rotation.y) ? v.group.rotation.y : 0).toFixed(3)),
       })),
     };
   }
@@ -3778,13 +3809,16 @@ class ChandilGame {
       const onlineStr = this.roomMode === 'squad'
         ? `SQUAD ${onlineCount}/${this.maxPlayers}${this.mp.pingMs != null ? ` • ${this.mp.pingMs}ms` : ''}`
         : (this.mp.pingMs != null ? `2P ONLINE • ${this.mp.pingMs}ms` : '2P ONLINE');
+      const errOrWaitText = (this.mp.lastStatus === 'error' && this.mp.lastStatusShort)
+        ? this.mp.lastStatusShort
+        : (this.roomMode === 'squad' ? `SQUAD 1/${this.maxPlayers}` : 'WAITING 2P');
       this.hud.updateTopBar({
         dayMode: this.sky.getDayNight(),
         hp: this.player.hp,
         cash: this.player.cash,
         wanted: this.player.wanted,
         mpOnline: this.mp.connected,
-        mpText: this.mp.connected ? onlineStr : this.playMode === 'solo' ? 'SOLO AI' : (this.roomMode === 'squad' ? `SQUAD 1/${this.maxPlayers}` : 'WAITING 2P'),
+        mpText: this.mp.connected ? onlineStr : this.playMode === 'solo' ? 'SOLO AI' : errOrWaitText,
         locationName: this.map.getLocationName(this.player.pos.x, this.player.pos.z, this.player.pos.y),
         roadLabel: this.map.getRoadConnectionLabel(this.player.pos.x, this.player.pos.z, this.player.pos.y),
       });
