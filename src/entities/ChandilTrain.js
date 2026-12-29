@@ -194,6 +194,21 @@ const COMMUTER_SKIN_MAT = new THREE.MeshStandardMaterial({ color: 0xbf8a64, roug
 const COMMUTER_PANT_MAT = new THREE.MeshStandardMaterial({ color: 0x262d38, roughness: 0.85 });
 const COMMUTER_HAIR_MAT = new THREE.MeshStandardMaterial({ color: 0x1a1816, roughness: 0.72 });
 const COMMUTER_SHIRT_MATS = new Map();
+const SHARED_TRAIN_TAIL_MAT = new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: 0xff1e1e, emissiveIntensity: 3.0 });
+const TRAIN_LIVERY_MAT_CACHE = new Map();
+
+const SHARED_FAN_ROD_GEO = new THREE.CylinderGeometry(0.02, 0.02, 0.18, 6);
+const SHARED_FAN_BLADE_A = new THREE.BoxGeometry(0.58, 0.02, 0.07);
+const SHARED_FAN_BLADE_B = new THREE.BoxGeometry(0.07, 0.02, 0.58);
+const SHARED_DOOR_LEAF_GEO = new THREE.BoxGeometry(0.08, 2.15, 1.42);
+const SHARED_DOOR_GLASS_GEO = new THREE.BoxGeometry(0.10, 0.58, 0.46);
+const SHARED_TAIL_LAMP_GEO = new THREE.SphereGeometry(0.14, 8, 8);
+const SHARED_COMMUTER_TORSO_GEO = new THREE.BoxGeometry(0.30, 0.44, 0.18);
+const SHARED_COMMUTER_HEAD_GEO = new THREE.SphereGeometry(0.105, 8, 8);
+const SHARED_COMMUTER_HAIR_GEO = new THREE.SphereGeometry(0.11, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.56);
+const SHARED_COMMUTER_THIGH_GEO = new THREE.BoxGeometry(0.26, 0.12, 0.34);
+const SHARED_COMMUTER_SHIN_GEO = new THREE.BoxGeometry(0.24, 0.34, 0.12);
+const COACH_BATCH_GEO_CACHE = new Map();
 
 function addSeatedCommuter(parent, lx, lz, shirtHex) {
   const g = new THREE.Group();
@@ -203,15 +218,15 @@ function addSeatedCommuter(parent, lx, lz, shirtHex) {
     COMMUTER_SHIRT_MATS.set(shirtHex, shirtMat);
   }
 
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.44, 0.18), shirtMat);
+  const torso = new THREE.Mesh(SHARED_COMMUTER_TORSO_GEO, shirtMat);
   torso.position.y = 1.54;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.105, 8, 8), COMMUTER_SKIN_MAT);
+  const head = new THREE.Mesh(SHARED_COMMUTER_HEAD_GEO, COMMUTER_SKIN_MAT);
   head.position.set(0, 1.87, 0.02);
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.56), COMMUTER_HAIR_MAT);
+  const hair = new THREE.Mesh(SHARED_COMMUTER_HAIR_GEO, COMMUTER_HAIR_MAT);
   hair.position.set(0, 1.89, 0.0);
-  const thighs = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.12, 0.34), COMMUTER_PANT_MAT);
+  const thighs = new THREE.Mesh(SHARED_COMMUTER_THIGH_GEO, COMMUTER_PANT_MAT);
   thighs.position.set(0, 1.31, 0.16);
-  const shins = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 0.12), COMMUTER_PANT_MAT);
+  const shins = new THREE.Mesh(SHARED_COMMUTER_SHIN_GEO, COMMUTER_PANT_MAT);
   shins.position.set(0, 1.12, 0.28);
 
   g.add(torso, head, hair, thighs, shins);
@@ -793,10 +808,34 @@ export class ChandilTrainSystem {
     } = sm;
     const locoTex = makeCorrugatedMetalTex();
     const coachTex = locoTex;
-    const locoMat = new THREE.MeshStandardMaterial({ color: spec.locoCol, map: locoTex, roughness: 0.30, metalness: 0.42 });
-    const stripeMat = new THREE.MeshStandardMaterial({ color: spec.stripeCol, roughness: 0.38, metalness: 0.12 });
-    const coachMat = new THREE.MeshStandardMaterial({ color: spec.coachCol, map: coachTex, roughness: 0.32, metalness: 0.44 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: spec.coachTrim, roughness: 0.38, metalness: 0.22 });
+    const livKey = `${spec.locoCol}|${spec.stripeCol}|${spec.coachCol}|${spec.coachTrim}`;
+    let trainMats = TRAIN_LIVERY_MAT_CACHE.get(livKey);
+    if (!trainMats) {
+      trainMats = {
+        locoMat: new THREE.MeshStandardMaterial({ color: spec.locoCol, map: locoTex, roughness: 0.30, metalness: 0.42 }),
+        stripeMat: new THREE.MeshStandardMaterial({ color: spec.stripeCol, roughness: 0.38, metalness: 0.12 }),
+        coachMat: new THREE.MeshStandardMaterial({ color: spec.coachCol, map: coachTex, roughness: 0.32, metalness: 0.44 }),
+        trimMat: new THREE.MeshStandardMaterial({ color: spec.coachTrim, roughness: 0.38, metalness: 0.22 }),
+      };
+      TRAIN_LIVERY_MAT_CACHE.set(livKey, trainMats);
+    }
+    const { locoMat, stripeMat, coachMat, trimMat } = trainMats;
+    const matSlotTag = new Map([
+      [darkMat, 'dark'], [steelMat, 'steel'], [yellowMat, 'yellow'], [glassMat, 'glass'],
+      [cabGlassMat, 'cabGlass'], [rubberMat, 'rubber'], [interiorWallMat, 'intWall'],
+      [runnerMat, 'runner'], [floorMat, 'floor'], [roofSilver, 'roof'],
+      [seatCushionMat, 'seat'], [headRestMat, 'headRest'], [warmCeilingMat, 'ceilLamp'],
+      [woodMat, 'wood'], [curtainMat, 'curtain'], [brassMat, 'brass'],
+      [coachMat, 'coach'], [trimMat, 'trim'], [stripeMat, 'stripe'], [locoMat, 'loco'],
+    ]);
+    const resolveSlotMat = (tag) => ({
+      dark: darkMat, steel: steelMat, yellow: yellowMat, glass: glassMat,
+      cabGlass: cabGlassMat, rubber: rubberMat, intWall: interiorWallMat,
+      runner: runnerMat, floor: floorMat, roof: roofSilver,
+      seat: seatCushionMat, headRest: headRestMat, ceilLamp: warmCeilingMat,
+      wood: woodMat, curtain: curtainMat, brass: brassMat,
+      coach: coachMat, trim: trimMat, stripe: stripeMat, loco: locoMat,
+    }[tag]);
 
     const units = [];
     const trainWheels = [];
@@ -819,14 +858,34 @@ export class ChandilTrainSystem {
       g.translate(x, y, z);
       return g;
     };
-    const flushUnitBatch = (parent) => {
+    const flushUnitBatch = (parent, coachCacheKey = null) => {
+      if (coachCacheKey && !COACH_BATCH_GEO_CACHE.has(coachCacheKey)) {
+        const list = [];
+        for (const [mat, arr] of unitBatch.entries()) {
+          if (!arr.length) continue;
+          const merged = mergeGeometries(arr, false);
+          for (const g of arr) g.dispose();
+          if (merged) list.push({ tag: matSlotTag.get(mat), geo: merged });
+        }
+        COACH_BATCH_GEO_CACHE.set(coachCacheKey, list);
+      }
+      if (coachCacheKey && COACH_BATCH_GEO_CACHE.has(coachCacheKey)) {
+        for (const item of COACH_BATCH_GEO_CACHE.get(coachCacheKey)) {
+          parent.add(new THREE.Mesh(item.geo, resolveSlotMat(item.tag)));
+        }
+        unitBatch.clear();
+        return;
+      }
       for (const [mat, arr] of unitBatch.entries()) {
-        if (arr.length) parent.add(new THREE.Mesh(mergeGeometries(arr, false), mat));
+        if (arr.length) {
+          parent.add(new THREE.Mesh(mergeGeometries(arr, false), mat));
+          for (const g of arr) g.dispose();
+        }
       }
       unitBatch.clear();
     };
 
-    const addBogieWheels = (parent, zOffsets, batchMode = false) => {
+    const addBogieWheels = (parent, zOffsets, batchMode = false, skipStatic = false) => {
       for (const wz of zOffsets) {
         const axle = new THREE.Group();
         axle.position.set(0, 0.44, wz);
@@ -837,6 +896,7 @@ export class ChandilTrainSystem {
         parent.add(axle);
         trainWheels.push(axle);
       }
+      if (skipStatic) return;
       for (const bSign of [-1, 1]) {
         const centerZ = bSign * Math.abs(zOffsets[0] + zOffsets[1]) * 0.5;
         for (const sx of [-0.96, 0.96]) {
@@ -1065,66 +1125,70 @@ export class ChandilTrainSystem {
       for (const fz of [-1.8, 0.2, 2.2]) {
         const cfPivot = new THREE.Group();
         cfPivot.position.set(0, 3.26, fz);
-        const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.18, 6), steelMat);
+        const rod = new THREE.Mesh(SHARED_FAN_ROD_GEO, steelMat);
         rod.position.y = 0.08;
         cfPivot.add(
           rod,
-          new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.02, 0.07), steelMat),
-          new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.02, 0.58), steelMat)
+          new THREE.Mesh(SHARED_FAN_BLADE_A, steelMat),
+          new THREE.Mesh(SHARED_FAN_BLADE_B, steelMat)
         );
         cg.add(cfPivot);
         this.ceilingFans.push(cfPivot);
       }
 
       const cLabel = c === 1 ? 'B1 • 3AC' : c === 2 ? 'B2 • 3AC' : 'S1 • CHAIR CAR';
+      const coachCached = COACH_BATCH_GEO_CACHE.has(`coach_${c}`);
 
       for (const sx of [-1.39, 1.39]) {
-        pushStatic(coachMat, bGeo(0.12, 0.96, 8.2, sx, 1.38, 0));
-        pushStatic(coachMat, bGeo(0.12, 0.62, 8.2, sx, 3.10, 0));
-        pushStatic(trimMat, bGeo(0.14, 0.20, 8.24, sx, 1.46, 0));
-        pushStatic(stripeMat, bGeo(0.14, 0.14, 8.24, sx, 2.82, 0));
-
-        for (const ry of [1.05, 1.25, 1.66]) {
-          pushStatic(steelMat, bGeo(0.15, 0.04, 8.22, sx, ry, 0));
-        }
-
-        for (const wz of [-3.0, -1.0, 1.0, 3.0]) {
-          pushStatic(glassMat, bGeo(0.05, 0.88, 1.56, sx, 2.32, wz));
-          pushStatic(woodMat, bGeo(0.20, 0.07, 1.66, sx * 0.96, 1.88, wz));
-          pushStatic(steelMat, bGeo(0.15, 0.05, 1.66, sx, 2.77, wz));
-          pushStatic(steelMat, bGeo(0.13, 0.035, 1.62, sx, 2.48, wz));
-          pushStatic(curtainMat, bGeo(0.06, 0.82, 0.20, sx * 0.94, 2.33, wz - 0.68));
+        if (!coachCached) {
+          pushStatic(coachMat, bGeo(0.12, 0.96, 8.2, sx, 1.38, 0));
+          pushStatic(coachMat, bGeo(0.12, 0.62, 8.2, sx, 3.10, 0));
+          pushStatic(trimMat, bGeo(0.14, 0.20, 8.24, sx, 1.46, 0));
+          pushStatic(stripeMat, bGeo(0.14, 0.14, 8.24, sx, 2.82, 0));
+          for (const ry of [1.05, 1.25, 1.66]) {
+            pushStatic(steelMat, bGeo(0.15, 0.04, 8.22, sx, ry, 0));
+          }
+          for (const wz of [-3.0, -1.0, 1.0, 3.0]) {
+            pushStatic(glassMat, bGeo(0.05, 0.88, 1.56, sx, 2.32, wz));
+            pushStatic(woodMat, bGeo(0.20, 0.07, 1.66, sx * 0.96, 1.88, wz));
+            pushStatic(steelMat, bGeo(0.15, 0.05, 1.66, sx, 2.77, wz));
+            pushStatic(steelMat, bGeo(0.13, 0.035, 1.62, sx, 2.48, wz));
+            pushStatic(curtainMat, bGeo(0.06, 0.82, 0.20, sx * 0.94, 2.33, wz - 0.68));
+          }
+          for (const pz of [-3.98, -2.0, 0, 2.0, 3.98]) {
+            pushStatic(coachMat, bGeo(0.13, 0.96, 0.34, sx, 2.32, pz));
+          }
         }
         const cp = createAtlasSignMesh(2.35, 0.38, `${spec.number} • ${cLabel}`, '#102136', '#ffd85c', spec.name.toUpperCase(), false, sx > 0 ? Math.PI / 2 : -Math.PI / 2);
         cp.position.set(sx > 0 ? sx + 0.08 : sx - 0.08, 1.46, 0);
         cg.add(cp);
-        for (const pz of [-3.98, -2.0, 0, 2.0, 3.98]) {
-          pushStatic(coachMat, bGeo(0.13, 0.96, 0.34, sx, 2.32, pz));
-        }
       }
 
-      for (const ez of [-6.45, 6.45]) {
-        // Walkable Open Center Vestibule Gangway (clear pass-through between Coaches 1..3!)
-        for (const ex of [-0.97, 0.97]) {
-          pushStatic(coachMat, bGeo(0.90, 2.55, 0.16, ex, 2.18, ez));
+      if (!coachCached) {
+        for (const ez of [-6.45, 6.45]) {
+          for (const ex of [-0.97, 0.97]) {
+            pushStatic(coachMat, bGeo(0.90, 2.55, 0.16, ex, 2.18, ez));
+          }
+          pushStatic(coachMat, bGeo(1.06, 0.56, 0.18, 0, 3.16, ez));
+          pushStatic(steelMat, bGeo(1.24, 0.04, 1.48, 0, 0.95, ez + (ez > 0 ? 0.36 : -0.36)));
+          for (const bx of [-0.68, 0.68]) {
+            pushStatic(rubberMat, bGeo(0.24, 2.15, 0.62, bx, 2.12, ez + (ez > 0 ? 0.32 : -0.32)));
+          }
+          pushStatic(rubberMat, bGeo(1.62, 0.28, 0.62, 0, 3.12, ez + (ez > 0 ? 0.32 : -0.32)));
         }
-        pushStatic(coachMat, bGeo(1.06, 0.56, 0.18, 0, 3.16, ez));
-        pushStatic(steelMat, bGeo(1.24, 0.04, 1.48, 0, 0.95, ez + (ez > 0 ? 0.36 : -0.36)));
-        for (const bx of [-0.68, 0.68]) {
-          pushStatic(rubberMat, bGeo(0.24, 2.15, 0.62, bx, 2.12, ez + (ez > 0 ? 0.32 : -0.32)));
-        }
-        pushStatic(rubberMat, bGeo(1.62, 0.28, 0.62, 0, 3.12, ez + (ez > 0 ? 0.32 : -0.32)));
       }
 
       for (const dz of [-5.0, 5.0]) {
         for (const sx of [-1.44, 1.44]) {
-          pushStatic(darkMat, bGeo(0.28, 0.08, 1.55, sx, 0.46, dz));
-          pushStatic(yellowMat, bGeo(0.30, 0.03, 1.55, sx, 0.505, dz));
-          pushStatic(brassMat, cGeo(0.022, 0.022, 1.55, 6, sx * 0.96, 2.12, dz + (dz > 0 ? -0.78 : 0.78)));
+          if (!coachCached) {
+            pushStatic(darkMat, bGeo(0.28, 0.08, 1.55, sx, 0.46, dz));
+            pushStatic(yellowMat, bGeo(0.30, 0.03, 1.55, sx, 0.505, dz));
+            pushStatic(brassMat, cGeo(0.022, 0.022, 1.55, 6, sx * 0.96, 2.12, dz + (dz > 0 ? -0.78 : 0.78)));
+          }
 
           const doorGroup = new THREE.Group();
-          const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.15, 1.42), coachMat);
-          const porthole = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.58, 0.46), cabGlassMat);
+          const doorLeaf = new THREE.Mesh(SHARED_DOOR_LEAF_GEO, coachMat);
+          const porthole = new THREE.Mesh(SHARED_DOOR_GLASS_GEO, cabGlassMat);
           porthole.position.y = 0.42;
           doorGroup.add(doorLeaf, porthole);
           const openZ = dz > 0 ? 3.55 : -3.55;
@@ -1134,18 +1198,20 @@ export class ChandilTrainSystem {
         }
       }
 
-      for (const sz of [-2.8, -0.8, 1.2, 3.0]) {
-        for (const side of [-1, 1]) {
-          const seatCx = side * 0.80;
-          pushStatic(seatCushionMat, bGeo(1.00, 0.16, 0.62, seatCx, 1.20, sz));
-          pushStatic(darkMat, bGeo(0.80, 0.24, 0.42, seatCx, 1.04, sz));
-          pushStatic(seatCushionMat, bGeo(0.98, 0.72, 0.16, seatCx, 1.60, sz - 0.34, -0.08));
-          pushStatic(headRestMat, bGeo(0.88, 0.16, 0.12, seatCx, 1.90, sz - 0.36));
-          pushStatic(darkMat, bGeo(0.08, 0.08, 0.50, seatCx - side * 0.47, 1.44, sz - 0.02));
+      if (!coachCached) {
+        for (const sz of [-2.8, -0.8, 1.2, 3.0]) {
+          for (const side of [-1, 1]) {
+            const seatCx = side * 0.80;
+            pushStatic(seatCushionMat, bGeo(1.00, 0.16, 0.62, seatCx, 1.20, sz));
+            pushStatic(darkMat, bGeo(0.80, 0.24, 0.42, seatCx, 1.04, sz));
+            pushStatic(seatCushionMat, bGeo(0.98, 0.72, 0.16, seatCx, 1.60, sz - 0.34, -0.08));
+            pushStatic(headRestMat, bGeo(0.88, 0.16, 0.12, seatCx, 1.90, sz - 0.36));
+            pushStatic(darkMat, bGeo(0.08, 0.08, 0.50, seatCx - side * 0.47, 1.44, sz - 0.02));
+          }
         }
-      }
-      for (const sx of [-1.06, 1.06]) {
-        pushStatic(steelMat, bGeo(0.50, 0.04, 7.6, sx, 2.68, 0));
+        for (const sx of [-1.06, 1.06]) {
+          pushStatic(steelMat, bGeo(0.50, 0.04, 7.6, sx, 2.68, 0));
+        }
       }
 
       if (c === 1) {
@@ -1156,17 +1222,16 @@ export class ChandilTrainSystem {
       }
 
       if (c === 3) {
-        pushStatic(yellowMat, bGeo(0.72, 0.72, 0.08, 0, 2.1, -6.56));
-        const tailMat = new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: 0xff1e1e, emissiveIntensity: 3.0 });
-        const tailLamp = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), tailMat);
+        if (!coachCached) pushStatic(yellowMat, bGeo(0.72, 0.72, 0.08, 0, 2.1, -6.56));
+        const tailLamp = new THREE.Mesh(SHARED_TAIL_LAMP_GEO, SHARED_TRAIN_TAIL_MAT);
         tailLamp.position.set(0.82, 2.68, -6.56);
         cg.add(tailLamp);
-        this.tailLampMats.push(tailMat);
+        if (!this.tailLampMats.includes(SHARED_TRAIN_TAIL_MAT)) this.tailLampMats.push(SHARED_TRAIN_TAIL_MAT);
       }
 
-      addBuffersAndCoupler(cg, 6.65, -6.65, true);
-      addBogieWheels(cg, [-4.3, -2.9, 2.9, 4.3], true);
-      flushUnitBatch(cg);
+      if (!coachCached) addBuffersAndCoupler(cg, 6.65, -6.65, true);
+      addBogieWheels(cg, [-4.3, -2.9, 2.9, 4.3], true, coachCached);
+      flushUnitBatch(cg, `coach_${c}`);
       mergeStaticSubtree(cg, new Set([
         ...this.ceilingFans.slice(cgFanStart),
         ...this.doorLeaves.slice(cgDoorStart).map((d) => d.mesh),

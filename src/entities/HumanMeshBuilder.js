@@ -53,7 +53,7 @@ function getSharedFaceRoughnessTex(isFemale) {
 }
 
 function getSharedBodyRoughnessTex({ isFemale, isSwim, bareChest, isPolice, isFormalShirt, fullSleeves, hasTunic, hat }) {
-  const key = `${isFemale ? 1 : 0}|${isSwim ? 1 : 0}|${bareChest ? 1 : 0}|${isPolice ? 1 : 0}|${isFormalShirt ? 1 : 0}|${fullSleeves ? 1 : 0}|${hasTunic ? 1 : 0}|${hat ? 1 : 0}`;
+  const key = isSwim ? (isFemale ? 'swim_f' : (bareChest ? 'swim_mb' : 'swim_m')) : (hasTunic ? 'tunic' : 'casual');
   if (BODY_ROUGH_CACHE.has(key)) return BODY_ROUGH_CACHE.get(key);
   const rc = document.createElement('canvas');
   rc.width = 512;
@@ -314,24 +314,26 @@ function quantizeHairHex(hairHex) {
 }
 
 function resolveFaceCacheKey(p, presetKey) {
-  if (presetKey === 'jeet' || presetKey === 'riya' || presetKey === 'police' || presetKey === 'fruit_papa' || presetKey === 'maa' || presetKey === 'pujari' || presetKey === 'bhakt_m' || presetKey === 'bhakt_f' || presetKey === 'dj_pro') {
+  if (presetKey === 'jeet' || presetKey === 'riya' || presetKey === 'police' || presetKey === 'dj_pro') {
     return presetKey;
   }
   const c = new THREE.Color(p.skin || 0xc08a64);
   const lum = c.r * 0.299 + c.g * 0.587 + c.b * 0.114;
-  const tone = lum > 0.52 ? 'l' : lum > 0.38 ? 'm' : 'd';
+  const tone = lum > 0.48 ? 'l' : 'd';
   return `crowd:${p.gender || 'male'}:${tone}`;
 }
 
 function resolveBodyCacheKey(p, presetKey) {
-  if (presetKey === 'club_m3') return 'club_m1';
-  if (presetKey === 'club_f3') return 'club_f1';
-  if (presetKey === 'swimmer_m3' || presetKey === 'swimmer_m4') return presetKey === 'swimmer_m3' ? 'swimmer_m1' : 'swimmer_m2';
-  if (presetKey === 'swimmer_f3' || presetKey === 'swimmer_f4') return presetKey === 'swimmer_f3' ? 'swimmer_f1' : 'swimmer_f2';
-  if (presetKey === 'beggar_2') return 'beggar_1';
-  if (presetKey === 'wp_vendor') return 'wp_guide';
-  if (presetKey === 'airport_security') return 'police';
-  return presetKey;
+  if (
+    presetKey === 'jeet' || presetKey === 'riya' || presetKey === 'police' ||
+    presetKey === 'fruit_papa' || presetKey === 'maa' || presetKey === 'pujari' ||
+    presetKey === 'dj_pro' || presetKey === 'airport_security'
+  ) {
+    return presetKey === 'airport_security' ? 'police' : presetKey;
+  }
+  const c = new THREE.Color(p.shirt || 0x3b4d63);
+  const r = c.r > 0.52 ? 1 : 0, g = c.g > 0.52 ? 1 : 0, b = c.b > 0.52 ? 1 : 0;
+  return `crowd_body:${p.gender === 'female' ? 'f' : 'm'}:${p.swimwear ? 'sw' : 'cl'}:${r}${g}${b}`;
 }
 
 export const SHARED_SKIN_MAT = new THREE.MeshStandardMaterial({
@@ -369,8 +371,6 @@ export function getSolidHairCapMaterial(hairHex) {
     color: col,
     roughness: 0.46,
     metalness: 0.10,
-    normalMap: SHARED_SKIN_NORM,
-    normalScale: new THREE.Vector2(0.22, 0.22),
     envMapIntensity: 0.62,
   });
   HAIR_MAT_CACHE.set(key, m);
@@ -1626,7 +1626,8 @@ export function getHeadHairAndEars(presetKey, p) {
   const isFemale = p.gender === 'female';
   const earGeo = null;
 
-  const hairKey = `hair_v6:${presetKey}:${isFemale ? 'F' : 'M'}`;
+  const accTag = p.hat ? 'hat' : p.chefCap ? 'chef' : p.headphones ? 'hp' : p.sunglasses ? 'sg' : p.goggles ? `gg_${p.goggles}` : 'plain';
+  const hairKey = `hair_v6:${isFemale ? 'F' : 'M'}:${accTag}`;
   let hairData = HAIR_GEO_CACHE.get(hairKey);
   if (!hairData) {
     const capParts = [];

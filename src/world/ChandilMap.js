@@ -1156,7 +1156,7 @@ export class ChandilMap {
     if (this._railCrossMat) addMerged(this._batches.railCross, this._railCrossMat, false, true);
     addMerged(this._batches.damFlood, new THREE.MeshStandardMaterial({ color: 0xfff3d4, emissive: 0xffe4a8, emissiveIntensity: 1.8 }), false, true);
     addMerged(this._batches.damBeacon, new THREE.MeshStandardMaterial({ color: 0xffa040, emissive: 0xff7722, emissiveIntensity: 1.5 }), false, true);
-    addMerged(this._batches.heliRing, new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.48, side: THREE.DoubleSide }), false, true);
+    addMerged(this._batches.heliRing, new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.48 }), false, true);
     addMerged(this._batches.heliBulb, new THREE.MeshStandardMaterial({ color: 0x22ff88, emissive: 0x22ff88, emissiveIntensity: 1.65 }), false, true);
     addMerged(this._batches.sigRed, new THREE.MeshStandardMaterial({ color: 0xff2b2b, emissive: 0xff1e1e, emissiveIntensity: 2.35 }), false, true);
     addMerged(this._batches.sigAmber, new THREE.MeshStandardMaterial({ color: 0xffb324, emissive: 0xffa600, emissiveIntensity: 1.15 }), false, true);
@@ -2943,6 +2943,7 @@ export class ChandilMap {
       color: 0xeef2f6,
       normalMap: this.textures.runwayNormalTex,
       normalScale: new THREE.Vector2(0.32, 0.32),
+      roughnessMap: this.textures.runwayRoughnessTex,
       roughness: 0.50,
       metalness: 0.04,
     });

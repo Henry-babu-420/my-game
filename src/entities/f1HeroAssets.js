@@ -238,17 +238,17 @@ function buildDaylightEquirectTex() {
   c.height = 256;
   const ctx = c.getContext('2d');
 
-  // Upper hemisphere: crisp azure zenith -> bright coastal horizon
+  // Upper hemisphere: crisp balanced daylight sky (desaturated zenith/horizon prevents blue/magenta cast on crimson F1 paint)
   const skyGrad = ctx.createLinearGradient(0, 0, 0, 128);
-  skyGrad.addColorStop(0.0, '#1e5aa8');
-  skyGrad.addColorStop(0.45, '#4b8cd6');
-  skyGrad.addColorStop(0.82, '#9ec9f2');
-  skyGrad.addColorStop(1.0, '#dcebfa');
+  skyGrad.addColorStop(0.0, '#4f6e91');
+  skyGrad.addColorStop(0.45, '#7f99b4');
+  skyGrad.addColorStop(0.82, '#c2d0dc');
+  skyGrad.addColorStop(1.0, '#e8ecee');
   ctx.fillStyle = skyGrad;
   ctx.fillRect(0, 0, 512, 128);
 
   // Soft studio-like daylight cloud bands for clean paint highlight ribbons
-  ctx.fillStyle = 'rgba(255, 252, 246, 0.24)';
+  ctx.fillStyle = 'rgba(255, 250, 244, 0.28)';
   ctx.beginPath();
   ctx.ellipse(150, 74, 110, 16, 0.04, 0, Math.PI * 2);
   ctx.fill();
@@ -257,10 +257,10 @@ function buildDaylightEquirectTex() {
   ctx.fill();
 
   // Warm directional sun specular lobe
-  const sunGrad = ctx.createRadialGradient(340, 56, 2, 340, 56, 42);
-  sunGrad.addColorStop(0.0, 'rgba(255, 250, 232, 1.0)');
-  sunGrad.addColorStop(0.22, 'rgba(255, 236, 190, 0.72)');
-  sunGrad.addColorStop(1.0, 'rgba(255, 225, 170, 0.0)');
+  const sunGrad = ctx.createRadialGradient(340, 56, 2, 340, 56, 44);
+  sunGrad.addColorStop(0.0, 'rgba(255, 248, 228, 1.0)');
+  sunGrad.addColorStop(0.24, 'rgba(255, 232, 184, 0.72)');
+  sunGrad.addColorStop(1.0, 'rgba(255, 222, 166, 0.0)');
   ctx.fillStyle = sunGrad;
   ctx.fillRect(290, 10, 100, 95);
 
@@ -1025,17 +1025,18 @@ function getF1LiveryMats(liveryKey, R) {
   const liveryMap = buildLiveryColorMap(cfg);
   const tyreMap = buildTyreCompoundColorMap(cfg);
 
+  const isCrimson = cfg.key === 'f1-01';
   const paintMat = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
     map: liveryMap,
     roughnessMap: R.sharedLivery.roughnessMap,
     bumpMap: R.sharedLivery.bumpMap,
     bumpScale: 0.008,
-    metalness: 0.58,
-    roughness: 0.28,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.075,
-    envMapIntensity: 1.35,
+    metalness: isCrimson ? 0.44 : 0.58,
+    roughness: isCrimson ? 0.30 : 0.28,
+    clearcoat: isCrimson ? 0.92 : 1.0,
+    clearcoatRoughness: isCrimson ? 0.09 : 0.075,
+    envMapIntensity: isCrimson ? 0.90 : 1.25,
   });
 
   const tyreMat = new THREE.MeshStandardMaterial({
@@ -1048,24 +1049,18 @@ function getF1LiveryMats(liveryKey, R) {
     envMapIntensity: 0.38,
   });
 
-  const helmetMat = new THREE.MeshPhysicalMaterial({
+  const helmetMat = new THREE.MeshStandardMaterial({
     color: cfg.helmetHex,
-    metalness: 0.54,
-    roughness: 0.18,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.06,
-    envMapIntensity: 1.45,
+    metalness: 0.48,
+    roughness: 0.22,
+    envMapIntensity: 1.15,
   });
 
-  const visorMat = new THREE.MeshPhysicalMaterial({
+  const visorMat = new THREE.MeshStandardMaterial({
     color: cfg.visorHex,
-    sheen: 0.65,
-    sheenColor: new THREE.Color(cfg.visorSheenHex),
-    metalness: 0.78,
-    roughness: 0.06,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.04,
-    envMapIntensity: 1.85,
+    metalness: 0.86,
+    roughness: 0.08,
+    envMapIntensity: 1.45,
   });
 
   const harnessMat = new THREE.MeshStandardMaterial({
@@ -1526,12 +1521,8 @@ export function buildF1HeroCar(veh, liveryKeyOrName = 'f1-01', shared = {}) {
   // 4. Sculpted Sidepods, Recessed Radiator Mouths, Engine Cover, Shark Fin & T-Cam Pod
   const podL = new THREE.Mesh(G.sidepodL, L.paintMat);
   const podR = new THREE.Mesh(G.sidepodR, L.paintMat);
-  podL.castShadow = true;
-  podR.castShadow = true;
   const engCover = new THREE.Mesh(G.engCoverGeo, L.paintMat);
-  engCover.castShadow = true;
   const sharkFin = new THREE.Mesh(G.sharkFinGeo, L.paintMat);
-  sharkFin.castShadow = true;
   veh.chassisVisual.add(podL, podR, engCover, sharkFin);
 
   for (const sx of [-1, 1]) {

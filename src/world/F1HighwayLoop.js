@@ -722,6 +722,7 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     vertexColors: true,
     map: map.textures.rockTex,
     normalMap: map.textures.rockNormalTex,
+    roughnessMap: map.textures.rockRoughnessTex,
     roughness: 0.92,
     side: THREE.DoubleSide,
   });
@@ -843,13 +844,8 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     const c = document.createElement('canvas');
     c.width = 512; c.height = 512;
     const jctx = c.getContext('2d');
-    const rc = document.createElement('canvas');
-    rc.width = 512; rc.height = 512;
-    const rctx = rc.getContext('2d');
     jctx.fillStyle = isF1Tone ? '#292e36' : '#32373f';
     jctx.fillRect(0, 0, 512, 512);
-    rctx.fillStyle = '#ebebeb';
-    rctx.fillRect(0, 0, 512, 512);
     let s = isF1Tone ? 9191 : 7373;
     const jr = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
     for (let i = 0; i < 12000; i++) {
@@ -861,14 +857,9 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     tex.wrapT = THREE.RepeatWrapping;
     tex.anisotropy = 8;
     tex.colorSpace = THREE.SRGBColorSpace;
-    const rtex = new THREE.CanvasTexture(rc);
-    rtex.wrapS = THREE.RepeatWrapping;
-    rtex.wrapT = THREE.RepeatWrapping;
-    rtex.anisotropy = 8;
     return new THREE.MeshStandardMaterial({
       map: tex,
-      roughnessMap: rtex,
-      roughness: 0.94,
+      roughness: 0.92,
       metalness: 0.0,
       envMapIntensity: 0.08,
       polygonOffset: true,
@@ -1068,6 +1059,7 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     const rockMat = new THREE.MeshStandardMaterial({
       map: map.textures.rockTex,
       normalMap: map.textures.rockNormalTex,
+      roughnessMap: map.textures.rockRoughnessTex,
       roughness: 0.92,
     });
     const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, rockTransforms.length);
@@ -1156,6 +1148,58 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     lastStartCrossMs: 0,
   };
 
+  const loopLen = Math.max(1, loopCurve.getLength());
+  const ARC_SAMPLES = 400;
+  const arcPts = new Array(ARC_SAMPLES);
+  for (let i = 0; i < ARC_SAMPLES; i++) {
+    arcPts[i] = loopCurve.getPointAt(i / ARC_SAMPLES);
+  }
+  const findClosestLoopU = (px, pz) => {
+    let bestI = 0;
+    let bestD2 = Infinity;
+    for (let i = 0; i < ARC_SAMPLES; i++) {
+      const dx = arcPts[i].x - px;
+      const dz = arcPts[i].z - pz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        bestI = i;
+      }
+    }
+    let bestU = bestI / ARC_SAMPLES;
+    const span = 1.2 / ARC_SAMPLES;
+    let bestRefD2 = Infinity;
+    for (let s = -10; s <= 10; s++) {
+      const u = (((bestU + (s / 10) * span) % 1) + 1) % 1;
+      const pt = loopCurve.getPointAt(u);
+      const d2 = (pt.x - px) ** 2 + (pt.z - pz) ** 2;
+      if (d2 < bestRefD2) {
+        bestRefD2 = d2;
+        bestU = u;
+      }
+    }
+    return bestU;
+  };
+  const sfU = findClosestLoopU(520, -160);
+  const cpUs = checkpoints.map((cp) => findClosestLoopU(cp.x, cp.z));
+
+  const getPoseAtU = (uNorm, lateral = 0) => {
+    const u = ((uNorm % 1) + 1) % 1;
+    const pt = loopCurve.getPointAt(u);
+    const tang = loopCurve.getTangentAt(u);
+    tang.y = 0;
+    if (tang.lengthSq() > 1e-6) tang.normalize();
+    else tang.set(0, 0, 1);
+    const rx = tang.z;
+    const rz = -tang.x;
+    const gx = pt.x + rx * lateral;
+    const gz = pt.z + rz * lateral;
+    const segY = querySegHeight(loopSegs, gx, gz, 12.0);
+    const surfY = map?.getSurfaceHeight ? map.getSurfaceHeight(gx, gz, pt.y + 1.5) : -1;
+    const gy = surfY >= 0 ? surfY : (segY >= 0 ? segY : pt.y);
+    return { x: gx, y: gy, z: gz, yaw: Math.atan2(tang.x, tang.z), u };
+  };
+
   return {
     loopSegs,
     westConnSegs,
@@ -1164,8 +1208,37 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     placementObstacles,
     checkpoints,
     speedTrap,
-    updateLapTimer(dt, playerPos, vehicle, hud, mp, playerName) {
+    loopLength: loopLen,
+    sfU,
+    getGridPose(slotIndex = 0) {
+      const row = Math.floor(slotIndex / 2);
+      const isRight = slotIndex % 2 === 1;
+      const lateral = isRight ? 3.0 : -3.0;
+      const backMeters = 6.5 + row * 10.0 + (isRight ? 4.5 : 0.0);
+      return getPoseAtU(sfU - backMeters / loopLen, lateral);
+    },
+    getCheckpointPose(cpIdx = -1) {
+      const u = (cpIdx >= 0 && cpIdx < cpUs.length) ? cpUs[cpIdx] : sfU;
+      return getPoseAtU(u, 0);
+    },
+    getProgressAt(pos) {
+      if (!pos) return 0;
+      const u = findClosestLoopU(pos.x, pos.z);
+      return (((u - sfU) % 1) + 1) % 1;
+    },
+    resetSoloLapState() {
+      lapState.active = false;
+      lapState.sectorsHit = 0;
+      lapState.sectorIdx = 0;
+      lapState.offLoopTimer = 0;
+      lapState.lastStartCrossMs = 0;
+    },
+    updateLapTimer(dt, playerPos, vehicle, hud, mp, playerName, raceActive = false) {
       if (!playerPos || !hud) return;
+      if (raceActive) {
+        if (lapState.active) lapState.active = false;
+        return;
+      }
       const onLoop = querySegHeight(loopSegs, playerPos.x, playerPos.z, 15.0) >= 0;
       const driving = Boolean(vehicle && vehicle.type !== 'plane' && vehicle.type !== 'jet' && vehicle.type !== 'heli');
       const nowMs = performance.now();

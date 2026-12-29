@@ -460,6 +460,7 @@ export function buildVIPDJClub(map) {
     roughness: 0.16,
     metalness: 0.18,
   });
+  eqCellMat.customProgramCacheKey = () => 'dj-eq-cell';
   eqCellMat.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <emissivemap_fragment>',
@@ -472,6 +473,7 @@ export function buildVIPDJClub(map) {
     metalness: 0.20,
     envMapIntensity: 2.25,
   });
+  bottleGlassMat.customProgramCacheKey = () => 'dj-bottle-glass';
   bottleGlassMat.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <emissivemap_fragment>',
@@ -743,7 +745,7 @@ export function buildVIPDJClub(map) {
   }
   const discoRig = new THREE.Group();
   discoRig.position.set(CLUB_CX, 7.65, 192.0);
-  const mirrorBallGeo = new THREE.IcosahedronGeometry(1.05, 2).toNonIndexed();
+  const mirrorBallGeo = new THREE.IcosahedronGeometry(1.05, 2);
   mirrorBallGeo.computeVertexNormals();
   const mirrorBall = new THREE.Mesh(
     mirrorBallGeo,

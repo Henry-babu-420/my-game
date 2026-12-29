@@ -148,6 +148,9 @@ export class PlayerPhysics {
     }
 
     if (g.player.vehicle) {
+      if (g.f1Race?.handleExitAttempt && !g.f1Race.handleExitAttempt()) {
+        return;
+      }
       const v = g.player.vehicle;
       const vehIdx = g.vehicles.indexOf(v);
       const wasPass = g.player.isPassenger;
@@ -246,6 +249,7 @@ export class PlayerPhysics {
       g.player.vehicle = null;
       g.player.isPassenger = false;
       g.hud.updateVehicleHUD(null);
+      g.f1Race?.notifyLocalExitedVehicle?.();
       return;
     }
 
@@ -311,6 +315,7 @@ export class PlayerPhysics {
         paintColor: hijacked.color,
       });
       newVeh.isHijackedTraffic = true;
+      g._bindVehicleDamageSync?.(newVeh);
       g.vehicles.push(newVeh);
 
       const extras = g.vehicles.filter((v) => v.isHijackedTraffic && v !== newVeh && !v.driver && !v.passenger);
@@ -378,9 +383,13 @@ export class PlayerPhysics {
     const g = this.game;
 
     // 1. Update Vehicles FIRST so player & camera read current-frame transforms
+    const raceLocked = !!g.f1Race?.isInputLocked?.();
+    const lockedInput = raceLocked
+      ? { forward: false, backward: false, left: false, right: false, brake: true, boost: false, sprint: false }
+      : input;
     for (const v of g.vehicles) {
       const isDriver = g.player.vehicle === v && !g.player.isPassenger;
-      v.update(dt, input, g.map, g.sky.isNight(), g.particles, g.sound, isDriver);
+      v.update(dt, isDriver ? lockedInput : input, g.map, g.sky.isNight(), g.particles, g.sound, isDriver);
     }
 
     // 2. Resolve solid collisions between all vehicles, traffic cars & NPCs
@@ -392,16 +401,28 @@ export class PlayerPhysics {
 
     if (g.player.vehicle) {
       const v = g.player.vehicle;
-      if (v.destroyed) {
+      const raceWreckTrig = v.type === 'f1' && !g.player.isPassenger && g.f1Race?.isRacingLocal?.()
+        && (v.destroyed || v.hp <= 0 || v.audioFlags?.waterStalled || v.group.position.y < -4);
+      if (raceWreckTrig) {
+        g.f1Race.handleLocalWreck(v);
+      } else if (v.destroyed) {
         const vehIdx = g.vehicles.indexOf(v);
         if (g.mp?.connected && vehIdx >= 0) {
-          g.mp.send({ type: 'vehicle_wreck', vehIdx });
+          g.mp.send({
+            type: 'vehicle_blast',
+            vehIdx,
+            vehicleId: vehIdx,
+            hp: 0,
+            maxHp: v.maxHp || 150,
+            hitsTaken: v.hitsTaken || 15,
+            blastId: `${vehIdx}_${v.blastSeq || 1}`,
+          });
         }
         g.particles.emitInjury(g.player.pos);
         g.hud.flashDamage(500);
         g.player.hp = Math.max(10, g.player.hp - 35);
         this.toggleVehicle();
-        g.hud.toast('Vehicle wrecked! Watch out for fires.');
+        g.hud.toast('💥 Vehicle blasted! Respawning soon.');
       } else {
         const seatWorld = v.getSeatWorldPos(g.player.isPassenger, this._exitCand);
         g.player.pos.copy(seatWorld);
@@ -1167,16 +1188,17 @@ export class PlayerPhysics {
 
   resolveVehicleCollisions() {
     const g = this.game;
+    const nowMs = performance.now();
 
     // A. Vehicle vs Vehicle (True Tight 2D OBB per car/bike/cycle/aircraft!)
     for (let i = 0; i < g.vehicles.length; i++) {
       const a = g.vehicles[i];
-      if (a.destroyed) continue;
+      if (a.destroyed || a._raceProtectUntilMs > nowMs) continue;
       const aHW = a.halfW || 0.90;
       const aHL = a.halfL || 2.15;
       for (let j = i + 1; j < g.vehicles.length; j++) {
         const b = g.vehicles[j];
-        if (b.destroyed) continue;
+        if (b.destroyed || b._raceProtectUntilMs > nowMs) continue;
         if (Math.abs(a.group.position.y - b.group.position.y) > 2.2) continue;
         const bHW = b.halfW || 0.90;
         const bHL = b.halfL || 2.15;
@@ -1207,14 +1229,18 @@ export class PlayerPhysics {
           const vAn = a.speed * projA;
           const vBn = b.speed * projB;
           const relNormal = vAn - vBn;
-          const relSpeed = Math.abs(relNormal) + Math.abs(a.speed - b.speed) * 0.35;
-          if (relSpeed > 6) {
-            const dmg = relSpeed * 0.85;
-            a.applyDamage(dmg, g.particles, g.sound);
-            b.applyDamage(dmg, g.particles, g.sound);
-            if (g.player.vehicle === a || g.player.vehicle === b) {
+          const normalImpact = Math.abs(relNormal);
+          if (normalImpact >= 6.2) {
+            const hitA = a.registerImpactDamage(normalImpact, g.particles, g.sound);
+            const hitB = b.registerImpactDamage(normalImpact, g.particles, g.sound);
+            if ((g.player.vehicle === a && hitA) || (g.player.vehicle === b && hitB)) {
               g.particles.emitInjury(g.player.pos);
-              g.hud.flashDamage(320);
+              g.hud.flashDamage(280);
+              const myV = g.player.vehicle;
+              if (myV && !myV._lowHpWarned && (myV.hp / (myV.maxHp || 150)) <= 0.22 && myV.hp > 0) {
+                myV._lowHpWarned = true;
+                g.hud.toast('⚠️ Vehicle durability critical (~3 hits left)!', 2600);
+              }
               const other = g.player.vehicle === a ? b : a;
               if (other.type === 'police') {
                 if (g.player.wanted === 0) g.sound.playPoliceDispatch();
@@ -1258,14 +1284,21 @@ export class PlayerPhysics {
           t.group.position.z += hit.nz * hit.overlap * 0.45;
           g.map.resolveHorizontalCollision(v.group.position, Math.min(0.85, vHW), v.group.position.y);
 
+          const vNorm = Math.sin(v.group.rotation.y) * hit.nx + Math.cos(v.group.rotation.y) * hit.nz;
+          const tNorm = Math.sin(t.group.rotation.y) * hit.nx + Math.cos(t.group.rotation.y) * hit.nz;
+          const closingNormal = Math.abs(v.speed * vNorm - (t.crashTimer > 0 ? 0 : t.speed) * tNorm);
           const impactSpeed = Math.abs(v.speed) + (t.crashTimer > 0 ? 0 : t.speed * 0.6);
           g.npcs.hitTraffic(t, hit.nx, hit.nz, Math.max(4, impactSpeed));
-          if (impactSpeed > 7) {
-            v.applyDamage(impactSpeed * 1.1, g.particles, g.sound);
-            if (g.player.vehicle === v) {
+          if (closingNormal >= 6.2) {
+            const hitV = v.registerImpactDamage(closingNormal, g.particles, g.sound);
+            if (hitV && g.player.vehicle === v) {
               g.particles.emitInjury(g.player.pos);
-              g.player.hp = Math.max(0, g.player.hp - 10);
-              g.hud.flashDamage(420);
+              g.player.hp = Math.max(0, g.player.hp - 6);
+              g.hud.flashDamage(320);
+              if (!v._lowHpWarned && (v.hp / (v.maxHp || 150)) <= 0.22 && v.hp > 0) {
+                v._lowHpWarned = true;
+                g.hud.toast('⚠️ Vehicle durability critical (~3 hits left)!', 2600);
+              }
               if (g.player.wanted === 0) g.sound.playPoliceDispatch();
               g.player.wanted = Math.min(3, g.player.wanted + 1);
               g.player.wantedTimer = 18;

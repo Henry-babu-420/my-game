@@ -541,13 +541,15 @@ export function buildAmusementPark(map) {
     side: THREE.DoubleSide,
   });
   const sharedParkBushGeo = createBotanicalClusterGeometry(10, 0.92, 0.68, 507);
+  const sharedFlowerGeo = createBotanicalClusterGeometry(6, 0.34, 0.62, 513);
+  const blossomRoseMat = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.48 });
+  const blossomGoldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.48 });
   for (const [fx, fz] of [[224.0, 162.0], [236.0, 162.0], [225.5, 224.0], [234.5, 224.0]]) {
     pushBox(3.4, 0.42, 3.4, 0xd8c3a5, fx, 0.23, fz, 0, 0, 0, true, 'amp_planter');
     pushBox(2.9, 0.14, 2.9, 0x2f7d32, fx, 0.46, fz);
     const bush = new THREE.Mesh(sharedParkBushGeo, planterLeafMat);
     bush.position.set(fx, 0.95, fz);
-    const blossomMat = new THREE.MeshStandardMaterial({ color: fz < 180 ? 0xe11d48 : 0xfacc15, roughness: 0.48, side: THREE.DoubleSide });
-    const flower = new THREE.Mesh(createBotanicalClusterGeometry(6, 0.34, 0.62, 513), blossomMat);
+    const flower = new THREE.Mesh(sharedFlowerGeo, fz < 180 ? blossomRoseMat : blossomGoldMat);
     flower.position.set(fx + 0.52, 0.84, fz - 0.42);
     root.add(bush, flower);
   }
@@ -1144,6 +1146,7 @@ export function buildAmusementPark(map) {
     map: emeraldScaleTex,
     normalMap: scaleNormMap,
     normalScale: new THREE.Vector2(0.85, 0.85),
+    roughnessMap: map?.textures?.steelRoughnessTex || null,
     roughness: 0.18,
     metalness: 0.36,
     envMapIntensity: 1.5,
@@ -1153,6 +1156,7 @@ export function buildAmusementPark(map) {
     map: crimsonScaleTex,
     normalMap: scaleNormMap,
     normalScale: new THREE.Vector2(0.85, 0.85),
+    roughnessMap: map?.textures?.steelRoughnessTex || null,
     roughness: 0.18,
     metalness: 0.34,
     envMapIntensity: 1.45,
@@ -1229,16 +1233,24 @@ export function buildAmusementPark(map) {
   sharedWheelUpStopGeo.rotateZ(Math.PI / 2);
   const sharedWheelGuideGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.065, 10);
 
+  const sharedUnderframeGeo = new THREE.BoxGeometry(1.06, 0.12, 2.08);
+  const sharedFloorPanGeo = new THREE.BoxGeometry(0.92, 0.08, 1.72);
+  const sharedScalePlateGeo = new THREE.ConeGeometry(0.14, 0.34, 4);
+  const sharedBellowsGeo = new THREE.CylinderGeometry(0.30, 0.30, 0.62, 12);
+  const sharedCouplerBarGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.74, 8);
+  const sharedAxleBeamGeo = new THREE.BoxGeometry(1.12, 0.08, 0.14);
+  const sharedBogiePlateGeo = new THREE.BoxGeometry(0.06, 0.26, 0.30);
+
   for (let c = 0; c < 5; c++) {
     const cGrp = new THREE.Group();
     const hullMat = c % 2 === 0 ? dragonBellyMat : dragonScaleMat;
 
     // Sculpted Steel Chassis Underframe & Floorpan (cleanly sits at y = 0.06..0.18 above rails)
-    const underframe = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.12, 2.08), steelMat);
+    const underframe = new THREE.Mesh(sharedUnderframeGeo, steelMat);
     underframe.position.y = 0.08;
     underframe.castShadow = true;
     cGrp.add(underframe);
-    const floorPan = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.08, 1.72), carbonSeatMat);
+    const floorPan = new THREE.Mesh(sharedFloorPanGeo, carbonSeatMat);
     floorPan.position.set(0, 0.16, 0);
     cGrp.add(floorPan);
 
@@ -1251,7 +1263,7 @@ export function buildAmusementPark(map) {
     }
     for (const sx of [-0.59, 0.59]) {
       for (const sz of [-0.62, 0.0, 0.62]) {
-        const scalePlate = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.34, 4), goldMat);
+        const scalePlate = new THREE.Mesh(sharedScalePlateGeo, goldMat);
         scalePlate.rotation.z = sx > 0 ? -Math.PI * 0.42 : Math.PI * 0.42;
         scalePlate.rotation.x = -0.22;
         scalePlate.position.set(sx, 0.42, sz);
@@ -1261,11 +1273,11 @@ export function buildAmusementPark(map) {
 
     // Articulated Inter-Car Steel Drawbar + Ribbed Accordion Bellows Coupling
     if (c < 4) {
-      const bellows = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.30, 0.62, 12), cushionDarkMat);
+      const bellows = new THREE.Mesh(sharedBellowsGeo, cushionDarkMat);
       bellows.rotation.x = Math.PI / 2;
       bellows.scale.set(1.05, 1.0, 0.72);
       bellows.position.set(0, 0.28, 1.28);
-      const couplerBar = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.74, 8), chromeMat);
+      const couplerBar = new THREE.Mesh(sharedCouplerBarGeo, chromeMat);
       couplerBar.rotation.x = Math.PI / 2;
       couplerBar.position.set(0, 0.06, 1.28);
       cGrp.add(bellows, couplerBar);
@@ -1273,11 +1285,11 @@ export function buildAmusementPark(map) {
 
     // Real 3-Way Rail-Hugging Steel Bogie Assemblies (Main Road Wheel + Inner Side Guide Wheel + Under-Rail Up-Stop Safety Wheel!)
     for (const wz of [-0.74, 0.74]) {
-      const axleBeam = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.08, 0.14), steelMat);
+      const axleBeam = new THREE.Mesh(sharedAxleBeamGeo, steelMat);
       axleBeam.position.set(0, -0.02, wz);
       cGrp.add(axleBeam);
       for (const wx of [-0.50, 0.50]) {
-        const bogieSidePlate = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.26, 0.30), steelMat);
+        const bogieSidePlate = new THREE.Mesh(sharedBogiePlateGeo, steelMat);
         bogieSidePlate.position.set(wx + (wx > 0 ? 0.09 : -0.09), -0.10, wz);
         const roadWh = new THREE.Mesh(sharedWheelRoadGeo, chromeMat);
         roadWh.position.set(wx, -0.01, wz);
@@ -1787,88 +1799,109 @@ export function buildAmusementPark(map) {
   const cabPaintMats = cabinCols.map((hex) => new THREE.MeshStandardMaterial({ color: hex, roughness: 0.16, metalness: 0.32, envMapIntensity: 1.5 }));
 
   const podCount = 16;
+  const fwBarGeo = new THREE.CylinderGeometry(0.09, 0.09, 3.44, 10);
+  const fwCollarGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.18, 10);
+  const fwArmGeo = new THREE.CylinderGeometry(0.06, 0.07, 0.48, 8);
+  const fwYokeGeo = new THREE.BoxGeometry(0.24, 0.11, 1.88);
+  const fwTrimGeo = new THREE.CylinderGeometry(0.92, 0.96, 0.12, 12);
+  const fwCapGeo = new THREE.CylinderGeometry(0.60, 0.92, 0.22, 12);
+  const fwHvacGeo = new THREE.BoxGeometry(0.46, 0.10, 0.38);
+  const fwLampGeo = new THREE.CylinderGeometry(0.20, 0.20, 0.04, 12);
+  const fwRibGeo = new THREE.BoxGeometry(0.052, 1.06, 0.052);
+  const fwGlassGeo = new THREE.CylinderGeometry(0.88, 0.90, 1.02, 12, 1, true);
+  const fwTubGeo = new THREE.CylinderGeometry(0.92, 0.74, 0.64, 12);
+  const fwBeltGeo = new THREE.CylinderGeometry(0.93, 0.93, 0.09, 12);
+  const fwSkirtGeo = new THREE.CylinderGeometry(0.76, 0.72, 0.11, 12);
+  const fwDeckGeo = new THREE.CylinderGeometry(0.82, 0.82, 0.06, 12);
+  const fwGrabGeo = new THREE.CylinderGeometry(0.028, 0.028, 1.12, 8);
+  const fwBenchGeo = new THREE.BoxGeometry(1.14, 0.14, 0.36);
+  const fwCushGeo = new THREE.BoxGeometry(1.10, 0.08, 0.32);
+  const fwBackGeo = new THREE.BoxGeometry(1.14, 0.36, 0.09);
+  const fwLapGeo = new THREE.CylinderGeometry(0.028, 0.028, 1.06, 8);
+
+  // Build 6 color-keyed merged cabin mesh templates reused identically across all 16 gondolas
+  const cabTemplates = cabPaintMats.map((cabPaintMat) => {
+    const tmpl = new THREE.Group();
+    for (const yz of [-0.98, 0.98]) {
+      const collar = new THREE.Mesh(fwCollarGeo, chromeMat);
+      collar.rotation.x = Math.PI / 2;
+      collar.position.set(0, 0, yz);
+      const dropArm = new THREE.Mesh(fwArmGeo, steelMat);
+      dropArm.position.set(0, -0.24, yz * 0.90);
+      tmpl.add(collar, dropArm);
+    }
+    const yokeHeader = new THREE.Mesh(fwYokeGeo, steelMat);
+    yokeHeader.position.set(0, -0.41, 0);
+    const roofTrim = new THREE.Mesh(fwTrimGeo, cabPaintMat);
+    roofTrim.position.y = -0.49;
+    const roofCap = new THREE.Mesh(fwCapGeo, cabRoofShellMat);
+    roofCap.position.y = -0.36;
+    const hvacPod = new THREE.Mesh(fwHvacGeo, cabDarkTrimMat);
+    hvacPod.position.y = -0.23;
+    const ceilLamp = new THREE.Mesh(fwLampGeo, cabCeilingLampMat);
+    ceilLamp.position.y = -0.55;
+    tmpl.add(yokeHeader, roofTrim, roofCap, hvacPod, ceilLamp);
+    for (let m = 0; m < 6; m++) {
+      const ma = (m / 6) * Math.PI * 2 + 0.26;
+      const rib = new THREE.Mesh(fwRibGeo, cabDarkTrimMat);
+      rib.position.set(Math.cos(ma) * 0.88, -1.02, Math.sin(ma) * 0.78);
+      tmpl.add(rib);
+    }
+    const glassShell = new THREE.Mesh(fwGlassGeo, cabPanGlassMat);
+    glassShell.scale.set(1.06, 1.0, 0.92);
+    glassShell.position.y = -1.02;
+    const tub = new THREE.Mesh(fwTubGeo, cabPaintMat);
+    tub.scale.set(1.06, 1.0, 0.92);
+    tub.position.y = -1.84;
+    const beltLine = new THREE.Mesh(fwBeltGeo, chromeMat);
+    beltLine.scale.set(1.07, 1.0, 0.93);
+    beltLine.position.y = -1.52;
+    const bumperSkirt = new THREE.Mesh(fwSkirtGeo, cabDarkTrimMat);
+    bumperSkirt.scale.set(1.05, 1.0, 0.91);
+    bumperSkirt.position.y = -2.16;
+    const cabinDeck = new THREE.Mesh(fwDeckGeo, steelMat);
+    cabinDeck.position.y = -1.68;
+    const centerGrab = new THREE.Mesh(fwGrabGeo, chromeMat);
+    centerGrab.position.set(0.32, -1.12, 0);
+    const benchN = new THREE.Mesh(fwBenchGeo, cabSeatMat);
+    benchN.position.set(0, -1.58, -0.40);
+    const cushN = new THREE.Mesh(fwCushGeo, cushionLeatherMat);
+    cushN.position.set(0, -1.50, -0.39);
+    const backN = new THREE.Mesh(fwBackGeo, cabSeatMat);
+    backN.position.set(0, -1.36, -0.56);
+    const lapN = new THREE.Mesh(fwLapGeo, chromeMat);
+    lapN.rotation.z = Math.PI / 2;
+    lapN.position.set(0, -1.30, -0.24);
+    const benchS = new THREE.Mesh(fwBenchGeo, cabSeatMat);
+    benchS.position.set(0, -1.58, 0.40);
+    const cushS = new THREE.Mesh(fwCushGeo, cushionLeatherMat);
+    cushS.position.set(0, -1.50, 0.39);
+    const backS = new THREE.Mesh(fwBackGeo, cabSeatMat);
+    backS.position.set(0, -1.36, 0.56);
+    const lapS = new THREE.Mesh(fwLapGeo, chromeMat);
+    lapS.rotation.z = Math.PI / 2;
+    lapS.position.set(0, -1.30, 0.24);
+    tmpl.add(glassShell, tub, beltLine, bumperSkirt, cabinDeck, centerGrab, benchN, cushN, backN, lapN, benchS, cushS, backS, lapS);
+    mergeStaticSubtree(tmpl, new Set([glassShell]));
+    return tmpl.children.filter((ch) => ch.isMesh).map((m) => ({ geo: m.geometry, mat: m.material, pos: m.position.clone(), scale: m.scale.clone() }));
+  });
+
   for (let c = 0; c < podCount; c++) {
     // Shift index 0 directly to bottom station (-Math.PI / 2) so Cabin 0 ALWAYS starts at the bottom boarding platform!
     const a = -Math.PI / 2 + (c / podCount) * Math.PI * 2;
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 3.44, 10), chromeMat);
+    const bar = new THREE.Mesh(fwBarGeo, chromeMat);
     bar.rotation.x = Math.PI / 2;
     bar.position.set(Math.cos(a) * FW_RAD, Math.sin(a) * FW_RAD, 0);
     ferrisRotor.add(bar);
 
     const cab = new THREE.Group();
     cab.position.set(Math.cos(a) * FW_RAD, Math.sin(a) * FW_RAD, 0);
-    const cabPaintMat = cabPaintMats[c % cabinCols.length];
-
-    // Forged Steel Suspension Yoke Clamps
-    for (const yz of [-0.98, 0.98]) {
-      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.18, 10), chromeMat);
-      collar.rotation.x = Math.PI / 2;
-      collar.position.set(0, 0, yz);
-      const dropArm = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.48, 8), steelMat);
-      dropArm.position.set(0, -0.24, yz * 0.90);
-      cab.add(collar, dropArm);
+    for (const part of cabTemplates[c % cabTemplates.length]) {
+      const m = new THREE.Mesh(part.geo, part.mat);
+      m.position.copy(part.pos);
+      m.scale.copy(part.scale);
+      cab.add(m);
     }
-    const yokeHeader = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.11, 1.88), steelMat);
-    yokeHeader.position.set(0, -0.41, 0);
-    cab.add(yokeHeader);
-
-    // Rounded Fiberglass Canopy Dome + Roof HVAC Vent Box + Warm Recessed Ceiling Lamp
-    const roofTrim = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.96, 0.12, 12), cabPaintMat);
-    roofTrim.position.y = -0.49;
-    const roofCap = new THREE.Mesh(new THREE.CylinderGeometry(0.60, 0.92, 0.22, 12), cabRoofShellMat);
-    roofCap.position.y = -0.36;
-    const hvacPod = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.10, 0.38), cabDarkTrimMat);
-    hvacPod.position.y = -0.23;
-    const ceilLamp = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.04, 12), cabCeilingLampMat);
-    ceilLamp.position.y = -0.55;
-    cab.add(roofTrim, roofCap, hvacPod, ceilLamp);
-
-    // 6 Slim Anodized Aluminum Window Mullions + Wrap-Around Panoramic Glass Pod
-    for (let m = 0; m < 6; m++) {
-      const ma = (m / 6) * Math.PI * 2 + 0.26;
-      const rib = new THREE.Mesh(new THREE.BoxGeometry(0.052, 1.06, 0.052), cabDarkTrimMat);
-      rib.position.set(Math.cos(ma) * 0.88, -1.02, Math.sin(ma) * 0.78);
-      cab.add(rib);
-    }
-    const glassShell = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.90, 1.02, 12, 1, true), cabPanGlassMat);
-    glassShell.scale.set(1.06, 1.0, 0.92);
-    glassShell.position.y = -1.02;
-    cab.add(glassShell);
-
-    // Sculpted Capsule Lower Tub + Chrome Beltline + Bumper + Center Grab Stanchion + High-Back Leather Sofas
-    const tub = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.74, 0.64, 12), cabPaintMat);
-    tub.scale.set(1.06, 1.0, 0.92);
-    tub.position.y = -1.84;
-    const beltLine = new THREE.Mesh(new THREE.CylinderGeometry(0.93, 0.93, 0.09, 12), chromeMat);
-    beltLine.scale.set(1.07, 1.0, 0.93);
-    beltLine.position.y = -1.52;
-    const bumperSkirt = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.72, 0.11, 12), cabDarkTrimMat);
-    bumperSkirt.scale.set(1.05, 1.0, 0.91);
-    bumperSkirt.position.y = -2.16;
-    const cabinDeck = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.82, 0.06, 12), steelMat);
-    cabinDeck.position.y = -1.68;
-    const centerGrab = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 1.12, 8), chromeMat);
-    centerGrab.position.set(0.32, -1.12, 0);
-    const benchN = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.14, 0.36), cabSeatMat);
-    benchN.position.set(0, -1.58, -0.40);
-    const cushN = new THREE.Mesh(new THREE.BoxGeometry(1.10, 0.08, 0.32), cushionLeatherMat);
-    cushN.position.set(0, -1.50, -0.39);
-    const backN = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.36, 0.09), cabSeatMat);
-    backN.position.set(0, -1.36, -0.56);
-    const lapN = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 1.06, 8), chromeMat);
-    lapN.rotation.z = Math.PI / 2;
-    lapN.position.set(0, -1.30, -0.24);
-
-    const benchS = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.14, 0.36), cabSeatMat);
-    benchS.position.set(0, -1.58, 0.40);
-    const cushS = new THREE.Mesh(new THREE.BoxGeometry(1.10, 0.08, 0.32), cushionLeatherMat);
-    cushS.position.set(0, -1.50, 0.39);
-    const backS = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.36, 0.09), cabSeatMat);
-    backS.position.set(0, -1.36, 0.56);
-    const lapS = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 1.06, 8), chromeMat);
-    lapS.rotation.z = Math.PI / 2;
-    lapS.position.set(0, -1.30, 0.24);
-    cab.add(tub, beltLine, bumperSkirt, cabinDeck, centerGrab, benchN, cushN, backN, lapN, benchS, cushS, backS, lapS);
 
     // Seated SkyWheel Passengers across 8 pods (leaving Pod 0 completely open for Jeet!)
     if (c > 0 && c % 2 === 0) {
@@ -2005,10 +2038,11 @@ export function buildAmusementPark(map) {
   }
 
   const woodTex = getWoodHullTextures();
-  const hullMat = new THREE.MeshStandardMaterial({
+    const hullMat = new THREE.MeshStandardMaterial({
     map: woodTex.map,
     normalMap: woodTex.normalMap,
     normalScale: new THREE.Vector2(0.95, 0.95),
+    roughnessMap: map?.textures?.woodRoughnessTex || null,
     vertexColors: true,
     roughness: 0.54,
     metalness: 0.08,
@@ -2364,6 +2398,14 @@ export function buildAmusementPark(map) {
   const dtSeatMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.30, metalness: 0.14 });
   const dtHarnessMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.38 });
   const dtPadDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55 });
+  const dtArmGeo = new THREE.BoxGeometry(0.32, 0.20, 1.25);
+  const dtPanGeo = new THREE.BoxGeometry(0.64, 0.16, 0.54);
+  const dtCushGeo = new THREE.BoxGeometry(0.58, 0.10, 0.48);
+  const dtBackGeo = new THREE.BoxGeometry(0.66, 0.92, 0.16);
+  const dtHeadGeo = new THREE.BoxGeometry(0.42, 0.26, 0.18);
+  const dtShoulderBarGeo = new THREE.CylinderGeometry(0.048, 0.048, 0.62, 8);
+  const dtLapLockGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.46, 8);
+  const dtLapPadGeo = new THREE.CylinderGeometry(0.058, 0.058, 0.34, 8);
   const dtSeatCount = 12;
   for (let s = 0; s < dtSeatCount; s++) {
     // Index 0 faces directly +X (East at a = 0 -> worldP = (DT_CX + 3.05, ...), open for Jeet!)
@@ -2373,26 +2415,26 @@ export function buildAmusementPark(map) {
     // Outward radial yaw: local +Z faces outward away from tower!
     seatGrp.rotation.y = Math.atan2(Math.cos(a), Math.sin(a));
 
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.20, 1.25), steelMat);
+    const arm = new THREE.Mesh(dtArmGeo, steelMat);
     arm.position.set(0, -0.18, -0.55);
-    const pan = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.16, 0.54), dtPadDarkMat);
-    const cushion = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.10, 0.48), dtSeatMat);
+    const pan = new THREE.Mesh(dtPanGeo, dtPadDarkMat);
+    const cushion = new THREE.Mesh(dtCushGeo, dtSeatMat);
     cushion.position.set(0, 0.09, 0.02);
-    const back = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.92, 0.16), dtSeatMat);
+    const back = new THREE.Mesh(dtBackGeo, dtSeatMat);
     back.position.set(0, 0.42, -0.22);
-    const headRest = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.26, 0.18), dtPadDarkMat);
+    const headRest = new THREE.Mesh(dtHeadGeo, dtPadDarkMat);
     headRest.position.set(0, 0.96, -0.20);
     // Hydraulic Over-the-Shoulder U-Restraint Harness (OTSR) + Padded Safety Lap Lock Bar
     for (const hx of [-0.18, 0.18]) {
-      const shoulderBar = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.62, 8), dtHarnessMat);
+      const shoulderBar = new THREE.Mesh(dtShoulderBarGeo, dtHarnessMat);
       shoulderBar.rotation.x = 0.58;
       shoulderBar.position.set(hx, 0.54, 0.04);
       seatGrp.add(shoulderBar);
     }
-    const lapLock = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.46, 8), chromeMat);
+    const lapLock = new THREE.Mesh(dtLapLockGeo, chromeMat);
     lapLock.rotation.z = Math.PI / 2;
     lapLock.position.set(0, 0.26, 0.18);
-    const lapPad = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.34, 8), dtSeatMat);
+    const lapPad = new THREE.Mesh(dtLapPadGeo, dtSeatMat);
     lapPad.rotation.z = Math.PI / 2;
     lapPad.position.set(0, 0.26, 0.18);
     seatGrp.add(arm, pan, cushion, back, headRest, lapLock, lapPad);
@@ -2441,27 +2483,29 @@ export function buildAmusementPark(map) {
   const crHorses = [];
   const horseCols = [0xf8fafc, 0xfbbf24, 0xd97706, 0x38bdf8, 0xf43f5e];
   const horseMats = horseCols.map((hex) => new THREE.MeshStandardMaterial({ color: hex, roughness: 0.18, metalness: 0.16 }));
+  const crPoleGeo = new THREE.CylinderGeometry(0.055, 0.055, 4.4, 8);
+  const crBodyGeo = new THREE.CapsuleGeometry(0.24, 0.72, 6, 8);
+  const crNeckGeo = new THREE.CylinderGeometry(0.11, 0.16, 0.56, 8);
+  const crHeadGeo = new THREE.BoxGeometry(0.18, 0.22, 0.34);
+  const crSaddleGeo = new THREE.BoxGeometry(0.32, 0.08, 0.36);
   for (let h = 0; h < 10; h++) {
     const a = (h / 10) * Math.PI * 2;
     const rad = h % 2 === 0 ? 4.4 : 3.2;
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 4.4, 8), goldMat);
+    const pole = new THREE.Mesh(crPoleGeo, goldMat);
     pole.position.set(Math.cos(a) * rad, 2.2, Math.sin(a) * rad);
     carouselGroup.add(pole);
 
     const hGrp = new THREE.Group();
     hGrp.position.set(Math.cos(a) * rad, 1.2, Math.sin(a) * rad);
     hGrp.rotation.y = -a;
-    const hBody = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.24, 0.72, 6, 8),
-      horseMats[h % horseCols.length]
-    );
+    const hBody = new THREE.Mesh(crBodyGeo, horseMats[h % horseCols.length]);
     hBody.rotation.x = Math.PI / 2;
-    const hNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, 0.56, 8), hBody.material);
+    const hNeck = new THREE.Mesh(crNeckGeo, hBody.material);
     hNeck.position.set(0, 0.34, 0.38);
     hNeck.rotation.x = -0.45;
-    const hHead = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.34), hBody.material);
+    const hHead = new THREE.Mesh(crHeadGeo, hBody.material);
     hHead.position.set(0, 0.56, 0.52);
-    const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.08, 0.36), redPaintMat);
+    const saddle = new THREE.Mesh(crSaddleGeo, redPaintMat);
     saddle.position.set(0, 0.22, 0);
     hGrp.add(hBody, hNeck, hHead, saddle);
     if (h === 2 || h === 7) {
@@ -2500,23 +2544,25 @@ export function buildAmusementPark(map) {
     new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.20, metalness: 0.14 }),
     new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.20, metalness: 0.14 }),
   ];
+  const swRopeGeo = new THREE.CylinderGeometry(0.025, 0.025, 4.8, 6);
+  const swShellGeo = new THREE.BoxGeometry(0.70, 0.12, 0.62);
+  const swCushGeo = new THREE.BoxGeometry(0.58, 0.10, 0.50);
+  const swBackGeo = new THREE.BoxGeometry(0.64, 0.54, 0.12);
+  const swLapGeo = new THREE.CylinderGeometry(0.032, 0.032, 0.60, 8);
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * Math.PI * 2;
     const piv = new THREE.Group();
     piv.position.set(Math.cos(a) * 3.8, -0.05, Math.sin(a) * 3.8);
     piv.rotation.y = -a;
-    const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 4.8, 6), chromeMat);
+    const rope = new THREE.Mesh(swRopeGeo, chromeMat);
     rope.position.y = -2.4;
-    const seatShell = new THREE.Mesh(
-      new THREE.BoxGeometry(0.70, 0.12, 0.62),
-      swSeatMats[i % 2]
-    );
+    const seatShell = new THREE.Mesh(swShellGeo, swSeatMats[i % 2]);
     seatShell.position.y = -4.92;
-    const seatCush = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.10, 0.50), cushionDarkMat);
+    const seatCush = new THREE.Mesh(swCushGeo, cushionDarkMat);
     seatCush.position.y = -4.83;
-    const seatBack = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.54, 0.12), seatShell.material);
+    const seatBack = new THREE.Mesh(swBackGeo, seatShell.material);
     seatBack.position.set(0, -4.58, -0.24);
-    const lapSafetyBar = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.60, 8), chromeMat);
+    const lapSafetyBar = new THREE.Mesh(swLapGeo, chromeMat);
     lapSafetyBar.rotation.z = Math.PI / 2;
     lapSafetyBar.position.set(0, -4.54, 0.24);
     piv.add(rope, seatShell, seatCush, seatBack, lapSafetyBar);
@@ -2575,26 +2621,26 @@ export function buildAmusementPark(map) {
   const bumperCars = [];
   const bcCols = [0xfacc15, 0xef4444, 0x22d3ee, 0x22c55e, 0xa855f7, 0xf97316];
   const bcRubberMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.85 });
+  const bcShellGeo = new THREE.CylinderGeometry(0.78, 0.92, 0.54, 14);
+  const bcBumperGeo = new THREE.TorusGeometry(0.92, 0.16, 8, 18);
+  const bcPoleGeo = new THREE.CylinderGeometry(0.025, 0.025, 3.85, 6);
+  const bcSteerGeo = new THREE.TorusGeometry(0.16, 0.025, 6, 12);
   for (let b = 0; b < 6; b++) {
     const grp = new THREE.Group();
     const isPlayerCar = b === 0;
     const shell = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.78, 0.92, 0.54, 14),
+      bcShellGeo,
       new THREE.MeshStandardMaterial({ color: bcCols[b], roughness: 0.16, metalness: 0.24, envMapIntensity: 1.45 })
     );
     shell.scale.set(1.0, 1.0, 1.25);
     shell.position.y = 0.42;
-    shell.castShadow = true;
-    const bumper = new THREE.Mesh(
-      new THREE.TorusGeometry(0.92, 0.16, 8, 18),
-      bcRubberMat
-    );
+    const bumper = new THREE.Mesh(bcBumperGeo, bcRubberMat);
     bumper.rotation.x = Math.PI / 2;
     bumper.scale.set(1.0, 1.22, 1.0);
     bumper.position.y = 0.24;
-    const sparkPole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 3.85, 6), chromeMat);
+    const sparkPole = new THREE.Mesh(bcPoleGeo, chromeMat);
     sparkPole.position.set(0, 2.35, -0.78);
-    const steering = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.025, 6, 12), chromeMat);
+    const steering = new THREE.Mesh(bcSteerGeo, chromeMat);
     steering.position.set(0, 0.78, 0.36);
     steering.rotation.x = 0.65;
     grp.add(shell, bumper, sparkPole, steering);
@@ -2660,17 +2706,22 @@ export function buildAmusementPark(map) {
   );
   rChassis.position.y = -0.52;
   rCar.add(rChassis);
+  const pendSPanGeo = new THREE.BoxGeometry(0.56, 0.14, 0.56);
+  const pendSCushGeo = new THREE.BoxGeometry(0.52, 0.09, 0.50);
+  const pendSBackGeo = new THREE.BoxGeometry(0.56, 0.78, 0.14);
+  const pendSBarGeo = new THREE.CylinderGeometry(0.036, 0.036, 0.48, 8);
+  const pendSPadGeo = new THREE.CylinderGeometry(0.048, 0.048, 0.34, 8);
   for (const rxPos of [-1.05, -0.35, 0.35, 1.05]) {
-    const sPan = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.14, 0.56), cushionDarkMat);
+    const sPan = new THREE.Mesh(pendSPanGeo, cushionDarkMat);
     sPan.position.set(rxPos, -0.32, 0.0);
-    const sCush = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.09, 0.50), dtSeatMat);
+    const sCush = new THREE.Mesh(pendSCushGeo, dtSeatMat);
     sCush.position.set(rxPos, -0.22, 0.02);
-    const sBack = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.78, 0.14), dtSeatMat);
+    const sBack = new THREE.Mesh(pendSBackGeo, dtSeatMat);
     sBack.position.set(rxPos, 0.14, -0.24);
-    const sBar = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.48, 8), chromeMat);
+    const sBar = new THREE.Mesh(pendSBarGeo, chromeMat);
     sBar.rotation.z = Math.PI / 2;
     sBar.position.set(rxPos, 0.16, 0.22);
-    const sPad = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.34, 8), yellowPaintMat);
+    const sPad = new THREE.Mesh(pendSPadGeo, yellowPaintMat);
     sPad.rotation.z = Math.PI / 2;
     sPad.position.set(rxPos, 0.16, 0.22);
     rCar.add(sPan, sCush, sBack, sBar, sPad);
@@ -2769,11 +2820,11 @@ export function buildAmusementPark(map) {
         map: map.textures.concreteTex || null,
         normalMap: map.textures.concreteNormalTex || null,
         normalScale: new THREE.Vector2(0.45, 0.45),
+        roughnessMap: map.textures.concreteRoughnessTex || null,
         roughness: 0.74,
         metalness: 0.08,
       })
     );
-    staticMesh.castShadow = true;
     staticMesh.receiveShadow = true;
     root.add(staticMesh);
   }

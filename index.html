@@ -323,6 +323,13 @@
               Together [R]
             </button>
             <button
+              id="btn-f1-race"
+              class="hud-mini-btn f1-race-btn hidden"
+              title="Start 2-Lap Multiplayer F1 Race"
+            >
+              🏁 F1 Race
+            </button>
+            <button
               id="btn-music-toggle"
               class="hud-mini-btn"
               title="Toggle Background & Club Music"
@@ -331,6 +338,54 @@
             </button>
           </div>
           <div id="f1-hud-pill" class="f1-hud-pill hidden"></div>
+          <div id="f1-invite-pill" class="f1-invite-pill hidden">
+            <span id="f1-invite-pill-text">🏁 1/2 Ready (14s)</span>
+            <button id="btn-f1-start-now" class="f1-pill-btn go hidden">Start Now</button>
+            <button id="btn-f1-cancel" class="f1-pill-btn cancel hidden">Cancel</button>
+          </div>
+          <div id="f1-race-standings" class="f1-race-standings hidden"></div>
+        </div>
+
+        <!-- Compact Mid-Right Voice Chat Dock (Mic + Speaker) -->
+        <div id="voice-dock" class="voice-dock hidden">
+          <button
+            id="btn-voice-mic"
+            class="voice-btn muted"
+            title="Mic Off (Click to Talk)"
+            aria-label="Mic Off"
+          >
+            <svg id="icon-mic-on" class="hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+              <line x1="12" y1="19" x2="12" y2="23"/>
+              <line x1="8" y1="23" x2="16" y2="23"/>
+            </svg>
+            <svg id="icon-mic-off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="1" y1="1" x2="23" y2="23"/>
+              <path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/>
+              <path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/>
+              <line x1="12" y1="19" x2="12" y2="23"/>
+              <line x1="8" y1="23" x2="16" y2="23"/>
+            </svg>
+            <span id="voice-mic-dot" class="voice-dot hidden"></span>
+          </button>
+          <button
+            id="btn-voice-speaker"
+            class="voice-btn active"
+            title="Speaker On (Mute Teammates)"
+            aria-label="Speaker On"
+          >
+            <svg id="icon-spk-on" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+            </svg>
+            <svg id="icon-spk-off" class="hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+              <line x1="23" y1="9" x2="17" y2="15"/>
+              <line x1="17" y1="9" x2="23" y2="15"/>
+            </svg>
+          </button>
         </div>
 
         <!-- Ride Camera Switcher Bar (360° Free Orbit / POV / Chase for All Amusement Rides) -->
@@ -450,6 +505,11 @@
               OYO / PG Cozy Rest
             </button>
           </div>
+          <div id="room-roster-wrap" class="room-roster-wrap hidden">
+            <div class="room-roster-title">Room Teammates</div>
+            <div id="room-roster-list" class="room-roster-list"></div>
+            <button id="btn-leave-room" class="btn-leave-room">Leave Room</button>
+          </div>
         </div>
 
         <!-- College Canteen Order Modal -->
@@ -566,6 +626,48 @@
                 Clear GPS Waypoint
               </button>
             </div>
+          </div>
+        </div>
+
+        <!-- Incoming Multiplayer F1 Race Invite -->
+        <div id="f1-invite-modal" class="consent-modal f1-invite-modal hidden">
+          <div class="consent-title" id="f1-invite-title">🏁 F1 Race Invite!</div>
+          <div class="consent-body" id="f1-invite-body">Host invited you to a 2-Lap F1 Race!</div>
+          <div class="f1-invite-timer" id="f1-invite-timer">Expires in 14s</div>
+          <div class="consent-btns">
+            <button id="f1-invite-accept" class="btn-accept">Accept</button>
+            <button id="f1-invite-decline" class="btn-decline">Decline</button>
+          </div>
+        </div>
+
+        <!-- Synchronized 5-Light F1 Gantry Countdown Overlay -->
+        <div id="f1-countdown-overlay" class="f1-countdown-overlay hidden">
+          <div class="f1-gantry-lights" id="f1-gantry-lights">
+            <span class="f1-light"></span>
+            <span class="f1-light"></span>
+            <span class="f1-light"></span>
+            <span class="f1-light"></span>
+            <span class="f1-light"></span>
+          </div>
+          <div id="f1-countdown-num" class="f1-countdown-num">3</div>
+        </div>
+
+        <!-- Brief Car Wreck Respawn Banner -->
+        <div id="f1-wreck-banner" class="f1-wreck-banner hidden">
+          💥 CAR WRECKED — RESPAWNING ON TRACK...
+        </div>
+
+        <!-- Unified Multiplayer F1 Race Leaderboard Modal -->
+        <div id="f1-results-modal" class="modal-panel f1-results-modal hidden">
+          <div class="f1-results-head">
+            <span class="f1-results-title">🏁 FINISH!</span>
+            <span id="f1-results-sub" class="f1-results-sub">CHANDIL 2-LAP F1 GRAND PRIX</span>
+          </div>
+          <div id="f1-results-rows" class="f1-results-rows"></div>
+          <div id="f1-results-lock-note" class="f1-results-lock-note">Controls &amp; choices unlock in 3s...</div>
+          <div id="f1-results-actions" class="f1-results-actions">
+            <button id="btn-f1-free-drive" class="f1-res-btn free" disabled>Aise Hi Chalao (Free Drive)</button>
+            <button id="btn-f1-race-again" class="f1-res-btn race" disabled>Race Karo (Race Again)</button>
           </div>
         </div>
 

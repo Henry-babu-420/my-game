@@ -338,8 +338,12 @@ export class HUDManager {
     } else {
       this.vehicleHint.textContent = '[WASD] Drive  •  [SPACE] Brake  •  [H] Horn / Siren  •  [F] Exit';
     }
-    this.vehHpFill.style.width = `${Math.max(0, vehicle.hp)}%`;
-    this.vehHpFill.style.background = vehicle.hp > 35 ? '#5ca96c' : '#d9483b';
+    const maxHp = Math.max(1, vehicle.maxHp || 150);
+    const hpPct = Math.round(Math.max(0, Math.min(100, (vehicle.hp / maxHp) * 100)));
+    const justHit = vehicle._lastHitFlashAtMs && (performance.now() - vehicle._lastHitFlashAtMs < 260);
+    this.vehHpFill.style.width = `${hpPct}%`;
+    this.vehHpFill.style.background = hpPct > 45 ? '#5ca96c' : hpPct > 22 ? '#f59e0b' : '#d9483b';
+    this.vehHpFill.classList.toggle('hit-flash', !!justHit);
   }
 
   updateSpeedStreaks(dt, kmh, isBoosting = false, show = false, steer = 0) {
@@ -1503,5 +1507,241 @@ export class HUDManager {
     };
     el.classList.remove('hidden');
     el.textContent = `🏎️ LAP ${data.lap} • ${data.sector} • ${fmt(data.elapsedMs)} • BEST ${fmt(data.bestMs)} • ${data.topKmh || 0} km/h`;
+  }
+
+  bindF1RaceCallbacks({ onTrigger, onAccept, onDecline, onStartNow, onCancel, onFreeDrive, onRaceAgain }) {
+    const bind = (id, fn) => {
+      const el = document.getElementById(id);
+      if (el) el.onclick = () => fn?.();
+    };
+    bind('btn-f1-race', onTrigger);
+    bind('f1-invite-accept', onAccept);
+    bind('f1-invite-decline', onDecline);
+    bind('btn-f1-start-now', onStartNow);
+    bind('btn-f1-cancel', onCancel);
+    bind('btn-f1-free-drive', onFreeDrive);
+    bind('btn-f1-race-again', onRaceAgain);
+  }
+
+  setF1RaceButtonVisible(visible) {
+    const el = document.getElementById('btn-f1-race');
+    if (el) el.classList.toggle('hidden', !visible);
+  }
+
+  setF1InvitePill(info) {
+    const pill = document.getElementById('f1-invite-pill');
+    if (!pill) return;
+    if (!info) {
+      pill.classList.add('hidden');
+      return;
+    }
+    pill.classList.remove('hidden');
+    const txt = document.getElementById('f1-invite-pill-text');
+    const btnStart = document.getElementById('btn-f1-start-now');
+    const btnCancel = document.getElementById('btn-f1-cancel');
+    if (txt) txt.textContent = `🏁 Race Ready: ${info.readyCount}/${info.totalCount} (${info.secLeft}s)`;
+    if (btnStart) btnStart.classList.toggle('hidden', !info.canStart);
+    if (btnCancel) btnCancel.classList.toggle('hidden', !info.isHost);
+  }
+
+  showF1InviteModal({ hostName, laps, secLeft }) {
+    const modal = document.getElementById('f1-invite-modal');
+    if (!modal) return;
+    modal.classList.remove('hidden');
+    const body = document.getElementById('f1-invite-body');
+    const timer = document.getElementById('f1-invite-timer');
+    if (body) body.textContent = `${hostName} invited you to a ${laps}-Lap F1 Race!`;
+    if (timer) timer.textContent = `Auto-declines in ${secLeft}s`;
+  }
+
+  hideF1InviteModal() {
+    const modal = document.getElementById('f1-invite-modal');
+    if (modal) modal.classList.add('hidden');
+  }
+
+  showF1Countdown(label, redLights = 5, isGo = false) {
+    const wrap = document.getElementById('f1-countdown-overlay');
+    const numEl = document.getElementById('f1-countdown-num');
+    const lightsWrap = document.getElementById('f1-gantry-lights');
+    if (!wrap || !numEl || !lightsWrap) return;
+    wrap.classList.remove('hidden');
+    numEl.textContent = String(label);
+    numEl.classList.toggle('go', !!isGo);
+    const bulbs = lightsWrap.children;
+    for (let i = 0; i < bulbs.length; i++) {
+      bulbs[i].classList.remove('red', 'green');
+      if (isGo) bulbs[i].classList.add('green');
+      else if (i < redLights) bulbs[i].classList.add('red');
+    }
+  }
+
+  hideF1Countdown() {
+    const wrap = document.getElementById('f1-countdown-overlay');
+    if (wrap) wrap.classList.add('hidden');
+  }
+
+  showF1WreckBanner(show) {
+    const el = document.getElementById('f1-wreck-banner');
+    if (el) el.classList.toggle('hidden', !show);
+  }
+
+  updateF1RaceHUD(snap) {
+    const pill = document.getElementById('f1-hud-pill');
+    const list = document.getElementById('f1-race-standings');
+    if (!snap) {
+      if (list) list.classList.add('hidden');
+      return;
+    }
+    const fmt = (ms) => {
+      const s = Math.max(0, ms) / 1000;
+      const m = Math.floor(s / 60);
+      const rem = (s % 60).toFixed(1).padStart(4, '0');
+      return `${String(m).padStart(2, '0')}:${rem}`;
+    };
+    if (pill) {
+      pill.classList.remove('hidden');
+      pill.textContent = `🏁 POS ${snap.pos}/${snap.total} • LAP ${snap.lap}/${snap.laps} • S${snap.sector} • ${fmt(snap.elapsedMs)}`;
+    }
+    if (list && Array.isArray(snap.rows)) {
+      list.classList.remove('hidden');
+      list.innerHTML = '';
+      for (const r of snap.rows) {
+        const row = document.createElement('div');
+        row.className = `f1-st-row${r.isLocal ? ' me' : ''}${r.left ? ' left' : ''}`;
+        const leftSpan = document.createElement('span');
+        leftSpan.textContent = `${r.rank}. ${r.name} (#${r.carNumber})`;
+        const rightSpan = document.createElement('span');
+        rightSpan.textContent = r.left ? 'LEFT' : `L${r.lap} · ${r.pct}%`;
+        row.append(leftSpan, rightSpan);
+        list.appendChild(row);
+      }
+    }
+  }
+
+  showF1ResultsModal({ standings, localKey, localSlot, lockedSec, rematchCount, totalPlayers, localRematchReady, isHost }) {
+    const modal = document.getElementById('f1-results-modal');
+    const rowsEl = document.getElementById('f1-results-rows');
+    const lockEl = document.getElementById('f1-results-lock-note');
+    const btnFree = document.getElementById('btn-f1-free-drive');
+    const btnRace = document.getElementById('btn-f1-race-again');
+    if (!modal || !rowsEl) return;
+
+    modal.classList.remove('hidden');
+    rowsEl.innerHTML = '';
+    const medals = ['🥇 1st', '🥈 2nd', '🥉 3rd', '4th', '5th'];
+    for (const r of (standings || [])) {
+      const isMe = r.key === localKey || r.slot === localSlot;
+      const row = document.createElement('div');
+      row.className = `f1-res-row${isMe ? ' me' : ''}${!r.finished ? ' unfinished' : ''}`;
+      const cPos = document.createElement('span');
+      cPos.textContent = medals[r.pos - 1] || `${r.pos}th`;
+      const cName = document.createElement('span');
+      cName.textContent = r.name || `Player ${r.slot + 1}`;
+      const cCar = document.createElement('span');
+      cCar.className = 'f1-res-car';
+      cCar.textContent = `#${r.carNumber || '01'}`;
+      const cTime = document.createElement('span');
+      cTime.className = 'f1-res-time';
+      cTime.textContent = r.progressLabel || (r.left ? 'LEFT' : '');
+      row.append(cPos, cName, cCar, cTime);
+      rowsEl.appendChild(row);
+    }
+
+    const locked = lockedSec > 0;
+    if (lockEl) {
+      if (locked) {
+        lockEl.textContent = `Cars stopped — choices unlock in ${lockedSec}...`;
+      } else if (rematchCount > 0) {
+        lockEl.textContent = isHost
+          ? `${rematchCount}/${Math.max(1, totalPlayers)} ready for rematch — click Race Karo!`
+          : (localRematchReady ? `Rematch Ready (${rematchCount}/${Math.max(1, totalPlayers)}) — Waiting for Host...` : `${rematchCount} player(s) want to Race Again!`);
+      } else {
+        lockEl.textContent = 'Choose: Free Drive or Race Again!';
+      }
+    }
+    if (btnFree) btnFree.disabled = locked;
+    if (btnRace) {
+      btnRace.disabled = locked || (!isHost && localRematchReady);
+      btnRace.textContent = (!isHost && localRematchReady) ? 'Ready ✓ (Waiting Host)' : 'Race Karo (Race Again)';
+    }
+  }
+
+  hideF1ResultsModal() {
+    const modal = document.getElementById('f1-results-modal');
+    if (modal) modal.classList.add('hidden');
+  }
+
+  bindVoiceCallbacks({ onToggleMic, onToggleSpeaker, onLeaveRoom } = {}) {
+    const micBtn = document.getElementById('btn-voice-mic');
+    const spkBtn = document.getElementById('btn-voice-speaker');
+    const leaveBtn = document.getElementById('btn-leave-room');
+    if (micBtn) micBtn.onclick = () => onToggleMic?.();
+    if (spkBtn) spkBtn.onclick = () => onToggleSpeaker?.();
+    if (leaveBtn) leaveBtn.onclick = () => onLeaveRoom?.();
+  }
+
+  updateVoiceHUD({ visible = false, micEnabled = false, speakerEnabled = true, localSpeaking = false } = {}) {
+    const dock = document.getElementById('voice-dock');
+    const micBtn = document.getElementById('btn-voice-mic');
+    const spkBtn = document.getElementById('btn-voice-speaker');
+    const iconMicOn = document.getElementById('icon-mic-on');
+    const iconMicOff = document.getElementById('icon-mic-off');
+    const micDot = document.getElementById('voice-mic-dot');
+    const iconSpkOn = document.getElementById('icon-spk-on');
+    const iconSpkOff = document.getElementById('icon-spk-off');
+
+    if (dock) dock.classList.toggle('hidden', !visible);
+    if (micBtn) {
+      micBtn.classList.toggle('active', !!micEnabled);
+      micBtn.classList.toggle('muted', !micEnabled);
+      micBtn.classList.toggle('speaking', !!(micEnabled && localSpeaking));
+      micBtn.title = micEnabled ? 'Mic On (Click to Mute)' : 'Mic Off (Click to Talk)';
+      micBtn.setAttribute('aria-label', micEnabled ? 'Mic On' : 'Mic Off');
+    }
+    if (iconMicOn) iconMicOn.classList.toggle('hidden', !micEnabled);
+    if (iconMicOff) iconMicOff.classList.toggle('hidden', !!micEnabled);
+    if (micDot) micDot.classList.toggle('hidden', !micEnabled);
+
+    if (spkBtn) {
+      spkBtn.classList.toggle('active', !!speakerEnabled);
+      spkBtn.classList.toggle('muted', !speakerEnabled);
+      spkBtn.title = speakerEnabled ? 'Speaker On (Click to Mute Voices)' : 'Speaker Off (Voices Muted)';
+      spkBtn.setAttribute('aria-label', speakerEnabled ? 'Speaker On' : 'Speaker Off');
+    }
+    if (iconSpkOn) iconSpkOn.classList.toggle('hidden', !speakerEnabled);
+    if (iconSpkOff) iconSpkOff.classList.toggle('hidden', !!speakerEnabled);
+  }
+
+  updateRoomRoster(inRoom = false, roster = [], voicePeerStates = {}, isHost = false) {
+    const wrap = document.getElementById('room-roster-wrap');
+    const list = document.getElementById('room-roster-list');
+    const leaveBtn = document.getElementById('btn-leave-room');
+    if (!wrap || !list) return;
+    wrap.classList.toggle('hidden', !inRoom);
+    if (!inRoom) return;
+    list.innerHTML = '';
+    for (const p of roster) {
+      const row = document.createElement('div');
+      row.className = 'room-roster-item';
+      const nameSpan = document.createElement('span');
+      nameSpan.textContent = `${p.name || 'Player'}${p.isHost ? ' (Host)' : ''}${p.isLocal ? ' • You' : ''}`;
+      if (p.color) nameSpan.style.color = p.color;
+
+      const badge = document.createElement('span');
+      badge.className = 'room-voice-badge';
+      const dot = document.createElement('span');
+      const vState = p.isLocal ? p.voice : voicePeerStates[p.peerId];
+      const micOn = !!vState?.micOn;
+      const speaking = !!vState?.speaking;
+      dot.className = `room-voice-dot${speaking ? ' speaking' : micOn ? ' live' : ''}`;
+      const lbl = document.createElement('span');
+      lbl.textContent = p.reconnecting ? 'Reconnecting...' : (speaking ? 'Talking' : micOn ? 'Mic On' : 'Muted');
+      badge.append(dot, lbl);
+      row.append(nameSpan, badge);
+      list.appendChild(row);
+    }
+    if (leaveBtn) {
+      leaveBtn.textContent = isHost ? 'Leave & Close Room (All)' : 'Leave Room';
+    }
   }
 }

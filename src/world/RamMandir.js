@@ -70,6 +70,7 @@ export function buildAyodhyaRamMandir(map) {
     color: 0xd9ad3c,
     normalMap: map.textures.steelNormalTex || null,
     normalScale: new THREE.Vector2(0.28, 0.28),
+    roughnessMap: map.textures.steelRoughnessTex || null,
     roughness: 0.22,
     metalness: 0.92,
     emissive: 0x331f00,
@@ -85,6 +86,7 @@ export function buildAyodhyaRamMandir(map) {
     color: 0xc99432,
     normalMap: map.textures.steelNormalTex || null,
     normalScale: new THREE.Vector2(0.32, 0.32),
+    roughnessMap: map.textures.steelRoughnessTex || null,
     roughness: 0.22,
     metalness: 0.92,
     envMapIntensity: 1.45,
@@ -802,7 +804,6 @@ export function buildAyodhyaRamMandir(map) {
     const bellPivot = new THREE.Group();
     bellPivot.position.set(bx, JAGATI_Y + 4.2, bz);
     const bellDome = new THREE.Mesh(bellLatheGeo, goldMat);
-    bellDome.castShadow = true;
     const bellNeckRing = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.032, 8, 18), goldMat);
     bellNeckRing.rotation.x = Math.PI / 2;
     bellNeckRing.position.y = -0.22;

@@ -404,6 +404,7 @@ export function buildWaterPark(map) {
     map: tileTex,
     normalMap: tileNormTex,
     normalScale: new THREE.Vector2(0.75, 0.75),
+    roughnessMap: deckRoughTex,
     color: 0xffffff,
     roughness: 0.16,
     metalness: 0.08,
@@ -435,6 +436,7 @@ export function buildWaterPark(map) {
   const flangeMat = new THREE.MeshStandardMaterial({
     color: 0x1e293b,
     normalMap: map.textures.steelTrussNormalTex || null,
+    roughnessMap: map.textures.steelTrussRoughnessTex || null,
     metalness: 0.88,
     roughness: 0.26,
   });
@@ -468,6 +470,7 @@ export function buildWaterPark(map) {
   const wetRockMat = new THREE.MeshStandardMaterial({
     color: 0x47453f,
     normalMap: map.textures.rockNormalTex || null,
+    roughnessMap: map.textures.rockRoughnessTex || null,
     roughness: 0.45,
     metalness: 0.10,
     envMapIntensity: 1.15,
@@ -476,6 +479,7 @@ export function buildWaterPark(map) {
     color: 0x347439,
     map: map.textures.groundTex || null,
     normalMap: map.textures.groundNormalTex || null,
+    roughnessMap: map.textures.groundRoughnessTex || null,
     roughness: 0.86,
   });
 
@@ -544,6 +548,7 @@ export function buildWaterPark(map) {
     map: slideWaterTex,
     normalMap: waterNorm,
     normalScale: new THREE.Vector2(0.55, 0.55),
+    roughnessMap: waterRough,
     emissive: 0x0d5c85,
     emissiveIntensity: 0.36,
     roughness: 0.06,
@@ -792,18 +797,23 @@ export function buildWaterPark(map) {
   juiceSign.position.set(wx(263.0), 3.68, wz(154.32));
   root.add(juiceSign);
 
+  const jarGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.44, 10);
+  const lidGeo = new THREE.CylinderGeometry(0.17, 0.17, 0.06, 10);
   for (const [jx, jCol] of [[261.2, 0xf59e0b], [262.1, 0x84cc16], [263.0, 0xf43f5e]]) {
     const jar = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.16, 0.16, 0.44, 10),
+      jarGeo,
       new THREE.MeshStandardMaterial({ color: jCol, emissive: jCol, emissiveIntensity: 0.42, roughness: 0.15, transparent: true, opacity: 0.88 })
     );
     jar.position.set(wx(jx), 1.42, wz(153.3));
-    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.06, 10), chromeMat);
+    const lid = new THREE.Mesh(lidGeo, chromeMat);
     lid.position.set(wx(jx), 1.67, wz(153.3));
     root.add(jar, lid);
   }
+  const cocoGeo = new THREE.SphereGeometry(0.11, 8, 6);
+  const cocoGreenMat = new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.72 });
+  const cocoBrownMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.72 });
   for (let cc = 0; cc < 5; cc++) {
-    const coco = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), new THREE.MeshStandardMaterial({ color: cc % 2 === 0 ? 0x3f6212 : 0x6b4423, roughness: 0.72 }));
+    const coco = new THREE.Mesh(cocoGeo, cc % 2 === 0 ? cocoGreenMat : cocoBrownMat);
     coco.position.set(wx(264.4 + (cc % 3) * 0.22), 1.28 + Math.floor(cc / 3) * 0.18, wz(153.35));
     root.add(coco);
   }
@@ -900,9 +910,11 @@ export function buildWaterPark(map) {
   safetyRope.rotation.z = Math.PI / 2;
   safetyRope.position.set(wx(wpCx), 0.05, wz(243.2));
   root.add(safetyRope);
+  const floatBuoyGeo = new THREE.SphereGeometry(0.13, 8, 6);
+  const buoyMatRed = new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.3 });
+  const buoyMatWhite = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 });
   for (let fb = 0; fb < 16; fb++) {
-    const fCol = fb % 2 === 0 ? 0xf43f5e : 0xf8fafc;
-    const fMesh = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), new THREE.MeshStandardMaterial({ color: fCol, roughness: 0.3 }));
+    const fMesh = new THREE.Mesh(floatBuoyGeo, fb % 2 === 0 ? buoyMatRed : buoyMatWhite);
     fMesh.position.set(wx(193.5 + fb * 2.1), 0.05, wz(243.2));
     root.add(fMesh);
   }
@@ -1210,6 +1222,17 @@ export function buildWaterPark(map) {
     },
   ];
 
+  const goLampMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x16a34a, emissiveIntensity: 1.8 });
+  const goLampGeo = new THREE.SphereGeometry(0.09, 8, 6);
+  const foamMatSplash = new THREE.MeshStandardMaterial({
+    color: 0xf6feff,
+    emissive: 0x94dff5,
+    emissiveIntensity: 0.16,
+    transparent: true,
+    opacity: 0.46,
+    depthWrite: false,
+  });
+  const foamInnerGeo = new THREE.CircleGeometry(0.95, 14);
   const slides = slideDefs.map((sd) => {
     const vecs = sd.points.map(([lx, y, lz]) => new THREE.Vector3(wx(lx), y, wz(lz)));
     const curve = new THREE.CatmullRomCurve3(vecs, false, 'centripetal', 0.45);
@@ -1220,6 +1243,7 @@ export function buildWaterPark(map) {
       color: sd.color,
       normalMap: waterNorm,
       normalScale: new THREE.Vector2(0.28, 0.28),
+      roughnessMap: waterRough,
       roughness: 0.065,
       metalness: 0.14,
       envMapIntensity: 2.05,
@@ -1273,10 +1297,7 @@ export function buildWaterPark(map) {
     const grabBar = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 1.25, 8), chromeMat);
     grabBar.rotation.z = Math.PI / 2;
     grabBar.position.set(pStart.x, pStart.y + 1.02, pStart.z + 0.25);
-    const goLamp = new THREE.Mesh(
-      new THREE.SphereGeometry(0.09, 8, 6),
-      new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x16a34a, emissiveIntensity: 1.8 })
-    );
+    const goLamp = new THREE.Mesh(goLampGeo, goLampMat);
     goLamp.position.set(pStart.x - 0.55, pStart.y + 1.08, pStart.z + 0.1);
     root.add(feedPipe, feedJet, grabBar, goLamp);
 
@@ -1330,17 +1351,7 @@ export function buildWaterPark(map) {
       root.add(band);
     }
 
-    // Lightweight animated splash foam marker (animated spray droplets added via single Points system)
-    const foamMatSplash = new THREE.MeshStandardMaterial({
-      color: 0xf6feff,
-      emissive: 0x94dff5,
-      emissiveIntensity: 0.16,
-      transparent: true,
-      opacity: 0.46,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    const foamInner = new THREE.Mesh(new THREE.CircleGeometry(0.95, 14), foamMatSplash);
+    const foamInner = new THREE.Mesh(foamInnerGeo, foamMatSplash);
     foamInner.rotation.x = -Math.PI / 2;
     foamInner.position.set(sd.splashEnd.x, 0.05, sd.splashEnd.z);
     foamInner.userData.noSSAO = true;
@@ -1448,7 +1459,6 @@ export function buildWaterPark(map) {
     const rk = new THREE.Mesh(new THREE.DodecahedronGeometry(rad, 1), wetRockMat);
     rk.scale.set(sx, sy, sz);
     rk.position.set(wx(rx), ry, wz(rz));
-    rk.castShadow = true;
     root.add(rk);
   }
   const grottoFallMat = new THREE.MeshStandardMaterial({
@@ -1469,15 +1479,17 @@ export function buildWaterPark(map) {
   }
   const wfFoam = new THREE.Mesh(
     new THREE.RingGeometry(0.9, 3.2, 24),
-    new THREE.MeshStandardMaterial({ color: 0xf4feff, transparent: true, opacity: 0.58, depthWrite: false, side: THREE.DoubleSide })
+    new THREE.MeshStandardMaterial({ color: 0xf4feff, transparent: true, opacity: 0.58, depthWrite: false })
   );
   wfFoam.rotation.x = -Math.PI / 2;
   wfFoam.position.set(wx(251.0), 0.05, wz(192.6));
   wfFoam.userData.noSSAO = true;
   root.add(wfFoam);
 
+  const fernGeo = new THREE.DodecahedronGeometry(0.75, 1);
+  const fernMat = new THREE.MeshStandardMaterial({ color: 0x2f7d32, map: palmTex, roughness: 0.82 });
   for (const [fx, fz] of [[246, 204], [256, 208], [247, 221], [255, 227], [250, 232]]) {
-    const fern = new THREE.Mesh(new THREE.DodecahedronGeometry(0.75, 1), new THREE.MeshStandardMaterial({ color: 0x2f7d32, map: palmTex, roughness: 0.82 }));
+    const fern = new THREE.Mesh(fernGeo, fernMat);
     fern.scale.set(1.2, 0.55, 1.2);
     fern.position.set(wx(fx), 0.35, wz(fz));
     root.add(fern);
@@ -1489,7 +1501,6 @@ export function buildWaterPark(map) {
     const by = 0.08 + Math.sin(u * Math.PI) * 1.55;
     const plank = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.14, 4.2), woodMat);
     plank.position.set(wx(bx), by, wz(214.0));
-    plank.castShadow = true;
     root.add(plank);
     if (s === 4 || s === 11) {
       for (const sz of [-1.75, 1.75]) {
@@ -1535,8 +1546,9 @@ export function buildWaterPark(map) {
   root.add(tubeDockSign, tubeDockSignEast);
 
   for (const sz of [-0.65, 0.65]) pushBox(0.12, 1.8, 0.12, 0x78350f, 230.2, 0.9, 206.0 + sz);
+  const spTubeGeo = new THREE.TorusGeometry(0.55, 0.18, 10, 18);
   for (const [ry, rCol] of [[0.45, 0x22d3ee], [1.05, 0xf97316]]) {
-    const spTube = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.18, 10, 18), new THREE.MeshStandardMaterial({ color: rCol, roughness: 0.18, metalness: 0.14 }));
+    const spTube = new THREE.Mesh(spTubeGeo, new THREE.MeshStandardMaterial({ color: rCol, roughness: 0.18, metalness: 0.14 }));
     spTube.position.set(wx(230.2), ry, wz(206.0));
     spTube.rotation.x = Math.PI / 2;
     root.add(spTube);
@@ -1558,7 +1570,6 @@ export function buildWaterPark(map) {
       envMapIntensity: 1.4,
     });
     const tBody = new THREE.Mesh(tubeGeo, tMat);
-    tBody.castShadow = true;
     const tTrim = new THREE.Mesh(innerRimGeo, plushCushionMat);
     tTrim.position.y = 0.08;
     tGrp.add(tBody, tTrim);
@@ -1615,7 +1626,6 @@ export function buildWaterPark(map) {
     ]);
     const { troughGeo, waterGeo } = buildWaterSlideGeometry(kCurve, 0.46, 22, false);
     const kSlide = new THREE.Mesh(troughGeo, new THREE.MeshStandardMaterial({ color: sCol, roughness: 0.14, metalness: 0.14, envMapIntensity: 1.5, side: THREE.DoubleSide }));
-    kSlide.castShadow = true;
     const kWater = new THREE.Mesh(waterGeo, slideStreamMat);
     root.add(kSlide, kWater);
   }
@@ -1636,10 +1646,12 @@ export function buildWaterPark(map) {
     { x: wx(263), z: wz(162), h: 2.5, r: 1.55 },
     { x: wx(241), z: wz(173), h: 2.5, r: 1.55 },
   ];
+  const mushroomCapGeo = new THREE.ConeGeometry(1.5, 0.85, 12);
+  const mushroomPoleGeo = new THREE.CylinderGeometry(0.14, 0.16, 2.7, 8);
   for (const [mx, mz, col] of [[241, 162, 0xf43f5e], [263, 162, 0xa855f7], [241, 173, 0xf59e0b]]) {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 2.7, 8), steelMat);
+    const pole = new THREE.Mesh(mushroomPoleGeo, steelMat);
     pole.position.set(wx(mx), 1.35, wz(mz));
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(1.5, 0.85, 12), new THREE.MeshStandardMaterial({ color: col, roughness: 0.35 }));
+    const cap = new THREE.Mesh(mushroomCapGeo, new THREE.MeshStandardMaterial({ color: col, roughness: 0.35 }));
     cap.position.set(wx(mx), 2.75, wz(mz));
     root.add(pole, cap);
   }
@@ -1896,7 +1908,7 @@ export function buildWaterPark(map) {
   const ripplePoolGeo = new THREE.RingGeometry(0.18, 0.30, 28);
   ripplePoolGeo.rotateX(-Math.PI / 2);
   const ripplePool = [];
-  for (let i = 0; i < 24; i++) {
+  for (let i = 0; i < 8; i++) {
     const rMat = new THREE.MeshStandardMaterial({
       color: 0xf4fdff,
       emissive: 0xbae6fd,
@@ -1905,7 +1917,6 @@ export function buildWaterPark(map) {
       transparent: true,
       opacity: 0.0,
       depthWrite: false,
-      side: THREE.DoubleSide,
     });
     const rMesh = new THREE.Mesh(ripplePoolGeo, rMat);
     rMesh.visible = false;
@@ -1923,6 +1934,25 @@ export function buildWaterPark(map) {
     [251.0, 210.0, 0], [251.0, 218.0, Math.PI],
   ];
   const towelTex = getStripedFabricTexture('#0ea5e9', '#ffffff');
+  const towelMat = new THREE.MeshStandardMaterial({ map: towelTex, roughness: 0.85 });
+  const umbMatOrange = new THREE.MeshStandardMaterial({ map: getStripedFabricTexture('#f97316', '#ffffff'), roughness: 0.68 });
+  const umbMatBlue = new THREE.MeshStandardMaterial({ map: towelTex, roughness: 0.68 });
+  const lgLegGeo = new THREE.BoxGeometry(0.08, 0.28, 0.08);
+  const lgRailGeo = new THREE.BoxGeometry(0.07, 0.09, 1.98);
+  const lgArmPostGeo = new THREE.BoxGeometry(0.055, 0.22, 0.055);
+  const lgArmRestGeo = new THREE.BoxGeometry(0.09, 0.045, 0.56);
+  const lgSeatFrameGeo = new THREE.BoxGeometry(0.76, 0.06, 1.20);
+  const lgSeatPadGeo = new THREE.BoxGeometry(0.72, 0.10, 1.18);
+  const lgBackFrameGeo = new THREE.BoxGeometry(0.76, 0.055, 0.88);
+  const lgBackPadGeo = new THREE.BoxGeometry(0.72, 0.10, 0.86);
+  const lgPillowGeo = new THREE.CylinderGeometry(0.085, 0.085, 0.56, 12);
+  const lgHingeGeo = new THREE.CylinderGeometry(0.025, 0.025, 0.82, 8);
+  const lgTowelGeo = new THREE.BoxGeometry(0.56, 0.035, 0.46);
+  const lgPoleGeo = new THREE.CylinderGeometry(0.045, 0.045, 2.35, 8);
+  const lgUmbGeo = new THREE.ConeGeometry(1.42, 0.56, 8);
+  const lgTblGeo = new THREE.CylinderGeometry(0.24, 0.20, 0.44, 10);
+  const lgCocoGeo = new THREE.SphereGeometry(0.095, 8, 6);
+  const lgGlassGeo = new THREE.CylinderGeometry(0.055, 0.04, 0.16, 8);
   loungerCoords.forEach(([lx, lz, lyaw], i) => {
     const occupied = i === 0 || i === 4 || i === 8;
     const chGrp = new THREE.Group();
@@ -1932,26 +1962,26 @@ export function buildWaterPark(map) {
     // 4 Tapered Teak Legs & Side Rail Stretchers (front = +Z local, headrest backrest = -Z local!)
     for (const sx of [-0.36, 0.36]) {
       for (const sz of [-0.82, 0.80]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.28, 0.08), teakLoungerMat);
+        const leg = new THREE.Mesh(lgLegGeo, teakLoungerMat);
         leg.position.set(sx, 0.14, sz);
         chGrp.add(leg);
       }
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, 1.98), teakLoungerMat);
+      const rail = new THREE.Mesh(lgRailGeo, teakLoungerMat);
       rail.position.set(sx, 0.28, 0);
       chGrp.add(rail);
       // Curved Teak Armrest + Supports
-      const armPostF = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.22, 0.055), teakLoungerMat);
+      const armPostF = new THREE.Mesh(lgArmPostGeo, teakLoungerMat);
       armPostF.position.set(sx, 0.40, 0.08);
       const armPostB = armPostF.clone();
       armPostB.position.z = -0.34;
-      const armRest = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.045, 0.56), teakLoungerMat);
+      const armRest = new THREE.Mesh(lgArmRestGeo, teakLoungerMat);
       armRest.position.set(sx, 0.52, -0.13);
       chGrp.add(armPostF, armPostB, armRest);
     }
     // Lower Flat Mattress (local Z: -0.22 .. +0.96 -> len 1.18, top Y = 0.38!)
-    const seatFrame = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.06, 1.20), teakLoungerMat);
+    const seatFrame = new THREE.Mesh(lgSeatFrameGeo, teakLoungerMat);
     seatFrame.position.set(0, 0.30, 0.37);
-    const seatPad = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.10, 1.18), plushCushionMat);
+    const seatPad = new THREE.Mesh(lgSeatPadGeo, plushCushionMat);
     seatPad.position.set(0, 0.37, 0.37);
     seatPad.receiveShadow = true;
     // Hinged 24-deg Angled Backrest Frame + Cushion + Rolled Head Pillow (local Z: -0.20 .. -1.04!)
@@ -1959,44 +1989,38 @@ export function buildWaterPark(map) {
     const backGroup = new THREE.Group();
     backGroup.position.set(0, 0.34, -0.20);
     backGroup.rotation.x = backTilt;
-    const backFrame = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.055, 0.88), teakLoungerMat);
+    const backFrame = new THREE.Mesh(lgBackFrameGeo, teakLoungerMat);
     backFrame.position.set(0, -0.02, -0.44);
-    const backPad = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.10, 0.86), plushCushionMat);
+    const backPad = new THREE.Mesh(lgBackPadGeo, plushCushionMat);
     backPad.position.set(0, 0.04, -0.44);
-    const headPillow = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.56, 12), bolsterPillowMat);
+    const headPillow = new THREE.Mesh(lgPillowGeo, bolsterPillowMat);
     headPillow.rotation.z = Math.PI / 2;
     headPillow.position.set(0, 0.13, -0.74);
     backGroup.add(backFrame, backPad, headPillow);
 
     // Brass hinge joint hardware at recline pivot
-    const hingePin = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.82, 8), brassMat);
+    const hingePin = new THREE.Mesh(lgHingeGeo, brassMat);
     hingePin.rotation.z = Math.PI / 2;
     hingePin.position.set(0, 0.31, -0.20);
     chGrp.add(seatFrame, seatPad, backGroup, hingePin);
 
     if (!occupied && i % 2 === 1) {
-      const towel = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.035, 0.46), new THREE.MeshStandardMaterial({ map: towelTex, roughness: 0.85 }));
+      const towel = new THREE.Mesh(lgTowelGeo, towelMat);
       towel.position.set(0, 0.435, 0.55);
       chGrp.add(towel);
     }
     root.add(chGrp);
 
     if (i % 2 === 0) {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.35, 8), woodMat);
+      const pole = new THREE.Mesh(lgPoleGeo, woodMat);
       pole.position.set(wx(lx), 1.2, wz(lz + 0.95));
-      const umb = new THREE.Mesh(
-        new THREE.ConeGeometry(1.42, 0.56, 8),
-        new THREE.MeshStandardMaterial({
-          map: getStripedFabricTexture(i % 4 === 0 ? '#f97316' : '#0284c7', '#ffffff'),
-          roughness: 0.68,
-        })
-      );
+      const umb = new THREE.Mesh(lgUmbGeo, i % 4 === 0 ? umbMatOrange : umbMatBlue);
       umb.position.set(wx(lx), 2.36, wz(lz + 0.95));
-      const tbl = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.20, 0.44, 10), teakLoungerMat);
+      const tbl = new THREE.Mesh(lgTblGeo, teakLoungerMat);
       tbl.position.set(wx(lx), 0.24, wz(lz + 0.95));
-      const cocoDrink = new THREE.Mesh(new THREE.SphereGeometry(0.095, 8, 6), new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.6 }));
+      const cocoDrink = new THREE.Mesh(lgCocoGeo, cocoGreenMat);
       cocoDrink.position.set(wx(lx - 0.06), 0.54, wz(lz + 0.95));
-      const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.04, 0.16, 8), glassWindowMat);
+      const glass = new THREE.Mesh(lgGlassGeo, glassWindowMat);
       glass.position.set(wx(lx + 0.07), 0.54, wz(lz + 0.93));
       root.add(pole, umb, tbl, cocoDrink, glass);
     }
@@ -2156,11 +2180,11 @@ export function buildWaterPark(map) {
         map: map.textures.concreteTex || null,
         normalMap: map.textures.concreteNormalTex || null,
         normalScale: new THREE.Vector2(0.5, 0.5),
+        roughnessMap: map.textures.concreteRoughnessTex || null,
         roughness: 0.72,
         metalness: 0.08,
       })
     );
-    staticMesh.castShadow = true;
     staticMesh.receiveShadow = true;
     root.add(staticMesh);
   }

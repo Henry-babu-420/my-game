@@ -1050,6 +1050,7 @@ export class SchoolCampus {
       metalness: 0.28,
       envMapIntensity: 2.2,
     });
+    winGlassMat.customProgramCacheKey = () => 'school-win-emissive';
     winGlassMat.onBeforeCompile = (shader) => {
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vClassWinPos;')
@@ -1102,7 +1103,6 @@ export class SchoolCampus {
       mullionInst.setMatrixAt(i, wd.matrix);
       glassInst.setMatrixAt(i, wd.matrix);
     }
-    chajjaInst.castShadow = true;
     this.scene.add(chajjaInst, mullionInst, glassInst);
 
     for (const floorY of [0.05, 4.65]) {
@@ -1928,6 +1928,7 @@ export class SchoolCampus {
 
     for (const a of this.stageAnchors) {
       a.rig.group.visible = this.assemblyActive && nearCampusMesh;
+      a.rig.setLabelVisible?.(a.rig.group.visible && !!playerPos && playerPos.distanceToSquared(a.pos) <= 225);
       if (a.rig.group.visible) a.rig.animate('idle', dt, 0);
     }
 
@@ -1939,9 +1940,11 @@ export class SchoolCampus {
     // Animate Canteen Kitchen Staff, Principal & Peon smoothly (lock onto player until Bye)
     for (const s of this.specialNPCs) {
       s.rig.group.visible = nearCampusMesh;
+      const dSqS = playerPos ? playerPos.distanceToSquared(s.pos) : 9999;
+      s.rig.setLabelVisible?.(nearCampusMesh && dSqS <= 225);
       if (!nearCampusMesh) continue;
       if (s.greetCooldown > 0) s.greetCooldown = Math.max(0, s.greetCooldown - dt);
-      if (!playerPos || playerPos.distanceTo(s.pos) < 35) {
+      if (!playerPos || dSqS < 1225) {
         if (s.attentionTimer > 0) s.attentionTimer = Math.max(0, s.attentionTimer - dt);
         if (s.inConversation && (!playerPos || playerPos.distanceTo(s.pos) > 12.5)) s.inConversation = false;
         const conversing = s.inConversation || s.attentionTimer > 0 || s.rig.isSpeaking || s.rig.gestureTimer > 0;
@@ -1961,8 +1964,10 @@ export class SchoolCampus {
     for (let i = 0; i < this.teachers.length; i++) {
       const tr = this.teachers[i];
       tr.rig.group.visible = nearCampusMesh && this.schedulePhase !== 'dismissal';
+      const dSqT = playerPos ? playerPos.distanceToSquared(tr.pos) : 9999;
+      tr.rig.setLabelVisible?.(tr.rig.group.visible && dSqT <= 225);
       if (!tr.rig.group.visible) continue;
-      if (playerPos && playerPos.distanceTo(tr.pos) < 28) {
+      if (playerPos && dSqT < 784) {
         if (tr.attentionTimer > 0) tr.attentionTimer = Math.max(0, tr.attentionTimer - dt);
         if (tr.inConversation && playerPos.distanceTo(tr.pos) > 12.5) tr.inConversation = false;
         const conversing = tr.inConversation || tr.attentionTimer > 0 || tr.rig.isSpeaking || tr.rig.gestureTimer > 0;

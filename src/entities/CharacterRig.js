@@ -18,28 +18,72 @@ const SHARED_SCUBA_TANK_MAT = new THREE.MeshStandardMaterial({ color: 0xe6b82e, 
 const SHARED_SCUBA_STRAP_MAT = new THREE.MeshStandardMaterial({ color: 0x181a1d, roughness: 0.8 });
 const SHARED_MASK_FRAME_MAT = new THREE.MeshStandardMaterial({ color: 0x1b232b, roughness: 0.5 });
 const SHARED_MASK_LENS_MAT = new THREE.MeshStandardMaterial({ color: 0x4fd1ff, roughness: 0.1, metalness: 0.3, transparent: true, opacity: 0.72 });
+const SHARED_CUP_GEO = new THREE.CylinderGeometry(0.035, 0.035, 0.024, 10);
+SHARED_CUP_GEO.rotateZ(Math.PI / 2);
+const SHARED_BROW_GEO = new THREE.CapsuleGeometry(0.0028, 0.020, 2, 5);
+SHARED_BROW_GEO.rotateZ(Math.PI / 2);
+const SHARED_MOUTH_GEO = new THREE.CapsuleGeometry(0.0040, 0.016, 2, 6);
+SHARED_MOUTH_GEO.rotateZ(Math.PI / 2);
+const SHARED_AARTI_BRASS_MAT = new THREE.MeshStandardMaterial({ color: 0xe6b647, roughness: 0.25, metalness: 0.85 });
+const SHARED_AARTI_PLATE_GEO = new THREE.CylinderGeometry(0.14, 0.11, 0.024, 14);
+const SHARED_AARTI_DIYA_GEO = new THREE.CylinderGeometry(0.036, 0.024, 0.026, 10);
+const SHARED_AARTI_FLAME_GEO = new THREE.ConeGeometry(0.024, 0.075, 8);
+const SHARED_SCUBA_TANK_GEO = new THREE.CylinderGeometry(0.055, 0.055, 0.42, 10);
+const SHARED_SCUBA_HARNESS_GEO = new THREE.BoxGeometry(0.24, 0.28, 0.05);
+const SHARED_MASK_FRAME_GEO = new THREE.BoxGeometry(0.14, 0.070, 0.046);
+const SHARED_MASK_LENS_GEO = new THREE.BoxGeometry(0.118, 0.048, 0.052);
+const SHARED_SNORKEL_GEO = new THREE.CylinderGeometry(0.011, 0.011, 0.21, 6);
 
 const LABEL_MAT_CACHE = new Map();
+const MAX_LABEL_CACHE = 20;
 
-function createLabelSprite(text) {
-  let mat = LABEL_MAT_CACHE.get(text);
-  if (!mat) {
-    const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 48;
-    const ctx = c.getContext('2d');
-    ctx.font = '600 20px "Segoe UI", Arial, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.shadowColor = 'rgba(0,0,0,0.85)';
-    ctx.shadowBlur = 6;
-    ctx.fillStyle = '#f4f6f8';
-    ctx.fillText(text, 128, 24);
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
-    LABEL_MAT_CACHE.set(text, mat);
+function acquireLabelMat(text, ownerRig) {
+  let entry = LABEL_MAT_CACHE.get(text);
+  if (entry) {
+    // Refresh LRU order
+    LABEL_MAT_CACHE.delete(text);
+    LABEL_MAT_CACHE.set(text, entry);
+    if (ownerRig) entry.rigs.add(ownerRig);
+    return entry.mat;
   }
+  while (LABEL_MAT_CACHE.size >= MAX_LABEL_CACHE) {
+    const oldestKey = LABEL_MAT_CACHE.keys().next().value;
+    const oldEntry = LABEL_MAT_CACHE.get(oldestKey);
+    LABEL_MAT_CACHE.delete(oldestKey);
+    if (oldEntry) {
+      for (const r of oldEntry.rigs) {
+        if (r.labelSprite) {
+          r.group.remove(r.labelSprite);
+          r.labelSprite = null;
+        }
+      }
+      oldEntry.rigs.clear();
+      try { oldEntry.mat.map?.dispose?.(); } catch {}
+      try { oldEntry.mat.dispose?.(); } catch {}
+    }
+  }
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 48;
+  const ctx = c.getContext('2d');
+  ctx.font = '600 20px "Segoe UI", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(0,0,0,0.85)';
+  ctx.shadowBlur = 6;
+  ctx.fillStyle = '#f4f6f8';
+  ctx.fillText(text, 128, 24);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+  entry = { mat, rigs: new Set() };
+  if (ownerRig) entry.rigs.add(ownerRig);
+  LABEL_MAT_CACHE.set(text, entry);
+  return mat;
+}
+
+function createLabelSprite(text, ownerRig = null) {
+  const mat = acquireLabelMat(text, ownerRig);
   const sprite = new THREE.Sprite(mat);
   sprite.scale.set(1.6, 0.3, 1);
   sprite.userData.noSSAO = true;
@@ -646,8 +690,7 @@ export class CharacterRig {
     }
     if (p.headphones) {
       for (const sx of [-1, 1]) {
-        const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.024, 10), SHARED_CUP_MAT);
-        cup.rotation.z = Math.PI / 2;
+        const cup = new THREE.Mesh(SHARED_CUP_GEO, SHARED_CUP_MAT);
         cup.position.set(sx * 0.099, 0.010, -0.009);
         this.headGroup.add(cup);
       }
@@ -657,18 +700,14 @@ export class CharacterRig {
     this.brows = [];
     this.mouthMesh = null;
     if (!isClubCrowd) {
-      const browGeo = new THREE.CapsuleGeometry(0.0028, 0.020, 2, 5);
-      browGeo.rotateZ(Math.PI / 2);
       for (const sx of [-1, 1]) {
-        const brow = new THREE.Mesh(browGeo, hairSolidMat);
+        const brow = new THREE.Mesh(SHARED_BROW_GEO, hairSolidMat);
         brow.position.set(sx * 0.030, 0.032, 0.089);
         brow.visible = false;
         this.brows.push({ mesh: brow, sx });
         this.headGroup.add(brow);
       }
-      const mouthGeo = new THREE.CapsuleGeometry(0.0040, 0.016, 2, 6);
-      mouthGeo.rotateZ(Math.PI / 2);
-      this.mouthMesh = new THREE.Mesh(mouthGeo, SHARED_MOUTH_MAT);
+      this.mouthMesh = new THREE.Mesh(SHARED_MOUTH_GEO, SHARED_MOUTH_MAT);
       this.mouthMesh.scale.set(0.88, 0.56, 0.72);
       this.mouthMesh.position.set(0, -0.044, 0.085);
       this.mouthMesh.visible = false;
@@ -679,9 +718,8 @@ export class CharacterRig {
     if (p.aartiPlate) {
       const aartiGroup = new THREE.Group();
       aartiGroup.position.set(0, -0.26, 0.14);
-      const brassMat = new THREE.MeshStandardMaterial({ color: 0xe6b647, roughness: 0.25, metalness: 0.85 });
-      const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.11, 0.024, 14), brassMat);
-      const diyaBowl = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.024, 0.026, 10), brassMat);
+      const plate = new THREE.Mesh(SHARED_AARTI_PLATE_GEO, SHARED_AARTI_BRASS_MAT);
+      const diyaBowl = new THREE.Mesh(SHARED_AARTI_DIYA_GEO, SHARED_AARTI_BRASS_MAT);
       diyaBowl.position.set(0, 0.022, 0.02);
       this.aartiFlameMat = new THREE.MeshStandardMaterial({
         color: 0xffd26a,
@@ -689,7 +727,7 @@ export class CharacterRig {
         emissiveIntensity: 3.0,
         roughness: 0.2,
       });
-      this.aartiFlame = new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.075, 8), this.aartiFlameMat);
+      this.aartiFlame = new THREE.Mesh(SHARED_AARTI_FLAME_GEO, this.aartiFlameMat);
       this.aartiFlame.position.set(0, 0.068, 0.02);
       aartiGroup.add(plate, diyaBowl, this.aartiFlame);
       this.rightElbowPivot.add(aartiGroup);
@@ -706,22 +744,22 @@ export class CharacterRig {
     if (isHero) {
       this.scubaTankGroup = new THREE.Group();
       for (const sx of [-0.065, 0.065]) {
-        const t = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.42, 10), SHARED_SCUBA_TANK_MAT);
+        const t = new THREE.Mesh(SHARED_SCUBA_TANK_GEO, SHARED_SCUBA_TANK_MAT);
         t.position.set(sx, 0.02, -0.17);
         this.scubaTankGroup.add(t);
       }
-      const harness = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.28, 0.05), SHARED_SCUBA_STRAP_MAT);
+      const harness = new THREE.Mesh(SHARED_SCUBA_HARNESS_GEO, SHARED_SCUBA_STRAP_MAT);
       harness.position.set(0, 0.04, -0.12);
       this.scubaTankGroup.add(harness);
       this.scubaTankGroup.visible = false;
       this.torso.add(this.scubaTankGroup);
 
       this.scubaMaskGroup = new THREE.Group();
-      const maskFrame = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.070, 0.046), SHARED_MASK_FRAME_MAT);
+      const maskFrame = new THREE.Mesh(SHARED_MASK_FRAME_GEO, SHARED_MASK_FRAME_MAT);
       maskFrame.position.set(0, 0.016, 0.105);
-      const maskLens = new THREE.Mesh(new THREE.BoxGeometry(0.118, 0.048, 0.052), SHARED_MASK_LENS_MAT);
+      const maskLens = new THREE.Mesh(SHARED_MASK_LENS_GEO, SHARED_MASK_LENS_MAT);
       maskLens.position.set(0, 0.016, 0.108);
-      const snorkel = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.21, 6), SHARED_SCUBA_TANK_MAT);
+      const snorkel = new THREE.Mesh(SHARED_SNORKEL_GEO, SHARED_SCUBA_TANK_MAT);
       snorkel.position.set(0.088, 0.074, 0.045);
       this.scubaMaskGroup.add(maskFrame, maskLens, snorkel);
       this.scubaMaskGroup.visible = false;
@@ -730,15 +768,10 @@ export class CharacterRig {
 
     this.group.scale.setScalar(p.scale);
 
-    // Only show clean subtle text label above partner/NPCs (never ugly rectangle over local player!)
+    // Only allocate label Sprite lazily when visible within range (cuts 128+ startup CanvasTextures!)
     this.isLocalPlayer = !!isLocalPlayer;
+    this.labelText = (!isLocalPlayer && labelText) ? String(labelText) : '';
     this.labelSprite = null;
-    if (labelText && !isLocalPlayer) {
-      const sprite = createLabelSprite(labelText);
-      sprite.position.set(0, 2.02, 0);
-      this.group.add(sprite);
-      this.labelSprite = sprite;
-    }
 
     this.animTime = 0;
     this.gesture = null;
@@ -778,17 +811,36 @@ export class CharacterRig {
     if (!this.isSpeaking) this.setMood(this.currentMood);
   }
 
-  setLabelText(text) {
-    if (this.isLocalPlayer) return;
-    if (this.labelSprite) {
-      this.group.remove(this.labelSprite);
-      this.labelSprite = null;
+  setLabelVisible(visible) {
+    if (this.isLocalPlayer || !this.labelText) {
+      if (this.labelSprite) this.labelSprite.visible = false;
+      return;
     }
-    if (text) {
-      const sprite = createLabelSprite(text);
+    if (!visible) {
+      if (this.labelSprite) this.labelSprite.visible = false;
+      return;
+    }
+    if (!this.labelSprite) {
+      const sprite = createLabelSprite(this.labelText, this);
       sprite.position.set(0, 2.02, 0);
       this.group.add(sprite);
       this.labelSprite = sprite;
+    }
+    this.labelSprite.visible = true;
+  }
+
+  setLabelText(text) {
+    if (this.isLocalPlayer) return;
+    const wasVisible = Boolean(this.labelSprite && this.labelSprite.visible);
+    if (this.labelSprite) {
+      const oldEntry = LABEL_MAT_CACHE.get(this.labelText);
+      if (oldEntry) oldEntry.rigs.delete(this);
+      this.group.remove(this.labelSprite);
+      this.labelSprite = null;
+    }
+    this.labelText = text ? String(text) : '';
+    if (this.labelText && wasVisible) {
+      this.setLabelVisible(true);
     }
   }
 

@@ -8,10 +8,15 @@ import { CharacterRig } from './entities/CharacterRig.js';
 import { Vehicle, ParticleFX } from './entities/Vehicles.js';
 import { NPCManager } from './entities/NPCManager.js';
 import { MultiplayerManager, SLOT_COLORS } from './network/MultiplayerManager.js';
+import { VoiceChatManager } from './network/VoiceChatManager.js';
 import { HUDManager } from './ui/HUDManager.js';
 import { StoryManager } from './story/StoryManager.js';
 import { InputController } from './core/InputController.js';
 import { PlayerPhysics } from './physics/PlayerPhysics.js';
+import { F1RaceManager } from './multiplayer/F1RaceManager.js';
+
+const ROOM_SESSION_KEY = 'chandil_room_session_v1';
+const ROOM_SESSION_TTL_MS = 2 * 60 * 60 * 1000;
 
 class ChandilGame {
   constructor() {
@@ -184,6 +189,17 @@ class ChandilGame {
     this.shakeTimer = 0;
 
     this.physics = new PlayerPhysics(this);
+    this.f1Race = new F1RaceManager(this);
+    this.voice = new VoiceChatManager(this);
+    this.voice.onStateChange = (st) => {
+      this.hud.updateVoiceHUD(st);
+      this._refreshRoomRosterUI();
+    };
+    this._worldSnapshotSeq = 0;
+    this._worldSnapshotTimer = 0;
+    this._lastDayNightCritSeq = -1;
+    this._seenBlastIds = new Set();
+    this._autoRejoinTimer = null;
     this.inputController = new InputController({
       canvas: this.canvas,
       isStarted: () => this.started,
@@ -221,7 +237,10 @@ class ChandilGame {
     this._onWindowResize = () => this.onResize();
     this._onVisibilityChange = () => this.sound.handleVisibilityChange(document.hidden);
     this._onBeforeUnload = () => {
-      this.mp.destroy();
+      this.voice?.destroy?.();
+      this.f1Race?.resetToIdle?.({ silent: true });
+      // Host closing tab disbands the room; non-host refresh preserves slot for 25s ROOM_REJOIN
+      this.mp.destroy({ sendLeave: this.playMode === 'host' });
       this.sound.cleanup();
       this.inputController.unbind();
     };
@@ -278,7 +297,47 @@ class ChandilGame {
       ['f1', new THREE.Vector3(516.8, 6.2, -176.0), 0.0, 'PAPAYA SPARK F1-03', { paintColor: 0xf97316, accentColor: 0x1e293b, tyreRingColor: 0xef4444 }],
       ['f1', new THREE.Vector3(523.2, 6.2, -180.5), 0.0, 'EMERALD APEX F1-04', { paintColor: 0x047857, accentColor: 0xe2e8f0, tyreRingColor: 0xf8fafc }],
     ];
-    this.vehicles = specs.map(([t, pos, yaw, name, opts]) => new Vehicle(this.scene, t, pos, yaw, name, opts));
+    this.vehicles = specs.map(([t, pos, yaw, name, opts]) => {
+      const v = new Vehicle(this.scene, t, pos, yaw, name, opts);
+      this._bindVehicleDamageSync(v);
+      return v;
+    });
+  }
+
+  _bindVehicleDamageSync(v) {
+    if (!v) return;
+    v.onDamageTaken = (veh) => {
+      if (!this.mp?.connected) return;
+      const vehIdx = this.vehicles.indexOf(veh);
+      if (vehIdx < 0) return;
+      const isDriver = this.player.vehicle === veh && !this.player.isPassenger;
+      if (!isDriver) return;
+      this.mp.send({
+        type: 'vehicle_damage',
+        vehIdx,
+        vehicleId: vehIdx,
+        hp: veh.hp,
+        maxHp: veh.maxHp,
+        hitsTaken: veh.hitsTaken,
+        blastSeq: veh.blastSeq,
+      });
+    };
+  }
+
+  ensureFifthF1Car() {
+    const f1Count = this.vehicles.filter((v) => v.type === 'f1').length;
+    if (f1Count >= 5) return;
+    const pose = this.map?.f1Loop?.getGridPose?.(4) || { x: 516.8, y: 6.2, z: -186.5, yaw: 0 };
+    const extra = new Vehicle(
+      this.scene,
+      'f1',
+      new THREE.Vector3(pose.x, pose.y, pose.z),
+      pose.yaw,
+      'CHANDIL APEX F1-05',
+      { f1Livery: 'f1-02', f1Number: '05', paintColor: 0x1d4ed8 }
+    );
+    this._bindVehicleDamageSync(extra);
+    this.vehicles.push(extra);
   }
 
   bindLobbyEvents() {
@@ -395,9 +454,216 @@ class ChandilGame {
         }
       };
     }
+
+    // Restore ?room= URL param or tab-scoped sessionStorage for non-host refresh recovery
+    const saved = this._loadRoomSession();
+    const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    const urlRoom = urlParams?.get('room');
+    if (saved && !saved.isHost) {
+      setChar(saved.localChar === 'riya' ? 'riya' : 'jeet');
+      const nameInp = document.getElementById('player-name-input');
+      if (nameInp && saved.playerName) nameInp.value = saved.playerName;
+      setRoomMode(saved.roomMode || 'couple');
+      if (saved.roomMode === 'squad' && saved.maxPlayers) {
+        this.maxPlayers = Math.max(4, Math.min(5, saved.maxPlayers));
+      }
+      if (roomInp && saved.roomId) roomInp.value = saved.roomId;
+      if (pinInp && saved.pin) pinInp.value = saved.pin;
+      setMode('join');
+      if (statusEl) statusEl.textContent = `Rejoining room "${saved.roomId}" automatically...`;
+      clearTimeout(this._autoRejoinTimer);
+      this._autoRejoinTimer = setTimeout(() => {
+        if (!this.started) this.startGame({ rejoinSession: saved });
+      }, 60);
+    } else if (urlRoom && roomInp) {
+      const cleanUrlRoom = String(urlRoom).trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16);
+      if (cleanUrlRoom.length >= 3) {
+        roomInp.value = cleanUrlRoom;
+        updateLobbyValidation();
+      }
+    }
   }
 
-  startGame() {
+  _loadRoomSession() {
+    try {
+      if (typeof sessionStorage === 'undefined') return null;
+      const raw = sessionStorage.getItem(ROOM_SESSION_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !parsed.roomId || !parsed.pin || !parsed.playerId || !parsed.reconnectToken) return null;
+      if (!parsed.lastSavedAt || (Date.now() - parsed.lastSavedAt) > ROOM_SESSION_TTL_MS) {
+        sessionStorage.removeItem(ROOM_SESSION_KEY);
+        return null;
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  _saveRoomSession(extra = {}) {
+    if (this.playMode === 'solo') return;
+    try {
+      if (typeof sessionStorage === 'undefined') return;
+      const roomCode = this.mp?.roomCode || (document.getElementById('room-code-input')?.value || '').trim().toUpperCase();
+      const pin = this.mp?.pin || (document.getElementById('room-pin-input')?.value || '').trim();
+      if (!roomCode || !pin) return;
+      const slot = this.mp?.localSlot ?? (this.playMode === 'host' ? 0 : 1);
+      const payload = {
+        roomId: roomCode,
+        pin,
+        playerId: this.mp?.playerId || extra.playerId || `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        reconnectToken: this.mp?.reconnectToken || extra.reconnectToken || `${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`,
+        playerName: this.playerName || '',
+        localChar: this.localChar || 'jeet',
+        mode: this.playMode,
+        roomMode: this.roomMode || 'couple',
+        maxPlayers: this.maxPlayers || 2,
+        isHost: this.playMode === 'host',
+        preferredColor: SLOT_COLORS[slot % SLOT_COLORS.length] || '#ec4899',
+        slot,
+        carId: this.player?.vehicle ? this.vehicles.indexOf(this.player.vehicle) : null,
+        lastSavedAt: Date.now(),
+        ...extra,
+      };
+      sessionStorage.setItem(ROOM_SESSION_KEY, JSON.stringify(payload));
+      if (typeof window !== 'undefined' && window.history?.replaceState) {
+        const url = new URL(window.location.href);
+        if (url.searchParams.get('room') !== roomCode) {
+          url.searchParams.set('room', roomCode);
+          window.history.replaceState(null, '', url.toString());
+        }
+      }
+    } catch { /* ignore storage errors */ }
+  }
+
+  _clearRoomSession() {
+    try {
+      if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(ROOM_SESSION_KEY);
+      if (typeof window !== 'undefined' && window.history?.replaceState) {
+        const url = new URL(window.location.href);
+        if (url.searchParams.has('room')) {
+          url.searchParams.delete('room');
+          window.history.replaceState(null, '', url.toString());
+        }
+      }
+    } catch { /* ignore */ }
+  }
+
+  _syncVoicePeers() {
+    if (!this.voice) return;
+    if (this.playMode === 'solo' || !this.mp?.connected) {
+      this.voice.closeAllPeers();
+      this.hud.updateVoiceHUD({ visible: false, micEnabled: false, speakerEnabled: this.voice.speakerEnabled, localSpeaking: false });
+      this._refreshRoomRosterUI();
+      return;
+    }
+    const remoteIds = [];
+    if (this.playMode === 'join') remoteIds.push('host');
+    for (const [pid, rp] of this.remotePlayers.entries()) {
+      if (pid && !rp.reconnecting && pid !== this.mp.getLocalPeerId()) {
+        if (!remoteIds.includes(pid)) remoteIds.push(pid);
+      }
+    }
+    this.voice.syncPeers(remoteIds);
+    this._refreshRoomRosterUI();
+  }
+
+  _refreshRoomRosterUI() {
+    const inRoom = this.playMode !== 'solo';
+    if (!inRoom) {
+      this.hud.updateRoomRoster(false, [], {}, false);
+      return;
+    }
+    const isHost = this.playMode === 'host';
+    const mySlot = this.mp?.localSlot ?? (isHost ? 0 : 1);
+    const myId = this.mp?.getLocalPeerId?.() || 'host';
+    const roster = [{
+      peerId: myId,
+      slot: mySlot,
+      name: this.getPlayerDisplayName(),
+      color: SLOT_COLORS[mySlot % SLOT_COLORS.length],
+      isHost,
+      isLocal: true,
+      reconnecting: false,
+      voice: { micOn: !!this.voice?.micEnabled, speaking: !!this.voice?.localSpeaking },
+    }];
+    for (const [pid, rp] of this.remotePlayers.entries()) {
+      roster.push({
+        peerId: pid,
+        slot: rp.slot ?? 1,
+        name: rp.name || `Player ${(rp.slot ?? 1) + 1}`,
+        color: rp.color || SLOT_COLORS[(rp.slot ?? 1) % SLOT_COLORS.length],
+        isHost: pid === 'host' || rp.slot === 0,
+        isLocal: false,
+        reconnecting: !!rp.reconnecting,
+      });
+    }
+    roster.sort((a, b) => a.slot - b.slot);
+    const peerStates = {};
+    if (this.voice?.peers) {
+      for (const [pid, entry] of this.voice.peers.entries()) {
+        peerStates[pid] = { micOn: !!entry.remoteMicOn, speaking: !!entry.remoteSpeaking };
+      }
+    }
+    this.hud.updateRoomRoster(true, roster, peerStates, isHost);
+  }
+
+  _handleHostClosedRoom(toastMsg = 'Host disconnected — room closed') {
+    this._clearRoomSession();
+    this.voice?.destroy?.();
+    this.f1Race?.onConnectionLost?.();
+    for (const pid of [...this.remotePlayers.keys()]) {
+      this._removeRemotePlayer(pid);
+    }
+    this._remoteVehDrivers.clear();
+    for (const v of this.vehicles) {
+      v.remoteControlled = false;
+      v.remoteState = null;
+      if (v.driver && v.driver !== this.localChar) v.driver = null;
+      v.passenger = null;
+    }
+    this.partner.remoteActive = false;
+    this.partner.vehicleIdx = -1;
+    this.partner.isPassenger = false;
+    this.playMode = 'solo';
+    this.roomMode = 'couple';
+    this.mp.destroy({ sendLeave: false });
+    this.mp.mode = 'solo';
+    this.hud.toggleRomanceMenu(false);
+    this.hud.updateVoiceHUD({ visible: false, micEnabled: false, speakerEnabled: true, localSpeaking: false });
+    this._refreshRoomRosterUI();
+    this.hud.toast(toastMsg, 3600);
+  }
+
+  leaveMultiplayerRoom() {
+    const wasHost = this.playMode === 'host';
+    this.hud.toggleRomanceMenu(false);
+    this._clearRoomSession();
+    this.voice?.destroy?.();
+    this.mp.leaveRoom();
+    this.f1Race?.resetToIdle?.({ silent: true });
+    for (const pid of [...this.remotePlayers.keys()]) {
+      this._removeRemotePlayer(pid);
+    }
+    this._remoteVehDrivers.clear();
+    for (const v of this.vehicles) {
+      v.remoteControlled = false;
+      v.remoteState = null;
+      if (v.driver && v.driver !== this.localChar) v.driver = null;
+      v.passenger = null;
+    }
+    this.partner.remoteActive = false;
+    this.partner.vehicleIdx = -1;
+    this.partner.isPassenger = false;
+    this.playMode = 'solo';
+    this.roomMode = 'couple';
+    this.hud.updateVoiceHUD({ visible: false, micEnabled: false, speakerEnabled: true, localSpeaking: false });
+    this._refreshRoomRosterUI();
+    this.hud.toast(wasHost ? 'Host left — room closed for all players.' : 'Left room — Solo mode active.', 3200);
+  }
+
+  startGame({ rejoinSession = null } = {}) {
     if (this.started) return;
     this.sound.init();
     this.sound.warmUpSpeech();
@@ -646,6 +912,7 @@ class ChandilGame {
     const partnerChar = this.localChar === 'jeet' ? 'riya' : 'jeet';
     this.player.rig = new CharacterRig(this.localChar, this.getPlayerDisplayName(), true);
     this.partner.rig = new CharacterRig(partnerChar, this.getPartnerDisplayName(), false);
+    this.partner.rig.setLabelVisible(true);
     this.partner.rig.setCastShadow(true);
 
     if (this.localChar === 'jeet') {
@@ -671,18 +938,53 @@ class ChandilGame {
     const roomCode = document.getElementById('room-code-input').value || 'COUPLE05';
     const pin = document.getElementById('room-pin-input').value || '0505';
     this.hud.setPartnerFollowUI(this.partner.followMode, false);
+    this.hud.bindVoiceCallbacks({
+      onToggleMic: () => this.voice?.toggleMic?.(),
+      onToggleSpeaker: () => this.voice?.toggleSpeaker?.(),
+      onLeaveRoom: () => this.leaveMultiplayerRoom(),
+    });
+
+    if (this.playMode !== 'solo') {
+      this._saveRoomSession({
+        playerId: rejoinSession?.playerId || this.mp.playerId,
+        reconnectToken: rejoinSession?.reconnectToken || this.mp.reconnectToken,
+      });
+    } else {
+      this._clearRoomSession();
+    }
 
     this.mp.start(
-      { mode: this.playMode, roomMode: this.roomMode, maxPlayers: this.maxPlayers, roomCode, pin, localChar: this.localChar, playerName: this.getPlayerDisplayName() },
+      {
+        mode: this.playMode,
+        roomMode: this.roomMode,
+        maxPlayers: this.maxPlayers,
+        roomCode,
+        pin,
+        localChar: this.localChar,
+        playerName: this.getPlayerDisplayName(),
+        playerId: rejoinSession?.playerId || null,
+        reconnectToken: rejoinSession?.reconnectToken || null,
+        isRejoin: !!rejoinSession,
+      },
       (status, text) => {
+        if (status === 'host_closed') {
+          this._handleHostClosedRoom(text || 'Host disconnected — room closed');
+          return;
+        }
         if (status === 'offline' || status === 'error') {
+          this.f1Race?.onConnectionLost?.();
           this.partner.remoteActive = false;
           this.partner.vehicleIdx = -1;
           this.partner.isPassenger = false;
           for (const v of this.vehicles) v.remoteControlled = false;
           this.hud.setPartnerFollowUI(this.partner.followMode, false);
+          this._syncVoicePeers();
         } else if (status === 'online') {
           this.hud.setPartnerFollowUI(this.partner.followMode, true);
+          this._saveRoomSession();
+          this._syncVoicePeers();
+        } else if (status === 'waiting') {
+          this._syncVoicePeers();
         }
         this.hud.toast(text);
         const coopInfo = document.getElementById('phone-coop-info');
@@ -710,6 +1012,7 @@ class ChandilGame {
       },
       (msg) => this.handleNetworkMessage(msg)
     );
+    this._refreshRoomRosterUI();
 
     this.syncObjectiveUI();
     this.refreshPhoneUI();
@@ -760,10 +1063,12 @@ class ChandilGame {
     const dispName = name || (this.roomMode === 'couple' ? this.getPartnerDisplayName() : `Player ${slot + 1}`);
     if (!rp) {
       const rig = new CharacterRig(char || 'riya', dispName, false);
+      rig.setLabelVisible(true);
       const house = this.map.playerHouses?.[slot];
       const spawnPos = house ? house.spawn.clone() : new THREE.Vector3(74.5, 0, -21.5);
       rig.group.position.copy(spawnPos);
       this.scene.add(rig.group);
+      const nowMs = performance.now();
       rp = {
         peerId,
         slot,
@@ -778,11 +1083,21 @@ class ChandilGame {
         anim: 'idle',
         vehicleIdx: -1,
         isPassenger: false,
+        reconnecting: false,
+        posBuf: [
+          { t: nowMs, x: spawnPos.x, y: spawnPos.y, z: spawnPos.z, yaw: house ? house.yaw : 0 },
+          { t: nowMs, x: spawnPos.x, y: spawnPos.y, z: spawnPos.z, yaw: house ? house.yaw : 0 },
+          { t: nowMs, x: spawnPos.x, y: spawnPos.y, z: spawnPos.z, yaw: house ? house.yaw : 0 },
+          { t: nowMs, x: spawnPos.x, y: spawnPos.y, z: spawnPos.z, yaw: house ? house.yaw : 0 },
+        ],
+        posHead: 0,
+        posCount: 1,
       };
       this.remotePlayers.set(peerId, rp);
     } else {
       rp.slot = slot;
       rp.color = color;
+      rp.reconnecting = false;
       if (name && rp.name !== name) {
         rp.name = name;
         rp.rig?.setLabelText?.(name);
@@ -811,12 +1126,21 @@ class ChandilGame {
     const pid = st.peerId || 'partner';
     if (this.playMode === 'join' && st.slot === this.mp.localSlot) return;
     const rp = this._upsertRemotePlayer(pid, st.slot ?? 1, st.char || 'riya', st.name || '');
+    const nowMs = performance.now();
     if (rp) {
       rp.targetPos.set(st.x, st.y, st.z);
       rp.targetYaw = st.yaw;
       rp.anim = st.anim || 'idle';
       rp.vehicleIdx = st.vehIdx;
       rp.isPassenger = !!st.isPass;
+      rp.posHead = (rp.posHead + 1) % 4;
+      const bSlot = rp.posBuf[rp.posHead];
+      bSlot.t = nowMs;
+      bSlot.x = st.x;
+      bSlot.y = st.y;
+      bSlot.z = st.z;
+      bSlot.yaw = st.yaw;
+      if (rp.posCount < 4) rp.posCount += 1;
     }
     // Keep Couple 2P partner object synced so Together [R] & Phone chat work seamlessly
     if (this.roomMode === 'couple' || this.remotePlayers.size === 1) {
@@ -825,20 +1149,83 @@ class ChandilGame {
       this.partner.targetYaw = st.yaw;
       this.partner.anim = st.anim || 'idle';
       this.partner.vehicleIdx = st.vehIdx;
-      this.partner.isPassenger = st.isPass;
+      this.partner.isPassenger = !!st.isPass;
     }
     if (st.vehIdx >= 0 && !st.isPass && this.vehicles[st.vehIdx]) {
       const v = this.vehicles[st.vehIdx];
       v.remoteControlled = true;
-      v.applyRemoteSnapshot(st.vx, st.vy, st.vz, st.vyaw, st.vrx || 0, st.vrz || 0, st.vspd || 0, !!st.vsiren, performance.now(), !!st.vboost);
       this._remoteVehDrivers.set(st.vehIdx, pid);
+      if (!(this.f1Race?.isGridLocked?.() && this.f1Race.isCarInActiveRace(st.vehIdx))) {
+        v.applyRemoteSnapshot(
+          st.vx, st.vy, st.vz, st.vyaw,
+          st.vrx || 0, st.vrz || 0, st.vspd || 0,
+          !!st.vsiren, nowMs, !!st.vboost,
+          st.vsteer || 0, !!st.vbrk, st.vhp ?? null
+        );
+      }
     }
   }
 
+  _buildWorldSnapshot() {
+    this._worldSnapshotSeq += 1;
+    const roomPlayers = [{
+      peerId: 'host',
+      slot: 0,
+      name: this.getPlayerDisplayName(),
+      char: this.localChar,
+      vehIdx: this.player.vehicle ? this.vehicles.indexOf(this.player.vehicle) : -1,
+      isPass: !!this.player.isPassenger,
+    }];
+    for (const [pid, rp] of this.remotePlayers.entries()) {
+      roomPlayers.push({
+        peerId: pid,
+        slot: rp.slot,
+        name: rp.name,
+        char: rp.char,
+        vehIdx: rp.vehicleIdx,
+        isPass: rp.isPassenger,
+        reconnecting: !!rp.reconnecting,
+      });
+    }
+    return {
+      type: 'world_snapshot',
+      seq: this._worldSnapshotSeq,
+      hostId: this.mp?.playerId || 'host',
+      dayMode: this.sky.getDayNight(),
+      oyoBooked: this.story.oyoBooked,
+      principalOpen: !!this.map.schoolCampus?.principalEntryGranted,
+      djTrack: this.sound.djTrackIndex,
+      wpDjTrack: this.sound.wpTrackIndex,
+      syncedTime: this.mp.getServerNowMs(),
+      roomPlayers,
+      f1Race: this.f1Race?.getSnapshotState?.() || null,
+      vehicles: this.vehicles.map((v, idx) => ({
+        idx,
+        hp: v.hp,
+        maxHp: v.maxHp,
+        hitsTaken: v.hitsTaken || 0,
+        destroyed: v.destroyed,
+        x: Number(v.group.position.x.toFixed(2)),
+        y: Number(v.group.position.y.toFixed(2)),
+        z: Number(v.group.position.z.toFixed(2)),
+        yaw: Number(v.group.rotation.y.toFixed(3)),
+      })),
+    };
+  }
+
   handleNetworkMessage(msg) {
-    if (msg.type === 'welcome') {
+    if (msg?.type === 'HOST_DISCONNECTED_CLOSE') {
+      this._handleHostClosedRoom('Host disconnected — room closed');
+      return;
+    }
+    if (typeof msg?.type === 'string' && msg.type.startsWith('VOICE_')) {
+      this.voice?.handleMessage?.(msg);
+      return;
+    }
+    if (this.f1Race?.handleMessage?.(msg)) return;
+    if (msg.type === 'welcome' || msg.type === 'ROOM_REJOIN_ACK') {
       const h = this.map.playerHouses?.[msg.slot];
-      if (h && (this.roomMode === 'squad' || msg.slot >= 2)) {
+      if (!msg.rejoined && h && (this.roomMode === 'squad' || msg.slot >= 2)) {
         this.player.pos.copy(h.spawn);
         this.player.yaw = h.yaw;
         this.player.rig.group.position.copy(this.player.pos);
@@ -852,23 +1239,68 @@ class ChandilGame {
           if (p.slot !== msg.slot) this._upsertRemotePlayer(p.peerId, p.slot, p.char, p.name);
         }
       }
-      this.hud.toast(`Joined Slot P${(msg.slot ?? 1) + 1}${h ? ` — ${h.name}` : ''}!`);
+      this._saveRoomSession({ slot: msg.slot });
+      this._syncVoicePeers();
+      this.hud.toast(msg.rejoined
+        ? `Reconnected seamlessly to Slot P${(msg.slot ?? 1) + 1}!`
+        : `Joined Slot P${(msg.slot ?? 1) + 1}${h ? ` — ${h.name}` : ''}!`);
       return;
     }
     if (msg.type === 'peer_join') {
       this._upsertRemotePlayer(msg.peerId, msg.slot, msg.char, msg.name);
+      this._syncVoicePeers();
       this.hud.toast(`${msg.name || `Player ${msg.slot + 1}`} joined the world!`);
+      return;
+    }
+    if (msg.type === 'peer_replace') {
+      if (msg.oldPeerId && msg.oldPeerId !== msg.peerId) {
+        this._removeRemotePlayer(msg.oldPeerId);
+        for (const [vIdx, owner] of this._remoteVehDrivers.entries()) {
+          if (owner === msg.oldPeerId) this._remoteVehDrivers.set(vIdx, msg.peerId);
+        }
+      }
+      this._upsertRemotePlayer(msg.peerId, msg.slot, msg.char, msg.name);
+      this.voice?.replacePeer?.(msg.oldPeerId, msg.peerId);
+      this._syncVoicePeers();
+      this.hud.toast(`${msg.name || `Player ${(msg.slot ?? 1) + 1}`} reconnected!`);
+      return;
+    }
+    if (msg.type === 'peer_reconnecting') {
+      const rp = this.remotePlayers.get(msg.peerId);
+      if (rp) rp.reconnecting = true;
+      this.voice?.removePeer?.(msg.peerId);
+      this._refreshRoomRosterUI();
+      this.hud.toast(`${msg.name || `Player ${(msg.slot ?? 1) + 1}`} refreshing / reconnecting...`, 2200);
       return;
     }
     if (msg.type === 'peer_leave') {
       const rp = this.remotePlayers.get(msg.peerId);
       const leftName = rp?.name || `Player ${(msg.slot ?? 1) + 1}`;
+      this.f1Race?.onPeerLeave?.(msg.peerId);
       this._removeRemotePlayer(msg.peerId);
+      for (const [vIdx, owner] of this._remoteVehDrivers.entries()) {
+        if (owner === msg.peerId) {
+          this._remoteVehDrivers.delete(vIdx);
+          if (this.vehicles[vIdx]) {
+            this.vehicles[vIdx].remoteControlled = false;
+            this.vehicles[vIdx].remoteState = null;
+          }
+        }
+      }
       if (this.remotePlayers.size === 0) this.partner.remoteActive = false;
+      this._syncVoicePeers();
       this.hud.toast(`${leftName} left the room.`);
       return;
     }
-    if (msg.type === 'hello') {
+    if (msg.type === 'hello' || msg.type === 'ROOM_REJOIN') {
+      const isRejoin = msg.type === 'ROOM_REJOIN';
+      if (msg.replacedOldPid && msg.replacedOldPid !== msg.peerId) {
+        this._removeRemotePlayer(msg.replacedOldPid);
+        for (const [vIdx, owner] of this._remoteVehDrivers.entries()) {
+          if (owner === msg.replacedOldPid) this._remoteVehDrivers.set(vIdx, msg.peerId);
+        }
+        this.voice?.replacePeer?.(msg.replacedOldPid, msg.peerId);
+      }
       const slot = msg.slot ?? 1;
       const rp = this._upsertRemotePlayer(msg.peerId || 'partner', slot, msg.char, msg.name);
       if (this.roomMode === 'couple') {
@@ -879,49 +1311,52 @@ class ChandilGame {
           this.refreshPhoneUI();
         }
       }
-      this.hud.toast(`${rp?.name || 'Partner'} joined your Chandil world!`);
+      this._syncVoicePeers();
+      this.hud.toast(isRejoin
+        ? `${rp?.name || 'Teammate'} reconnected!`
+        : `${rp?.name || 'Partner'} joined your Chandil world!`);
       if (this.playMode === 'host') {
-        const snap = {
-          type: 'world_snapshot',
-          dayMode: this.sky.getDayNight(),
-          oyoBooked: this.story.oyoBooked,
-          principalOpen: !!this.map.schoolCampus?.principalEntryGranted,
-          djTrack: this.sound.djTrackIndex,
-          wpDjTrack: this.sound.wpTrackIndex,
-          syncedTime: this.mp.getSyncedTimeMs(),
-          vehicles: this.vehicles.map((v, idx) => ({
-            idx,
-            hp: v.hp,
-            destroyed: v.destroyed,
-            x: Number(v.group.position.x.toFixed(2)),
-            y: Number(v.group.position.y.toFixed(2)),
-            z: Number(v.group.position.z.toFixed(2)),
-            yaw: Number(v.group.rotation.y.toFixed(3)),
-          })),
-        };
+        const snap = this._buildWorldSnapshot();
         if (msg.peerId) this.mp.sendToPeer(msg.peerId, snap);
         else this.mp.send(snap);
       }
     } else if (msg.type === 'world_snapshot' || msg.type === 'sync_world') {
       const dm = msg.dayMode || 'day';
-      this.sky.setDayNight(dm);
-      this.sky.update(0, this.player.pos, this.player.inWater);
-      this.hud.setDayNightActive(dm);
+      if (this.sky.getDayNight() !== dm) {
+        this.sky.setDayNight(dm);
+        this.sky.update(0, this.player.pos, this.player.inWater);
+        this.hud.setDayNightActive(dm);
+      }
       this.story.oyoBooked = !!msg.oyoBooked;
       if (msg.principalOpen) this.map.schoolCampus?.grantPrincipalEntry?.();
-      if (typeof msg.djTrack === 'number' && msg.djTrack >= 0) this.sound.playDJTrack(msg.djTrack);
-      if (typeof msg.wpDjTrack === 'number' && msg.wpDjTrack >= 0) this.sound.playWaterParkTrack(msg.wpDjTrack);
+      if (typeof msg.djTrack === 'number' && msg.djTrack >= 0 && msg.djTrack !== this.sound.djTrackIndex) this.sound.playDJTrack(msg.djTrack);
+      if (typeof msg.wpDjTrack === 'number' && msg.wpDjTrack >= 0 && msg.wpDjTrack !== this.sound.wpTrackIndex) this.sound.playWaterParkTrack(msg.wpDjTrack);
+      if (msg.f1Race) {
+        this.f1Race?.applySnapshotState?.(msg.f1Race);
+      }
       if (Array.isArray(msg.vehicles)) {
         for (const vs of msg.vehicles) {
           const v = this.vehicles[vs.idx];
           if (!v) continue;
-          v.hp = vs.hp;
-          v.destroyed = !!vs.destroyed;
-          if (!v.remoteControlled && v.driver === null) {
-            v.group.position.set(vs.x, vs.y, vs.z);
-            v.group.rotation.y = vs.yaw;
+          if (this.player.vehicle !== v || this.player.isPassenger) {
+            v.hp = vs.hp;
+            v.maxHp = vs.maxHp || v.maxHp;
+            v.hitsTaken = vs.hitsTaken ?? v.hitsTaken;
+            v.destroyed = !!vs.destroyed;
+            if (!v.remoteControlled && v.driver === null) {
+              v.group.position.set(vs.x, vs.y, vs.z);
+              v.group.rotation.y = vs.yaw;
+            }
           }
         }
+      }
+      if (Array.isArray(msg.roomPlayers)) {
+        for (const rpInfo of msg.roomPlayers) {
+          if (!rpInfo.peerId || rpInfo.slot === this.mp.localSlot) continue;
+          const rp = this._upsertRemotePlayer(rpInfo.peerId, rpInfo.slot, rpInfo.char, rpInfo.name);
+          if (rp) rp.reconnecting = !!rpInfo.reconnecting;
+        }
+        this._syncVoicePeers();
       }
       this.syncObjectiveUI();
       this.refreshPhoneUI();
@@ -936,6 +1371,7 @@ class ChandilGame {
         }
       }
       for (const [vIdx] of this._remoteVehDrivers.entries()) {
+        if (this.f1Race?.isGridLocked?.() && this.f1Race.isCarInActiveRace(vIdx)) continue;
         if (!activeVehs.has(vIdx) && this.vehicles[vIdx]) {
           this.vehicles[vIdx].remoteControlled = false;
           this.vehicles[vIdx].remoteState = null;
@@ -945,6 +1381,7 @@ class ChandilGame {
     } else if (msg.type === 'state') {
       this._applyRemoteStateEntry(msg);
       for (const [vIdx, owner] of this._remoteVehDrivers.entries()) {
+        if (this.f1Race?.isGridLocked?.() && this.f1Race.isCarInActiveRace(vIdx)) continue;
         if (owner === (msg.peerId || 'partner') && vIdx !== (msg.isPass ? -1 : msg.vehIdx) && this.vehicles[vIdx]) {
           this.vehicles[vIdx].remoteControlled = false;
           this.vehicles[vIdx].remoteState = null;
@@ -966,7 +1403,7 @@ class ChandilGame {
       if (!msg.isPass && v) {
         const curOwner = this._remoteVehDrivers.get(msg.vehIdx);
         const localDriving = this.player.vehicle === v && !this.player.isPassenger;
-        if (this.mp.isHost && (localDriving || (curOwner && curOwner !== msg.peerId))) {
+        if (this.mp.mode === 'host' && (localDriving || (curOwner && curOwner !== msg.peerId))) {
           this.mp.sendToPeer(msg.peerId, { type: 'vehicle_reject', vehIdx: msg.vehIdx, reason: 'Already driven by another player!' });
           return;
         }
@@ -990,9 +1427,32 @@ class ChandilGame {
         this.hud.updateVehicleHUD(null);
         this.hud.toast(msg.reason || 'Vehicle already has a driver!');
       }
-    } else if (msg.type === 'vehicle_wreck') {
-      const v = this.vehicles[msg.vehIdx];
-      if (v && !v.destroyed) v.applyDamage(999, this.particles, this.sound);
+    } else if (msg.type === 'vehicle_damage') {
+      const v = this.vehicles[msg.vehIdx ?? msg.vehicleId];
+      if (v && !(this.player.vehicle === v && !this.player.isPassenger)) {
+        v.hp = THREE.MathUtils.clamp(msg.hp ?? v.hp, 0, v.maxHp || 150);
+        v.hitsTaken = msg.hitsTaken ?? v.hitsTaken;
+        v.destroyed = v.hp <= 0;
+        if (v.destroyed) {
+          v.speed = 0;
+          v.respawnTimer = 14;
+          this.particles.emitExplosion(v.group.position);
+          this.sound.playExplosion();
+        }
+      }
+    } else if (msg.type === 'vehicle_blast' || msg.type === 'vehicle_wreck') {
+      const bid = msg.blastId;
+      if (bid && this._seenBlastIds.has(bid)) return;
+      if (bid) this._seenBlastIds.add(bid);
+      const v = this.vehicles[msg.vehIdx ?? msg.vehicleId];
+      if (v && !v.destroyed) {
+        v.hp = 0;
+        v.destroyed = true;
+        v.speed = 0;
+        v.respawnTimer = 14;
+        this.particles.emitExplosion(v.group.position);
+        this.sound.playExplosion();
+      }
     } else if (msg.type === 'f1_lap_finish') {
       const s = (msg.lapMs || 0) / 1000;
       const m = Math.floor(s / 60);
@@ -1185,6 +1645,15 @@ class ChandilGame {
       };
     }
     this.hud.setWaypointCallback((zone) => this.setGPSWaypoint(zone));
+    this.hud.bindF1RaceCallbacks?.({
+      onTrigger: () => this.f1Race?.requestStartRace?.(),
+      onAccept: () => this.f1Race?.acceptInvite?.(),
+      onDecline: () => this.f1Race?.declineInvite?.(),
+      onStartNow: () => this.f1Race?.hostStartNow?.(),
+      onCancel: () => this.f1Race?.cancelInvite?.(),
+      onFreeDrive: () => this.f1Race?.chooseFreeDrive?.(),
+      onRaceAgain: () => this.f1Race?.chooseRaceAgain?.(),
+    });
     document.getElementById('btn-phone').onclick = () => {
       this.hud.togglePhone();
       this.refreshPhoneUI();
@@ -1211,7 +1680,11 @@ class ChandilGame {
       this.lighting.update(0, this.player.pos, this.player.inWater);
       this.hud.setDayNightActive(targetMode);
       this.hud.toast(targetMode === 'night' ? '🌙 Night Mode Locked — Click ☀️ Day anytime' : '☀️ Day Mode Locked — Click 🌙 Night anytime');
-      if (this.mp.connected) this.mp.send({ type: 'story_event', event: 'set_day_night', data: { mode: targetMode } });
+      if (this.mp.connected) {
+        const seq = this.mp.nextCritSeq();
+        this._lastDayNightCritSeq = seq;
+        this.mp.send({ type: 'story_event', event: 'set_day_night', data: { mode: targetMode, seq } });
+      }
     };
     const btnDay = document.getElementById('btn-mode-day');
     const btnNight = document.getElementById('btn-mode-night');
@@ -2055,6 +2528,10 @@ class ChandilGame {
 
   applyStoryEvent(event, data, fromRemote) {
     if (event === 'set_day_night') {
+      if (typeof data?.seq === 'number') {
+        if (data.seq <= this._lastDayNightCritSeq) return;
+        this._lastDayNightCritSeq = data.seq;
+      }
       const dm = data?.mode === 'night' ? 'night' : 'day';
       this.lighting.setDayNight(dm);
       this.lighting.update(0, this.player.pos, this.player.inWater);
@@ -2205,6 +2682,8 @@ class ChandilGame {
     this._remotePlayerHudList.length = 0;
     if (this.remotePlayers.size > 0) {
       if (this.partner.rig) this.partner.rig.group.visible = false;
+      const nowInterpMs = performance.now();
+      const renderTime = nowInterpMs - 110;
       for (const rp of this.remotePlayers.values()) {
         if (rp.vehicleIdx >= 0 && this.vehicles[rp.vehicleIdx]) {
           const pv = this.vehicles[rp.vehicleIdx];
@@ -2221,11 +2700,41 @@ class ChandilGame {
                   ? 'drive_truck'
                   : 'sit';
         } else {
-          const kFoot = 1 - Math.exp(-16 * dt);
-          if (rp.pos.distanceToSquared(rp.targetPos) > 15 * 15) rp.pos.copy(rp.targetPos);
-          else rp.pos.lerp(rp.targetPos, kFoot);
-          const yDiff = Math.atan2(Math.sin(rp.targetYaw - rp.yaw), Math.cos(rp.targetYaw - rp.yaw));
-          rp.yaw += yDiff * kFoot;
+          // Bounded snapshot buffer interpolation for smooth on-foot remote movement
+          const buf = rp.posBuf;
+          let s0 = null;
+          let s1 = null;
+          const cnt = rp.posCount || 1;
+          if (buf && cnt >= 2 && renderTime <= buf[rp.posHead].t) {
+            for (let step = 0; step < cnt - 1; step++) {
+              const b = buf[(rp.posHead - step + 4) % 4];
+              const a = buf[(rp.posHead - step - 1 + 4) % 4];
+              if (renderTime >= a.t && renderTime <= b.t) {
+                s0 = a;
+                s1 = b;
+                break;
+              }
+            }
+          }
+          const kFoot = 1 - Math.exp(-18 * dt);
+          if (s0 && s1) {
+            const frac = THREE.MathUtils.clamp((renderTime - s0.t) / Math.max(1, s1.t - s0.t), 0, 1);
+            this._tmpWorkA.set(
+              THREE.MathUtils.lerp(s0.x, s1.x, frac),
+              THREE.MathUtils.lerp(s0.y, s1.y, frac),
+              THREE.MathUtils.lerp(s0.z, s1.z, frac)
+            );
+            const snapYaw = s0.yaw + Math.atan2(Math.sin(s1.yaw - s0.yaw), Math.cos(s1.yaw - s0.yaw)) * frac;
+            if (rp.pos.distanceToSquared(this._tmpWorkA) > 18 * 18) rp.pos.copy(this._tmpWorkA);
+            else rp.pos.lerp(this._tmpWorkA, kFoot);
+            const yDiff = Math.atan2(Math.sin(snapYaw - rp.yaw), Math.cos(snapYaw - rp.yaw));
+            rp.yaw += yDiff * kFoot;
+          } else {
+            if (rp.pos.distanceToSquared(rp.targetPos) > 18 * 18) rp.pos.copy(rp.targetPos);
+            else rp.pos.lerp(rp.targetPos, kFoot);
+            const yDiff = Math.atan2(Math.sin(rp.targetYaw - rp.yaw), Math.cos(rp.targetYaw - rp.yaw));
+            rp.yaw += yDiff * kFoot;
+          }
         }
         rp.rig.group.visible = true;
         rp.rig.group.position.copy(rp.pos);
@@ -2699,12 +3208,12 @@ class ChandilGame {
     const vehBoost = (isF1Veh && this.player.vehicle) ? (this.player.vehicle.boostIntensity || 0) : 0;
     const spdPullBack = (vehType && vehType !== 'plane' && vehType !== 'jet' && vehType !== 'heli' && !this.airCockpitCam)
       ? (isF1Veh
-          ? (THREE.MathUtils.clamp((vehSpd - 18) / 68, 0, 1) * (f1Mode === 'wide' ? 0.95 : 0.62) + vehBoost * (f1Mode === 'wide' ? 0.45 : 0.30))
+          ? (THREE.MathUtils.clamp((vehSpd - 18) / 68, 0, 1) * (f1Mode === 'wide' ? 0.90 : 0.45) + vehBoost * (f1Mode === 'wide' ? 0.42 : 0.25))
           : (THREE.MathUtils.clamp((vehSpd - 14) / 76, 0, 1) * 1.15 + vehBoost * 0.55))
       : 0;
     if (isF1Veh && f1Mode !== 'tcam') {
       const f1Pos = this.player.vehicle.group.position;
-      this._camFocus.set(f1Pos.x, f1Pos.y + 0.55, f1Pos.z);
+      this._camFocus.set(f1Pos.x, f1Pos.y + 0.50, f1Pos.z);
     }
     const baseDist = (exteriorFlightMode || exteriorTrainMode)
       ? Math.max(16.5, this.camDist * 1.95)
@@ -2724,7 +3233,7 @@ class ChandilGame {
                     ? Math.min(this.camDist, 4.10)
                     : vehType
                       ? (isF1Veh
-                          ? ((f1Mode === 'wide' ? 8.6 : 6.45) + spdPullBack)
+                          ? ((f1Mode === 'wide' ? 8.4 : 5.45) + spdPullBack)
                           : ((vehType === 'plane' || vehType === 'jet' || vehType === 'heli' || vehType === 'boat' || vehType === 'truck') ? this.camDist + 4.8 : this.camDist + 2.4 + spdPullBack))
                       : this.camDist;
     const pitch = (onFlightSeated || onFlightWalking || windowTrainMode || roofTrainMode || exteriorTrainMode || vehType === 'plane' || vehType === 'jet' || vehType === 'heli')
@@ -2748,7 +3257,7 @@ class ChandilGame {
         : (ceilY !== null || onStationBench)
           ? 0.16
           : isF1Veh
-            ? ((f1Mode === 'wide' ? 0.84 : 0.68) * (1 - skyBlend * 0.75))
+            ? ((f1Mode === 'wide' ? 0.80 : 0.46) * (1 - skyBlend * 0.75))
             : (this.player.inWater ? 0.1 : 0.6 * (1 - skyBlend * 0.75));
     let cy = Math.max(groundCamFloor, this._camFocus.y + Math.sin(pitch) * dist + liftY);
     if (ceilY !== null) cy = Math.min(cy, ceilY - 0.32);
@@ -2981,10 +3490,10 @@ class ChandilGame {
       const aimX = -Math.sin(this.camYaw);
       const aimZ = -Math.cos(this.camYaw);
       const freeLookFade = (!dragging && this.freeLookHoldTimer <= 0) ? 1.0 : 0.12;
-      const leadDist = (f1Mode === 'wide' ? 14.5 : 11.5) * freeLookFade;
+      const leadDist = (f1Mode === 'wide' ? 14.0 : 9.8) * freeLookFade;
       this._camFocus.set(
         f1Pos.x + aimX * leadDist,
-        f1Pos.y + THREE.MathUtils.lerp(0.85, 1.38, freeLookFade),
+        f1Pos.y + THREE.MathUtils.lerp(0.80, 1.24, freeLookFade),
         f1Pos.z + aimZ * leadDist
       );
     }
@@ -3084,7 +3593,16 @@ class ChandilGame {
     const syncedTimeSec = this.mp.connected ? this.mp.getSyncedTimeSec() : null;
     this.map.update(dt, this.player.pos, this.sound, this.hud, this.particles, this.vehicles, syncedTimeSec);
     if (this.started) {
-      this.map.f1Loop?.updateLapTimer?.(dt, this.player.pos, this.player.vehicle, this.hud, this.mp, this.getPlayerDisplayName());
+      this.f1Race?.update?.(dt);
+      this.map.f1Loop?.updateLapTimer?.(
+        dt,
+        this.player.pos,
+        this.player.vehicle,
+        this.hud,
+        this.mp,
+        this.getPlayerDisplayName(),
+        !!this.f1Race?.isRaceActive?.()
+      );
     }
     if (this.started && !this.player.amusementRideState && !this.player.vehicle) {
       const autoCoaster = this.map.amusementPark?.consumePendingAutoBoard?.();
@@ -3206,7 +3724,15 @@ class ChandilGame {
       this.hud.setInteractPrompt(false);
     }
 
-    // Send Network State
+    // Send Network State + Periodic 1 Hz Host World Snapshot + Voice Speaking Meter
+    this.voice?.update?.(dt);
+    if (this.playMode === 'host' && this.mp.peers.size > 0) {
+      this._worldSnapshotTimer += dt;
+      if (this._worldSnapshotTimer >= 1.0) {
+        this._worldSnapshotTimer = 0;
+        this.mp.broadcastReliable(this._buildWorldSnapshot());
+      }
+    }
     const vehIdx = this.player.vehicle ? this.vehicles.indexOf(this.player.vehicle) : -1;
     this.mp.sendStateThrottled(dt, {
       x: Number(this.player.pos.x.toFixed(2)),
@@ -3225,6 +3751,9 @@ class ChandilGame {
       vspd: vehIdx >= 0 ? Number(this.player.vehicle.speed.toFixed(1)) : 0,
       vsiren: vehIdx >= 0 ? !!this.player.vehicle.sirenOn : false,
       vboost: vehIdx >= 0 ? !!(this.player.vehicle.isBoosting || this.player.vehicle.autoPopActiveTimer > 0) : false,
+      vsteer: vehIdx >= 0 ? Number((this.player.vehicle.audioFlags?.steer || 0).toFixed(2)) : 0,
+      vbrk: vehIdx >= 0 ? !!this.player.vehicle.audioFlags?.braking : false,
+      vhp: vehIdx >= 0 ? Math.round(this.player.vehicle.hp) : 0,
     });
 
     // HUD & Minimap Update (throttle DOM + 2D minimap redraw to ~12 Hz for zero DOM/GC lag)
