@@ -3,10 +3,161 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 const HEAD_GEO_CACHE = new Map();
 const FACE_MAT_CACHE = new Map();
+const FACE_ROUGH_CACHE = new Map();
 const SKINNED_BODY_CACHE = new Map();
 const BODY_MAT_CACHE = new Map();
+const BODY_ROUGH_CACHE = new Map();
 const HAIR_GEO_CACHE = new Map();
 const HAIR_MAT_CACHE = new Map();
+
+function getSharedFaceRoughnessTex(isFemale) {
+  const key = isFemale ? 'f' : 'm';
+  if (FACE_ROUGH_CACHE.has(key)) return FACE_ROUGH_CACHE.get(key);
+  const rc = document.createElement('canvas');
+  rc.width = 512;
+  rc.height = 256;
+  const rctx = rc.getContext('2d');
+  rctx.scale(0.5, 0.5);
+  const cx = 256;
+  const ey = 249;
+  rctx.fillStyle = '#9a9a9a';
+  rctx.fillRect(0, 0, 1024, 512);
+  for (let p = 0; p < 1600; p++) {
+    const px = (p * 53) % 1024;
+    const py = (p * 79) % 512;
+    rctx.fillStyle = (p % 2 === 0) ? '#a6a6a6' : '#8e8e8e';
+    rctx.fillRect(px, py, 2, 2);
+  }
+  rctx.fillStyle = '#808080';
+  rctx.fillRect(cx - 4.0, 230, 8, 58);
+  rctx.fillStyle = '#0a0a0a';
+  for (const sx of [-1, 1]) {
+    const ex = cx + sx * 54;
+    rctx.beginPath();
+    rctx.ellipse(ex, ey, 19.5, isFemale ? 9.2 : 8.2, sx * -0.04, 0, Math.PI * 2);
+    rctx.fill();
+  }
+  rctx.fillStyle = isFemale ? '#404040' : '#545454';
+  rctx.beginPath();
+  rctx.ellipse(cx, 328, 22, 7.2, 0, 0, Math.PI * 2);
+  rctx.fill();
+  rctx.fillStyle = '#b0b0b0';
+  rctx.fillRect(0, 0, 1024, 114);
+  rctx.fillRect(516, 314, 494, 112);
+
+  const rtex = new THREE.CanvasTexture(rc);
+  rtex.colorSpace = THREE.NoColorSpace;
+  rtex.needsUpdate = true;
+  FACE_ROUGH_CACHE.set(key, rtex);
+  return rtex;
+}
+
+function getSharedBodyRoughnessTex({ isFemale, isSwim, bareChest, isPolice, isFormalShirt, fullSleeves, hasTunic, hat }) {
+  const key = `${isFemale ? 1 : 0}|${isSwim ? 1 : 0}|${bareChest ? 1 : 0}|${isPolice ? 1 : 0}|${isFormalShirt ? 1 : 0}|${fullSleeves ? 1 : 0}|${hasTunic ? 1 : 0}|${hat ? 1 : 0}`;
+  if (BODY_ROUGH_CACHE.has(key)) return BODY_ROUGH_CACHE.get(key);
+  const rc = document.createElement('canvas');
+  rc.width = 512;
+  rc.height = 512;
+  const rctx = rc.getContext('2d');
+  rctx.scale(0.5, 0.5);
+
+  rctx.fillStyle = '#e0e0e0';
+  rctx.fillRect(0, 0, 1024, 1024);
+  rctx.fillStyle = isSwim ? '#747474' : '#969696';
+  rctx.fillRect(0, 0, 512, 116);
+
+  if (isSwim) {
+    rctx.fillStyle = '#5a5a5a';
+    rctx.fillRect(0, 108, 512, 336);
+    if (!bareChest) {
+      const topY = isFemale ? 168 : 136;
+      const topH = isFemale ? 184 : 296;
+      rctx.fillStyle = '#909090';
+      rctx.fillRect(0, topY, 512, topH);
+      rctx.fillStyle = '#5a5a5a';
+      rctx.fillRect(0, 108, 512, topY - 108);
+      if (isFemale) {
+        rctx.fillStyle = '#5a5a5a';
+        rctx.fillRect(0, 348, 512, 88);
+      }
+    }
+    rctx.fillStyle = '#a4a4a4';
+    rctx.fillRect(0, 412, 512, 100);
+  } else {
+    if (isFormalShirt) {
+      rctx.fillStyle = '#747474';
+      rctx.beginPath();
+      rctx.moveTo(234, 108);
+      rctx.lineTo(278, 108);
+      rctx.lineTo(256, 138);
+      rctx.fill();
+      if (isPolice) {
+        rctx.fillStyle = '#2a2a2a';
+        rctx.fillRect(286, 178, 38, 12);
+      }
+    } else {
+      rctx.fillStyle = '#747474';
+      rctx.beginPath();
+      rctx.moveTo(222, 108);
+      rctx.lineTo(290, 108);
+      rctx.quadraticCurveTo(274, 121, 256, 122);
+      rctx.quadraticCurveTo(238, 121, 222, 108);
+      rctx.fill();
+    }
+    rctx.fillStyle = '#e0e0e0';
+    rctx.fillRect(0, 430, 512, 82);
+    rctx.fillStyle = '#6c6c6c';
+    rctx.fillRect(0, 404, 512, 26);
+    rctx.fillStyle = '#181818';
+    rctx.fillRect(244, 405, 24, 24);
+  }
+
+  if (isSwim) {
+    rctx.fillStyle = '#787878';
+    rctx.fillRect(512, 0, 512, 428);
+  } else if (fullSleeves) {
+    rctx.fillStyle = '#949494';
+    rctx.fillRect(512, 418, 512, 10);
+  } else {
+    rctx.fillStyle = '#949494';
+    rctx.fillRect(512, 170, 512, 258);
+  }
+  if (!hat) {
+    rctx.fillStyle = '#1c1c1c';
+    rctx.fillRect(512, 404, 256, 30);
+  }
+  rctx.fillStyle = isSwim ? '#7c7c7c' : '#969696';
+  rctx.fillRect(512, 428, 512, 84);
+
+  if (isSwim) {
+    const shortsH = isFemale ? 152 : 224;
+    rctx.fillStyle = '#a4a4a4';
+    rctx.fillRect(0, 512, 512, shortsH);
+    rctx.fillStyle = '#5a5a5a';
+    rctx.fillRect(0, 512 + shortsH, 512, 512 - shortsH);
+    rctx.fillStyle = '#5c5c5c';
+    rctx.fillRect(512, 512, 512, 428);
+    rctx.fillStyle = '#9a9a9a';
+    rctx.fillRect(512, 940, 512, 84);
+  } else {
+    rctx.fillStyle = '#e6e6e6';
+    rctx.fillRect(0, 512, 512, 512);
+    if (hasTunic) {
+      rctx.fillStyle = '#cecece';
+      rctx.fillRect(0, 512, 512, 114);
+    }
+    rctx.fillStyle = isPolice ? '#484848' : '#727272';
+    rctx.fillRect(512, 512, 512, 404);
+    rctx.fillStyle = '#c2c2c2';
+    rctx.fillRect(512, 912, 512, 112);
+  }
+
+  const rtex = new THREE.CanvasTexture(rc);
+  rtex.colorSpace = THREE.NoColorSpace;
+  rtex.needsUpdate = true;
+  BODY_ROUGH_CACHE.set(key, rtex);
+  return rtex;
+}
 
 function extractSRGB(hex) {
   return [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
@@ -153,51 +304,74 @@ export const SHARED_CLOTH_BUMP = makeClothBodyBumpTex();
 export const SHARED_SKIN_NORM = makeSkinNormalTex();
 export const SHARED_CLOTH_NORM = makeClothNormalTex();
 
-export const SHARED_SKIN_MAT = new THREE.MeshPhysicalMaterial({
+function quantizeHairHex(hairHex) {
+  const c = new THREE.Color(hairHex);
+  const lum = c.r * 0.299 + c.g * 0.587 + c.b * 0.114;
+  if (lum > 0.35) return 0x8a857e;
+  if (lum > 0.18) return 0x585552;
+  if (c.r > c.b * 1.18 && lum > 0.045) return 0x2c1f18;
+  return 0x181412;
+}
+
+function resolveFaceCacheKey(p, presetKey) {
+  if (presetKey === 'jeet' || presetKey === 'riya' || presetKey === 'police' || presetKey === 'fruit_papa' || presetKey === 'maa' || presetKey === 'pujari' || presetKey === 'bhakt_m' || presetKey === 'bhakt_f' || presetKey === 'dj_pro') {
+    return presetKey;
+  }
+  const c = new THREE.Color(p.skin || 0xc08a64);
+  const lum = c.r * 0.299 + c.g * 0.587 + c.b * 0.114;
+  const tone = lum > 0.52 ? 'l' : lum > 0.38 ? 'm' : 'd';
+  return `crowd:${p.gender || 'male'}:${tone}`;
+}
+
+function resolveBodyCacheKey(p, presetKey) {
+  if (presetKey === 'club_m3') return 'club_m1';
+  if (presetKey === 'club_f3') return 'club_f1';
+  if (presetKey === 'swimmer_m3' || presetKey === 'swimmer_m4') return presetKey === 'swimmer_m3' ? 'swimmer_m1' : 'swimmer_m2';
+  if (presetKey === 'swimmer_f3' || presetKey === 'swimmer_f4') return presetKey === 'swimmer_f3' ? 'swimmer_f1' : 'swimmer_f2';
+  if (presetKey === 'beggar_2') return 'beggar_1';
+  if (presetKey === 'wp_vendor') return 'wp_guide';
+  if (presetKey === 'airport_security') return 'police';
+  return presetKey;
+}
+
+export const SHARED_SKIN_MAT = new THREE.MeshStandardMaterial({
   vertexColors: true,
-  roughness: 0.62,
+  roughness: 0.64,
   metalness: 0.01,
   normalMap: SHARED_SKIN_NORM,
   normalScale: new THREE.Vector2(0.20, 0.20),
-  sheen: 0.24,
-  sheenRoughness: 0.72,
-  sheenColor: new THREE.Color(0xffb494),
   envMapIntensity: 0.62,
 });
 
 export function getHairMaterial(hairHex) {
-  if (HAIR_MAT_CACHE.has(hairHex)) return HAIR_MAT_CACHE.get(hairHex);
-  const col = new THREE.Color(hairHex).lerp(new THREE.Color(0x3a2e28), 0.16);
-  const m = new THREE.MeshPhysicalMaterial({
+  const qHex = quantizeHairHex(hairHex);
+  if (HAIR_MAT_CACHE.has(qHex)) return HAIR_MAT_CACHE.get(qHex);
+  const col = new THREE.Color(qHex).lerp(new THREE.Color(0x3a2e28), 0.16);
+  const m = new THREE.MeshStandardMaterial({
     color: col,
     map: getHairStrandTex(),
     alphaTest: 0.40,
     side: THREE.DoubleSide,
-    roughness: 0.50,
-    metalness: 0.02,
-    sheen: 0.56,
-    sheenRoughness: 0.42,
-    sheenColor: new THREE.Color(0x64564b),
-    envMapIntensity: 0.56,
+    roughness: 0.42,
+    metalness: 0.12,
+    envMapIntensity: 0.72,
   });
-  HAIR_MAT_CACHE.set(hairHex, m);
+  HAIR_MAT_CACHE.set(qHex, m);
   return m;
 }
 
 export function getSolidHairCapMaterial(hairHex) {
-  const key = `cap:${hairHex}`;
+  const qHex = quantizeHairHex(hairHex);
+  const key = `cap:${qHex}`;
   if (HAIR_MAT_CACHE.has(key)) return HAIR_MAT_CACHE.get(key);
-  const col = new THREE.Color(hairHex).lerp(new THREE.Color(0x352a24), 0.14);
-  const m = new THREE.MeshPhysicalMaterial({
+  const col = new THREE.Color(qHex).lerp(new THREE.Color(0x352a24), 0.14);
+  const m = new THREE.MeshStandardMaterial({
     color: col,
-    roughness: 0.52,
-    metalness: 0.02,
+    roughness: 0.46,
+    metalness: 0.10,
     normalMap: SHARED_SKIN_NORM,
     normalScale: new THREE.Vector2(0.22, 0.22),
-    sheen: 0.44,
-    sheenRoughness: 0.48,
-    sheenColor: new THREE.Color(0x52463e),
-    envMapIntensity: 0.50,
+    envMapIntensity: 0.62,
   });
   HAIR_MAT_CACHE.set(key, m);
   return m;
@@ -212,11 +386,11 @@ export function getSculptedHumanHeadGeo(isFemale = false) {
   const key = isFemale ? 'head6_f' : 'head6_m';
   if (HEAD_GEO_CACHE.has(key)) return HEAD_GEO_CACHE.get(key);
   const r = 0.101;
-  const g = new THREE.SphereGeometry(r, 34, 26);
+  const g = new THREE.SphereGeometry(r, 22, 18);
   const pos = g.attributes.position;
-  const sx = isFemale ? 0.85 : 0.89;
-  const sy = isFemale ? 1.03 : 1.05;
-  const sz = isFemale ? 1.01 : 1.03;
+  const sx = isFemale ? 0.85 : 0.93;
+  const sy = isFemale ? 1.01 : 0.99;
+  const sz = isFemale ? 1.01 : 1.02;
 
   for (let i = 0; i < pos.count; i++) {
     let x = pos.getX(i);
@@ -333,40 +507,31 @@ export function getSculptedHumanHeadGeo(isFemale = false) {
  * and subsurface-inspired MeshPhysicalMaterial shading.
  */
 export function getHumanFaceMat(p, presetKey) {
-  if (FACE_MAT_CACHE.has(presetKey)) return FACE_MAT_CACHE.get(presetKey);
+  const cacheKey = resolveFaceCacheKey(p, presetKey);
+  if (FACE_MAT_CACHE.has(cacheKey)) return FACE_MAT_CACHE.get(cacheKey);
   if (typeof document === 'undefined') {
-    const m = new THREE.MeshPhysicalMaterial({ color: p.skin, roughness: 0.44, metalness: 0.01 });
-    FACE_MAT_CACHE.set(presetKey, m);
+    const m = new THREE.MeshStandardMaterial({ color: p.skin, roughness: 0.48, metalness: 0.01 });
+    FACE_MAT_CACHE.set(cacheKey, m);
     return m;
   }
+  const isProtag = presetKey === 'jeet' || presetKey === 'riya';
+  const texScale = isProtag ? 1 : 0.5;
   const W = 1024;
   const H = 512;
   const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
+  c.width = W * texScale;
+  c.height = H * texScale;
   const ctx = c.getContext('2d');
-
-  const rc = document.createElement('canvas');
-  rc.width = W;
-  rc.height = H;
-  const rctx = rc.getContext('2d');
+  if (texScale !== 1) ctx.scale(texScale, texScale);
 
   const [sr, sg, sb] = extractSRGB(p.skin);
   const [hr, hg, hb] = extractSRGB(p.hair);
   const isFemale = p.gender === 'female';
   const cx = 256; // u = 0.25 -> exact +Z front pole
 
-  // Base warm human skin (sRGB) + natural matte-satin roughness ~0.60 (never shiny plastic!)
+  // Base warm human skin (sRGB) + natural matte-satin roughness from shared face map
   ctx.fillStyle = `rgb(${sr},${sg},${sb})`;
   ctx.fillRect(0, 0, W, H);
-  rctx.fillStyle = '#9a9a9a';
-  rctx.fillRect(0, 0, W, H);
-  for (let p = 0; p < 1600; p++) {
-    const px = (p * 53) % W;
-    const py = (p * 79) % H;
-    rctx.fillStyle = (p % 2 === 0) ? '#a6a6a6' : '#8e8e8e';
-    rctx.fillRect(px, py, 2, 2);
-  }
 
   // T-zone luminous highlight + subtle forehead/jaw warmth zones
   const faceGlow = ctx.createRadialGradient(cx, 256, 20, cx, 256, 175);
@@ -394,8 +559,6 @@ export function getHumanFaceMat(p, presetKey) {
   noseHi.addColorStop(1, 'rgba(255, 240, 226, 0)');
   ctx.fillStyle = noseHi;
   ctx.fillRect(cx - 4.0, 224, 8, 66);
-  rctx.fillStyle = '#808080';
-  rctx.fillRect(cx - 4.0, 230, 8, 58);
   for (const sx of [-1, 1]) {
     const nSide = ctx.createLinearGradient(cx + sx * 5, 240, cx + sx * 13, 286);
     nSide.addColorStop(0, `rgba(${Math.max(0, sr - 26)},${Math.max(0, sg - 24)},${Math.max(0, sb - 22)},0.20)`);
@@ -427,11 +590,6 @@ export function getHumanFaceMat(p, presetKey) {
     ctx.beginPath();
     ctx.ellipse(ex, ey, 20.0, isFemale ? 9.6 : 8.6, sx * -0.04, 0, Math.PI * 2);
     ctx.fill();
-
-    rctx.fillStyle = '#0a0a0a';
-    rctx.beginPath();
-    rctx.ellipse(ex, ey, 19.5, isFemale ? 9.2 : 8.2, sx * -0.04, 0, Math.PI * 2);
-    rctx.fill();
 
     // Inner corner pink lacrimal caruncle
     ctx.fillStyle = 'rgba(186, 94, 88, 0.48)';
@@ -589,11 +747,6 @@ export function getHumanFaceMat(p, presetKey) {
   ctx.quadraticCurveTo(cx, 327.6, cx + 23.5, 325.3);
   ctx.stroke();
 
-  rctx.fillStyle = isFemale ? '#404040' : '#545454';
-  rctx.beginPath();
-  rctx.ellipse(cx, 328, 22, 7.2, 0, 0, Math.PI * 2);
-  rctx.fill();
-
   if (isFemale) {
     ctx.fillStyle = 'rgba(255, 228, 234, 0.36)';
     ctx.beginPath();
@@ -632,31 +785,23 @@ export function getHumanFaceMat(p, presetKey) {
     ctx.lineTo(txPos + sx * 5, 238);
     ctx.fill();
   }
-  rctx.fillStyle = '#b0b0b0';
-  rctx.fillRect(0, 0, W, 114);
-  rctx.fillRect(516, 314, 494, 112);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
 
-  const rtex = new THREE.CanvasTexture(rc);
-  rtex.colorSpace = THREE.NoColorSpace;
-  rtex.needsUpdate = true;
+  const rtex = getSharedFaceRoughnessTex(isFemale);
 
-  const mat = new THREE.MeshPhysicalMaterial({
+  const mat = new THREE.MeshStandardMaterial({
     map: tex,
     roughnessMap: rtex,
     normalMap: SHARED_SKIN_NORM,
     normalScale: new THREE.Vector2(0.18, 0.18),
     roughness: 0.96,
     metalness: 0.01,
-    sheen: 0.24,
-    sheenRoughness: 0.72,
-    sheenColor: new THREE.Color(0xffb494),
     envMapIntensity: 0.64,
   });
-  FACE_MAT_CACHE.set(presetKey, mat);
+  FACE_MAT_CACHE.set(resolveFaceCacheKey(p, presetKey), mat);
   return mat;
 }
 
@@ -668,22 +813,21 @@ export function getHumanFaceMat(p, presetKey) {
  * - Bottom-Right (512..1024, 512..1024): Detailed Sneakers / Boots with Stitched Panels, Laces & Rubber Outsoles
  */
 export function getHumanBodyMaterial(p, presetKey) {
-  if (BODY_MAT_CACHE.has(presetKey)) return BODY_MAT_CACHE.get(presetKey);
+  const cacheKey = resolveBodyCacheKey(p, presetKey);
+  if (BODY_MAT_CACHE.has(cacheKey)) return BODY_MAT_CACHE.get(cacheKey);
   if (typeof document === 'undefined') {
-    const m = new THREE.MeshPhysicalMaterial({ color: p.shirt, roughness: 0.72, metalness: 0.04 });
-    BODY_MAT_CACHE.set(presetKey, m);
+    const m = new THREE.MeshStandardMaterial({ color: p.shirt, roughness: 0.72, metalness: 0.04 });
+    BODY_MAT_CACHE.set(cacheKey, m);
     return m;
   }
+  const isProtag = presetKey === 'jeet' || presetKey === 'riya';
+  const texScale = isProtag ? 1 : 0.5;
   const S = 1024;
   const c = document.createElement('canvas');
-  c.width = S;
-  c.height = S;
+  c.width = S * texScale;
+  c.height = S * texScale;
   const ctx = c.getContext('2d');
-
-  const rc = document.createElement('canvas');
-  rc.width = S;
-  rc.height = S;
-  const rctx = rc.getContext('2d');
+  if (texScale !== 1) ctx.scale(texScale, texScale);
 
   const [sr, sg, sb] = extractSRGB(p.skin);
   const [tr, tg, tb] = extractSRGB(p.shirt);
@@ -703,8 +847,6 @@ export function getHumanBodyMaterial(p, presetKey) {
 
   ctx.fillStyle = shirtCss;
   ctx.fillRect(0, 0, S, S);
-  rctx.fillStyle = '#e0e0e0'; // matte cotton/cloth ~0.88 roughness
-  rctx.fillRect(0, 0, S, S);
 
   // ===============================================================
   // 1. TOP-LEFT QUADRANT (0..512, 0..512): NECK + SHIRT + COLLAR + POCKETS + BELT
@@ -716,26 +858,18 @@ export function getHumanBodyMaterial(p, presetKey) {
   neckGrad.addColorStop(1, `rgb(${Math.max(0, sr - 4)},${Math.max(0, sg - 4)},${Math.max(0, sb - 4)})`);
   ctx.fillStyle = neckGrad;
   ctx.fillRect(0, 0, 512, 116);
-  rctx.fillStyle = isSwim ? '#747474' : '#969696';
-  rctx.fillRect(0, 0, 512, 116);
 
   if (isSwim) {
     ctx.fillStyle = skinCss;
     ctx.fillRect(0, 108, 512, 336);
-    rctx.fillStyle = '#5a5a5a';
-    rctx.fillRect(0, 108, 512, 336);
 
     if (!p.bareChest) {
       const topY = isFemale ? 168 : 136;
       const topH = isFemale ? 184 : 296;
       ctx.fillStyle = shirtCss;
       ctx.fillRect(0, topY, 512, topH);
-      rctx.fillStyle = '#909090';
-      rctx.fillRect(0, topY, 512, topH);
       ctx.fillStyle = skinCss;
       ctx.fillRect(0, 108, 512, topY - 108);
-      rctx.fillStyle = '#5a5a5a';
-      rctx.fillRect(0, 108, 512, topY - 108);
       for (const sx of [-1, 1]) {
         ctx.fillStyle = shirtCss;
         ctx.fillRect(256 + sx * 72 - 20, 108, 40, topY - 108);
@@ -743,8 +877,6 @@ export function getHumanBodyMaterial(p, presetKey) {
       if (isFemale) {
         ctx.fillStyle = skinCss;
         ctx.fillRect(0, 348, 512, 88);
-        rctx.fillStyle = '#5a5a5a';
-        rctx.fillRect(0, 348, 512, 88);
         ctx.fillStyle = 'rgba(255,255,255,0.45)';
         ctx.fillRect(0, 342, 512, 7);
       } else if (p.lifeguardVest) {
@@ -772,8 +904,6 @@ export function getHumanBodyMaterial(p, presetKey) {
 
     ctx.fillStyle = pantsCss;
     ctx.fillRect(0, 412, 512, 100);
-    rctx.fillStyle = '#a4a4a4';
-    rctx.fillRect(0, 412, 512, 100);
     ctx.fillStyle = 'rgba(255,255,255,0.72)';
     ctx.fillRect(0, 412, 512, 8);
     ctx.fillRect(246, 424, 6, 36);
@@ -805,12 +935,6 @@ export function getHumanBodyMaterial(p, presetKey) {
     if (isFormalShirt) {
       // Crisp Spread Shirt Collar Tips + Button Placket + Twin Chest Pockets (Police/Student/Pilot)
       ctx.fillStyle = skinCss;
-      ctx.beginPath();
-      ctx.moveTo(234, 108);
-      ctx.lineTo(278, 108);
-      ctx.lineTo(256, 138);
-      ctx.fill();
-      rctx.fillStyle = '#747474';
       ctx.beginPath();
       ctx.moveTo(234, 108);
       ctx.lineTo(278, 108);
@@ -869,8 +993,6 @@ export function getHumanBodyMaterial(p, presetKey) {
         ctx.fillRect(286, 178, 38, 12);
         ctx.fillStyle = '#eab848';
         ctx.fillRect(288, 180, 34, 8);
-        rctx.fillStyle = '#2a2a2a';
-        rctx.fillRect(286, 178, 38, 12);
       } else {
         // School / Office left chest pocket
         ctx.strokeStyle = 'rgba(0,0,0,0.28)';
@@ -893,13 +1015,6 @@ export function getHumanBodyMaterial(p, presetKey) {
     } else {
       // Smooth flat-lying Crew-Neck Collar (no clavicle pinch!) + Rib Knit Trim + Stitch Details
       ctx.fillStyle = skinCss;
-      ctx.beginPath();
-      ctx.moveTo(222, 108);
-      ctx.lineTo(290, 108);
-      ctx.quadraticCurveTo(274, 121, 256, 122);
-      ctx.quadraticCurveTo(238, 121, 222, 108);
-      ctx.fill();
-      rctx.fillStyle = '#747474';
       ctx.beginPath();
       ctx.moveTo(222, 108);
       ctx.lineTo(290, 108);
@@ -990,8 +1105,6 @@ export function getHumanBodyMaterial(p, presetKey) {
     // Sleek Stitched Leather Belt (y=404..430) + Denim Pelvis (y=430..512) + Belt Loops!
     ctx.fillStyle = hasTunic ? shirtCss : pantsCss;
     ctx.fillRect(0, 430, 512, 82);
-    rctx.fillStyle = '#e0e0e0';
-    rctx.fillRect(0, 430, 512, 82);
 
     // Subtle dark tonal denim fly seam (never bright/shiny at crotch!)
     if (!hasTunic) {
@@ -1006,8 +1119,6 @@ export function getHumanBodyMaterial(p, presetKey) {
 
     ctx.fillStyle = isPolice ? '#3a2618' : '#1b1512';
     ctx.fillRect(0, 404, 512, 26);
-    rctx.fillStyle = '#6c6c6c';
-    rctx.fillRect(0, 404, 512, 26);
     ctx.fillStyle = pantsCss;
     for (const lx of [34, 150, 216, 296, 362, 474]) {
       ctx.fillRect(lx, 402, 12, 30);
@@ -1016,8 +1127,6 @@ export function getHumanBodyMaterial(p, presetKey) {
     ctx.fillRect(244, 405, 24, 24);
     ctx.fillStyle = isPolice ? '#3a2618' : '#2a221d';
     ctx.fillRect(249, 410, 14, 14);
-    rctx.fillStyle = '#181818';
-    rctx.fillRect(244, 405, 24, 24);
   }
 
   // ===============================================================
@@ -1025,8 +1134,6 @@ export function getHumanBodyMaterial(p, presetKey) {
   // ===============================================================
   if (isSwim) {
     ctx.fillStyle = skinCss;
-    ctx.fillRect(512, 0, 512, 428);
-    rctx.fillStyle = '#787878';
     ctx.fillRect(512, 0, 512, 428);
   } else if (fullSleeves) {
     ctx.fillStyle = shirtCss;
@@ -1036,15 +1143,11 @@ export function getHumanBodyMaterial(p, presetKey) {
     ctx.fillRect(512, 396, 512, 22);
     ctx.fillStyle = skinCss;
     ctx.fillRect(512, 418, 512, 10);
-    rctx.fillStyle = '#949494';
-    rctx.fillRect(512, 418, 512, 10);
   } else {
     ctx.fillStyle = shirtCss;
     ctx.fillRect(512, 0, 512, 170);
     ctx.fillStyle = skinCss;
     ctx.fillRect(512, 170, 512, 258);
-    rctx.fillStyle = '#949494';
-    rctx.fillRect(512, 170, 512, 258);
     // Crisp folded short-sleeve double-needle cuff hem!
     ctx.fillStyle = 'rgba(0,0,0,0.22)';
     ctx.fillRect(512, 163, 512, 7);
@@ -1064,13 +1167,9 @@ export function getHumanBodyMaterial(p, presetKey) {
     ctx.fillRect(622, 404, 36, 30);
     ctx.fillStyle = '#11161d';
     ctx.fillRect(627, 409, 26, 20);
-    rctx.fillStyle = '#1c1c1c';
-    rctx.fillRect(512, 404, 256, 30);
   }
   ctx.fillStyle = skinCss;
   ctx.fillRect(512, 428, 512, 84);
-  rctx.fillStyle = isSwim ? '#7c7c7c' : '#969696';
-  rctx.fillRect(512, 428, 512, 84);
 
   // ===============================================================
   // 3. BOTTOM-LEFT QUADRANT (0..512, 512..1024): TAILORED DENIM TWILL / POCKETS
@@ -1081,20 +1180,14 @@ export function getHumanBodyMaterial(p, presetKey) {
     ctx.fillRect(0, 512, 512, shortsH);
     ctx.fillStyle = 'rgba(255,255,255,0.45)';
     ctx.fillRect(0, 512 + shortsH - 10, 512, 8);
-    rctx.fillStyle = '#a4a4a4';
-    rctx.fillRect(0, 512, 512, shortsH);
 
     ctx.fillStyle = skinCss;
     ctx.fillRect(0, 512 + shortsH, 512, 512 - shortsH);
-    rctx.fillStyle = '#5a5a5a';
-    rctx.fillRect(0, 512 + shortsH, 512, 512 - shortsH);
     ctx.fillStyle = `rgba(${Math.max(0, sr - 20)},${Math.max(0, sg - 20)},${Math.max(0, sb - 18)},0.22)`;
     ctx.fillRect(0, 736, 512, 32);
   } else {
     ctx.fillStyle = pantsCss;
     ctx.fillRect(0, 512, 512, 512);
-    rctx.fillStyle = '#e6e6e6'; // genuine matte denim/cotton twill ~0.90
-    rctx.fillRect(0, 512, 512, 512);
 
     // Rich diagonal 2x1 denim twill grain & vertical slub texture
     for (let i = 0; i < 6500; i++) {
@@ -1159,8 +1252,6 @@ export function getHumanBodyMaterial(p, presetKey) {
       ctx.fillRect(0, 512, 512, 114);
       ctx.fillStyle = 'rgba(0,0,0,0.18)';
       ctx.fillRect(0, 620, 512, 6);
-      rctx.fillStyle = '#cecece';
-      rctx.fillRect(0, 512, 512, 114);
     }
 
     // Bottom trouser cuff turn-up fold + sock ankle rim
@@ -1176,8 +1267,6 @@ export function getHumanBodyMaterial(p, presetKey) {
   if (isSwim) {
     ctx.fillStyle = skinCss;
     ctx.fillRect(512, 512, 512, 428);
-    rctx.fillStyle = '#5c5c5c';
-    rctx.fillRect(512, 512, 512, 428);
     ctx.strokeStyle = shoeCss;
     ctx.lineWidth = 18;
     ctx.beginPath();
@@ -1187,13 +1276,9 @@ export function getHumanBodyMaterial(p, presetKey) {
     ctx.stroke();
     ctx.fillStyle = shoeCss;
     ctx.fillRect(512, 940, 512, 84);
-    rctx.fillStyle = '#9a9a9a';
-    rctx.fillRect(512, 940, 512, 84);
   } else {
     ctx.fillStyle = shoeCss;
     ctx.fillRect(512, 512, 512, 404);
-    rctx.fillStyle = isPolice ? '#484848' : '#727272';
-    rctx.fillRect(512, 512, 512, 404);
 
     // Subtle leather/mesh quarter overlays + heel collar accent stripe
     const isLightShoe = (fr + fg + fb) > 480;
@@ -1233,31 +1318,33 @@ export function getHumanBodyMaterial(p, presetKey) {
     ctx.stroke();
     ctx.fillStyle = '#14161a';
     ctx.fillRect(512, 980, 512, 44);
-    rctx.fillStyle = '#c2c2c2';
-    rctx.fillRect(512, 912, 512, 112);
   }
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
 
-  const rtex = new THREE.CanvasTexture(rc);
-  rtex.colorSpace = THREE.NoColorSpace;
-  rtex.needsUpdate = true;
+  const rtex = getSharedBodyRoughnessTex({
+    isFemale,
+    isSwim,
+    bareChest: !!p.bareChest,
+    isPolice,
+    isFormalShirt,
+    fullSleeves,
+    hasTunic,
+    hat: !!p.hat,
+  });
 
-  const mat = new THREE.MeshPhysicalMaterial({
+  const mat = new THREE.MeshStandardMaterial({
     map: tex,
     roughnessMap: rtex,
     normalMap: SHARED_CLOTH_NORM,
     normalScale: new THREE.Vector2(0.22, 0.22),
     roughness: 1.0,
     metalness: 0.03,
-    sheen: 0.16,
-    sheenRoughness: 0.86,
-    sheenColor: new THREE.Color(0xe6ddd6),
     envMapIntensity: 0.66,
   });
-  BODY_MAT_CACHE.set(presetKey, mat);
+  BODY_MAT_CACHE.set(resolveBodyCacheKey(p, presetKey), mat);
   return mat;
 }
 
@@ -1362,8 +1449,8 @@ function appendSkinnedTube(out, rings, segs, uRange, vRange, isClosedBottom = fa
  *  3 = leftArmPivot, 4 = leftElbowPivot, 5 = rightArmPivot, 6 = rightElbowPivot,
  *  7 = leftLegPivot, 8 = leftKneePivot, 9 = rightLegPivot, 10 = rightKneePivot
  */
-export function getSkinnedHumanBodyGeo(isFemale = false, fullSleeves = false) {
-  const key = `skinned_v4:${isFemale ? 'F' : 'M'}:${fullSleeves ? 'L' : 'S'}`;
+export function getSkinnedHumanBodyGeo(isFemale = false, fullSleeves = false, withKurti = isFemale) {
+  const key = `skinned_v4:${isFemale ? 'F' : 'M'}:${fullSleeves ? 'L' : 'S'}:${withKurti ? 'K' : 'N'}`;
   if (SKINNED_BODY_CACHE.has(key)) return SKINNED_BODY_CACHE.get(key);
 
   const out = { pos: [], uv: [], sIdx: [], sWgt: [], idx: [] };
@@ -1404,20 +1491,20 @@ export function getSkinnedHumanBodyGeo(isFemale = false, fullSleeves = false) {
     { y: 1.368, rx: isFemale ? 0.108 : 0.128, rz: isFemale ? 0.078 : 0.090, cz: 0.005, uvT: 0.745, bones: [1, 0, 0, 0], weights: [1, 0, 0, 0] },
     { y: 1.390, rx: isFemale ? 0.068 : 0.080, rz: isFemale ? 0.060 : 0.069, cz: 0.006, uvT: 0.770, bones: [1, 2, 0, 0], weights: [0.92, 0.08, 0, 0] },
     { y: 1.402, rx: isFemale ? 0.056 : 0.066, rz: isFemale ? 0.052 : 0.061, cz: 0.007, uvT: 0.788, bones: [1, 2, 0, 0], weights: [0.85, 0.15, 0, 0] },
-    { y: 1.424, rx: isFemale ? 0.048 : 0.057, rz: isFemale ? 0.047 : 0.055, cz: 0.008, uvT: 0.818, bones: [1, 2, 0, 0], weights: [0.72, 0.28, 0, 0] },
-    { y: 1.454, rx: isFemale ? 0.045 : 0.054, rz: isFemale ? 0.045 : 0.053, cz: 0.009, uvT: 0.87, bones: [1, 2, 0, 0], weights: [0.40, 0.60, 0, 0] },
-    { y: 1.486, rx: isFemale ? 0.043 : 0.051, rz: isFemale ? 0.043 : 0.050, cz: 0.010, uvT: 0.93, bones: [2, 1, 0, 0], weights: [0.88, 0.12, 0, 0] },
-    { y: 1.524, rx: isFemale ? 0.040 : 0.047, rz: isFemale ? 0.041 : 0.048, cz: 0.010, uvT: 0.99, bones: [2, 0, 0, 0], weights: [1, 0, 0, 0] },
+    { y: 1.420, rx: isFemale ? 0.048 : 0.056, rz: isFemale ? 0.047 : 0.054, cz: 0.008, uvT: 0.825, bones: [1, 2, 0, 0], weights: [0.68, 0.32, 0, 0] },
+    { y: 1.442, rx: isFemale ? 0.045 : 0.053, rz: isFemale ? 0.045 : 0.052, cz: 0.009, uvT: 0.88, bones: [1, 2, 0, 0], weights: [0.38, 0.62, 0, 0] },
+    { y: 1.464, rx: isFemale ? 0.043 : 0.050, rz: isFemale ? 0.043 : 0.049, cz: 0.010, uvT: 0.94, bones: [2, 1, 0, 0], weights: [0.88, 0.12, 0, 0] },
+    { y: 1.488, rx: isFemale ? 0.040 : 0.047, rz: isFemale ? 0.041 : 0.048, cz: 0.010, uvT: 0.99, bones: [2, 0, 0, 0], weights: [1, 0, 0, 0] },
   ];
-  appendSkinnedTube(out, torsoRings, 18, [0.02, 0.48], [0.505, 0.995], true, true);
+  appendSkinnedTube(out, torsoRings, 14, [0.02, 0.48], [0.505, 0.995], true, true);
 
-  if (isFemale) {
+  if (withKurti) {
     const kurtiRings = [
       { y: 0.648, rx: 0.160, rz: 0.120, cz: -0.002, uvT: 0.01, bones: [0, 0, 0, 0], weights: [1, 0, 0, 0] },
       { y: 0.748, rx: 0.150, rz: 0.114, cz: -0.003, uvT: 0.30, bones: [0, 1, 0, 0], weights: [0.88, 0.12, 0, 0] },
       { y: 0.865, rx: 0.142, rz: 0.108, cz: -0.002, uvT: 0.95, bones: [0, 1, 0, 0], weights: [0.72, 0.28, 0, 0] },
     ];
-    appendSkinnedTube(out, kurtiRings, 16, [0.02, 0.48], [0.39, 0.495], false, false);
+    appendSkinnedTube(out, kurtiRings, 12, [0.02, 0.48], [0.39, 0.495], false, false);
   }
 
   // ===============================================================
@@ -1447,7 +1534,7 @@ export function getSkinnedHumanBodyGeo(isFemale = false, fullSleeves = false) {
       { y: 0.802, cx: sx - sideSign * 0.005, rx: 0.0084 * armScale, rz: 0.0165 * armScale, cz: 0.007, uvT: 0.01, bones: [elbowBone, 0, 0, 0], weights: [1, 0, 0, 0] },
     ];
     const uSpan = sideSign < 0 ? [0.52, 0.73] : [0.77, 0.98];
-    appendSkinnedTube(out, rList, 12, uSpan, [0.505, 0.995], true, true);
+    appendSkinnedTube(out, rList, 10, uSpan, [0.505, 0.995], true, true);
 
     const thX = sx - sideSign * 0.008;
     const thumbRings = [
@@ -1455,7 +1542,7 @@ export function getSkinnedHumanBodyGeo(isFemale = false, fullSleeves = false) {
       { y: 0.866, cx: thX - sideSign * 0.002, cz: 0.028, rx: 0.0074, rz: 0.0078, uvT: 0.05, bones: [elbowBone, 0, 0, 0], weights: [1, 0, 0, 0] },
       { y: 0.844, cx: thX - sideSign * 0.002, cz: 0.036, rx: 0.0050, rz: 0.0053, uvT: 0.01, bones: [elbowBone, 0, 0, 0], weights: [1, 0, 0, 0] },
     ];
-    appendSkinnedTube(out, thumbRings, 6, uSpan, [0.505, 0.565], true, true);
+    appendSkinnedTube(out, thumbRings, 5, uSpan, [0.505, 0.565], true, true);
   };
   buildArmRings(-1, 3, 4);
   buildArmRings(1, 5, 6);
@@ -1481,7 +1568,7 @@ export function getSkinnedHumanBodyGeo(isFemale = false, fullSleeves = false) {
       { y: 0.098, cx: lx, rx: 0.040 * lScale, rz: 0.043 * lScale, uvT: 0.04, bones: [kneeBone, 0, 0, 0], weights: [1, 0, 0, 0] },
       { y: 0.075, cx: lx, rx: 0.035 * lScale, rz: 0.038 * lScale, uvT: 0.01, bones: [kneeBone, 0, 0, 0], weights: [1, 0, 0, 0] },
     ];
-    appendSkinnedTube(out, legRings, 12, [0.02, 0.48], [0.005, 0.495], true, true);
+    appendSkinnedTube(out, legRings, 10, [0.02, 0.48], [0.005, 0.495], true, true);
 
     // Proportioned Athletic Sneaker / Shoe Last with Flared Midsole & Rounded Toe Box
     const shoeRings = [
@@ -1491,7 +1578,7 @@ export function getSkinnedHumanBodyGeo(isFemale = false, fullSleeves = false) {
       { y: 0.070, cx: lx, cz: 0.016, rx: 0.042, rz: 0.074, uvT: 0.72, bones: [kneeBone, 0, 0, 0], weights: [1, 0, 0, 0] },
       { y: 0.092, cx: lx, cz: 0.004, rx: 0.040, rz: 0.050, uvT: 0.96, bones: [kneeBone, 0, 0, 0], weights: [1, 0, 0, 0] },
     ];
-    appendSkinnedTube(out, shoeRings, 12, [0.52, 0.98], [0.005, 0.485], true, true);
+    appendSkinnedTube(out, shoeRings, 10, [0.52, 0.98], [0.005, 0.485], true, true);
   };
   buildLegRings(-1, 7, 8);
   buildLegRings(1, 9, 10);
@@ -1594,10 +1681,12 @@ export function getHeadHairAndEars(presetKey, p) {
       }
     } else {
       // Natural fuller layered crown + feathered wispy front locks + tapered sideburns + nape strands
-      pushCap(new THREE.SphereGeometry(0.083, 14, 10), 1.11, 0.54, 1.16, -0.10, 0, 0, 0, 0.070, 0.002);
-      pushStrand(makeHairRibbon(0.064, 0.082, 0.008, 0.010, 0.006, 0.016, 0.080, 0.048, -0.72, 0.12, -0.22));
-      pushStrand(makeHairRibbon(0.058, 0.078, 0.006, 0.008, 0.005, -0.022, 0.077, 0.045, -0.68, -0.22, 0.20));
-      pushStrand(makeHairRibbon(0.074, 0.092, 0.010, 0.008, -0.005, 0.0, 0.093, 0.016, -1.24, 0.0, -0.10));
+      pushCap(new THREE.SphereGeometry(0.084, 14, 10), 1.12, 0.50, 1.16, -0.08, 0, 0, 0, 0.062, 0.002);
+      pushStrand(makeHairRibbon(0.068, 0.086, 0.008, 0.010, 0.006, 0.018, 0.076, 0.050, -0.72, 0.14, -0.22));
+      pushStrand(makeHairRibbon(0.062, 0.082, 0.006, 0.008, 0.005, -0.024, 0.074, 0.047, -0.68, -0.24, 0.20));
+      pushStrand(makeHairRibbon(0.078, 0.094, 0.010, 0.008, -0.005, 0.0, 0.088, 0.018, -1.24, 0.0, -0.10));
+      pushStrand(makeHairRibbon(0.052, 0.074, 0.006, 0.006, 0.004, 0.044, 0.062, 0.036, -0.58, 0.48, -0.28));
+      pushStrand(makeHairRibbon(0.052, 0.074, 0.006, 0.006, 0.004, -0.044, 0.062, 0.036, -0.58, -0.48, 0.28));
       for (const sx of [-1, 1]) {
         pushStrand(makeHairRibbon(0.044, 0.094, 0.004, 0, -0.004, sx * 0.075, 0.022, -0.018, 0.04, sx * 1.48, 0));
       }

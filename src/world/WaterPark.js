@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { createSignTexture } from './Textures.js';
+import { createAtlasSignMesh, createDynamicSignTexture, updateDynamicSignTexture } from './Textures.js';
 import { applyWorldBoxUVs, mergeStaticSubtree } from './PBRMaps.js';
 import { CharacterRig } from '../entities/CharacterRig.js';
 import { attachAquaWorldWaterShader, createSharedWaterUniforms } from './WaterShader.js';
@@ -490,40 +490,28 @@ export function buildWaterPark(map) {
     attachAquaWorldWaterShader(mat, waterShaderUniforms, sharedWaterUniforms, opts);
   };
 
-  const lazyRiverNorm = waterNorm ? waterNorm.clone() : null;
-  if (lazyRiverNorm) {
-    lazyRiverNorm.needsUpdate = true;
-    lazyRiverNorm.wrapS = THREE.RepeatWrapping;
-    lazyRiverNorm.wrapT = THREE.RepeatWrapping;
-    lazyRiverNorm.repeat.set(2, 14);
-  }
-
-  const poolWaterMat = new THREE.MeshPhysicalMaterial({
+  const poolWaterMat = new THREE.MeshStandardMaterial({
     color: 0x15aee8,
     normalMap: waterNorm,
     normalScale: new THREE.Vector2(1.20, 1.20),
     roughnessMap: waterRough,
-    roughness: 0.03,
-    metalness: 0.16,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.025,
-    envMapIntensity: 2.0,
+    roughness: 0.04,
+    metalness: 0.22,
+    envMapIntensity: 1.95,
     transparent: true,
     opacity: 0.80,
     side: THREE.DoubleSide,
   });
   attachInteractiveWaterShader(poolWaterMat, { chopAmp: 0.015, flowStrength: 0.0, normalScale: 0.38 });
 
-  const lazyRiverWaterMat = new THREE.MeshPhysicalMaterial({
+  const lazyRiverWaterMat = new THREE.MeshStandardMaterial({
     color: 0x16b6ec,
-    normalMap: waterNorm || lazyRiverNorm,
+    normalMap: waterNorm,
     normalScale: new THREE.Vector2(1.24, 1.24),
     roughnessMap: waterRough,
-    roughness: 0.03,
-    metalness: 0.16,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.025,
-    envMapIntensity: 2.0,
+    roughness: 0.04,
+    metalness: 0.22,
+    envMapIntensity: 1.95,
     transparent: true,
     opacity: 0.82,
     side: THREE.DoubleSide,
@@ -531,35 +519,25 @@ export function buildWaterPark(map) {
   attachInteractiveWaterShader(lazyRiverWaterMat, { chopAmp: 0.022, flowStrength: 1.0, isLazyRiver: true, normalScale: 0.40 });
 
   // High-realism Wave Pool shader material with Fresnel sky reflection, interactive ripples & solar sparkles
-  const waveWaterMat = new THREE.MeshPhysicalMaterial({
+  const waveWaterMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     vertexColors: true,
     normalMap: waterNorm,
     normalScale: new THREE.Vector2(1.28, 1.28),
     roughnessMap: waterRough,
-    roughness: 0.028,
-    metalness: 0.18,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.022,
-    envMapIntensity: 2.1,
+    roughness: 0.035,
+    metalness: 0.24,
+    envMapIntensity: 2.05,
     transparent: true,
     opacity: 0.86,
     side: THREE.DoubleSide,
   });
   attachInteractiveWaterShader(waveWaterMat, { chopAmp: 0.0, flowStrength: 0.0, isWavePool: true, normalScale: 0.45 });
 
-  const slideWaterTex = map.textures.waterfallTex ? map.textures.waterfallTex.clone() : null;
+  const slideWaterTex = map.textures.waterfallTex || null;
   if (slideWaterTex) {
-    slideWaterTex.needsUpdate = true;
     slideWaterTex.wrapS = THREE.RepeatWrapping;
     slideWaterTex.wrapT = THREE.RepeatWrapping;
-  }
-  const jetWaterTex = map.textures.waterfallTex ? map.textures.waterfallTex.clone() : null;
-  if (jetWaterTex) {
-    jetWaterTex.needsUpdate = true;
-    jetWaterTex.wrapS = THREE.RepeatWrapping;
-    jetWaterTex.wrapT = THREE.RepeatWrapping;
-    jetWaterTex.repeat.set(6, 1);
   }
   const slideStreamMat = new THREE.MeshStandardMaterial({
     color: 0x99ecff,
@@ -575,11 +553,11 @@ export function buildWaterPark(map) {
     side: THREE.DoubleSide,
   });
 
-  const glassWindowMat = new THREE.MeshPhysicalMaterial({
+  const glassWindowMat = new THREE.MeshStandardMaterial({
     color: 0xb8e6fa,
-    roughness: 0.05,
-    metalness: 0.12,
-    clearcoat: 1.0,
+    roughness: 0.06,
+    metalness: 0.20,
+    envMapIntensity: 1.65,
     transparent: true,
     opacity: 0.44,
   });
@@ -729,18 +707,10 @@ export function buildWaterPark(map) {
     root.add(kWin, posTerm);
   }
   pushBox(21.6, 1.9, 1.65, 0x083a5c, 230, 6.9, 148.0);
-  const northSignMat = new THREE.MeshStandardMaterial({
-    map: createSignTexture('CHANDIL AQUA WORLD', '#083a5c', '#67e8f9', 'MEGA WATER PARK • 5 SLIDES • WAVE POOL'),
-    emissive: 0x0a4d70,
-    emissiveIntensity: 0.48,
-    roughness: 0.32,
-  });
-  const northSign = new THREE.Mesh(new THREE.PlaneGeometry(18.6, 2.25), northSignMat);
+  const northSign = createAtlasSignMesh(18.6, 2.25, 'CHANDIL AQUA WORLD', '#083a5c', '#67e8f9', 'MEGA WATER PARK • 5 SLIDES • WAVE POOL', true, Math.PI);
   northSign.position.set(wx(230), 6.92, wz(147.12));
-  northSign.rotation.y = Math.PI;
-  const northSignIn = northSign.clone();
-  northSignIn.position.z = wz(148.88);
-  northSignIn.rotation.y = 0;
+  const northSignIn = createAtlasSignMesh(18.6, 2.25, 'CHANDIL AQUA WORLD', '#083a5c', '#67e8f9', 'MEGA WATER PARK • 5 SLIDES • WAVE POOL', true, 0);
+  northSignIn.position.set(wx(230), 6.92, wz(148.88));
   root.add(northSign, northSignIn);
 
   // Decorative Entry Turnstile Stanchions
@@ -757,33 +727,16 @@ export function buildWaterPark(map) {
     pushBox(1.6, 5.4, 1.6, 0x0284c7, 272.0, 2.7, 200 + sz * 7.2, 0, 0, 0, true, 'wp_gate_pillar');
   }
   pushBox(1.4, 1.5, 16.4, 0x083a5c, 272.0, 5.8, 200);
-  const eastSign = new THREE.Mesh(
-    new THREE.PlaneGeometry(14.0, 1.8),
-    new THREE.MeshStandardMaterial({
-      map: createSignTexture('← AQUA WORLD WATER PARK', '#083a5c', '#fde047', 'LAKE ROAD ENTRY GATE'),
-      emissive: 0x0a4d70,
-      emissiveIntensity: 0.44,
-      roughness: 0.35,
-    })
-  );
+  const eastSign = createAtlasSignMesh(14.0, 1.8, '← AQUA WORLD WATER PARK', '#083a5c', '#fde047', 'LAKE ROAD ENTRY GATE', true, Math.PI / 2);
   eastSign.position.set(wx(272.78), 5.85, wz(200));
-  eastSign.rotation.y = Math.PI / 2;
   root.add(eastSign);
 
   // Resort Wayfinding Signpost + Outdoor Stainless Rinse Showers
   pushBox(0.16, 2.6, 0.16, 0x334155, 228.5, 1.32, 162.5);
-  const waySign = new THREE.Mesh(
-    new THREE.PlaneGeometry(3.4, 1.15),
-    new THREE.MeshStandardMaterial({
-      map: createSignTexture('← 5 MEGA SLIDES & WAVE POOL', '#0f172a', '#fde047', 'LAZY RIVER & KIDS LAGOON →'),
-      roughness: 0.38,
-    })
-  );
+  const waySign = createAtlasSignMesh(3.4, 1.15, '← 5 MEGA SLIDES & WAVE POOL', '#0f172a', '#fde047', 'LAZY RIVER & KIDS LAGOON →', false, Math.PI);
   waySign.position.set(wx(228.5), 2.25, wz(162.4));
-  waySign.rotation.y = Math.PI;
-  const waySignBack = waySign.clone();
-  waySignBack.position.z = wz(162.6);
-  waySignBack.rotation.y = 0;
+  const waySignBack = createAtlasSignMesh(3.4, 1.15, '← 5 MEGA SLIDES & WAVE POOL', '#0f172a', '#fde047', 'LAZY RIVER & KIDS LAGOON →', false, 0);
+  waySignBack.position.set(wx(228.5), 2.25, wz(162.6));
   root.add(waySign, waySignBack);
 
   const showerSprayHeads = [
@@ -804,9 +757,18 @@ export function buildWaterPark(map) {
     root.add(shPipe, shHead, shMist);
   }
 
-  // Locker / Changing Pavilion + Open-Front Tropical Juice & Coconut Shack
+  // Locker / Changing Pavilion + Open-Front Tropical Juice & Coconut Shack (textured walls + striped awning!)
+  const lockerWalls = new THREE.Mesh(new THREE.BoxGeometry(10.0, 3.4, 4.2), deckMat);
+  lockerWalls.position.set(wx(203.0), 1.7, wz(152.0));
+  lockerWalls.receiveShadow = true;
+  root.add(lockerWalls);
   pushBox(10.0, 3.4, 4.2, 0x0284c7, 203.0, 1.7, 152.0, 0, 0, 0, true, 'wp_locker');
-  pushBox(10.8, 0.45, 5.0, 0xfbbf24, 203.0, 3.6, 152.0);
+  const lockerRoof = new THREE.Mesh(
+    new THREE.BoxGeometry(10.8, 0.45, 5.0),
+    new THREE.MeshStandardMaterial({ map: getStripedFabricTexture('#0284c7', '#f8fafc'), roughness: 0.62 })
+  );
+  lockerRoof.position.set(wx(203.0), 3.6, wz(152.0));
+  root.add(lockerRoof);
   for (let lk = 0; lk < 8; lk++) {
     const lkx = 199.0 + lk * 1.12;
     pushBox(0.95, 2.05, 0.14, lk % 2 === 0 ? 0xf8fafc : 0xbae6fd, lkx, 1.35, 154.12);
@@ -826,15 +788,7 @@ export function buildWaterPark(map) {
   shackAwning.position.set(wx(263.0), 2.85, wz(154.1));
   shackAwning.rotation.x = 0.25;
   root.add(shackAwning);
-  const juiceSign = new THREE.Mesh(
-    new THREE.PlaneGeometry(6.6, 1.15),
-    new THREE.MeshStandardMaterial({
-      map: createSignTexture('TROPICAL JUICE BAR', '#7c2d12', '#fef08a', 'MANGO LASSI • FRESH COCONUT [E]'),
-      emissive: 0x451a03,
-      emissiveIntensity: 0.35,
-      roughness: 0.42,
-    })
-  );
+  const juiceSign = createAtlasSignMesh(6.6, 1.15, 'TROPICAL JUICE BAR', '#7c2d12', '#fef08a', 'MANGO LASSI • FRESH COCONUT [E]', true, 0);
   juiceSign.position.set(wx(263.0), 3.68, wz(154.32));
   root.add(juiceSign);
 
@@ -908,10 +862,7 @@ export function buildWaterPark(map) {
   const waveEndWall = new THREE.Mesh(new THREE.BoxGeometry(wpW + 1.2, 1.75, 0.6), tileMat);
   waveEndWall.position.set(wx(wpCx), -0.82, wz(247.0));
   root.add(waveEndWall);
-  const depthPlaque = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.4, 0.65),
-    new THREE.MeshStandardMaterial({ map: createSignTexture('1.5M DEEP', '#fef08a', '#b91c1c', 'NO DIVING'), roughness: 0.4 })
-  );
+  const depthPlaque = createAtlasSignMesh(2.4, 0.65, '1.5M DEEP', '#fef08a', '#b91c1c', 'NO DIVING', false, 0);
   depthPlaque.rotation.x = -Math.PI / 2;
   depthPlaque.position.set(wx(226.4), 0.19, wz(238.0));
   root.add(depthPlaque);
@@ -919,17 +870,8 @@ export function buildWaterPark(map) {
   // Wave-Maker Caisson Building + Dynamic Sloshing Surges
   pushBox(wpW + 2.4, 3.8, 4.6, 0x1e293b, wpCx, 1.9, 249.3, 0, 0, 0, true, 'wp_wave_house');
   pushBox(wpW + 3.0, 0.45, 5.2, 0x0284c7, wpCx, 4.0, 249.3);
-  const waveSign = new THREE.Mesh(
-    new THREE.PlaneGeometry(14.5, 1.65),
-    new THREE.MeshStandardMaterial({
-      map: createSignTexture('TSUNAMI WAVE BAY', '#0f172a', '#38bdf8', 'GIANT OCEAN SWELLS EVERY 5 SEC'),
-      emissive: 0x0c4a6e,
-      emissiveIntensity: 0.65,
-      roughness: 0.3,
-    })
-  );
+  const waveSign = createAtlasSignMesh(14.5, 1.65, 'TSUNAMI WAVE BAY', '#0f172a', '#38bdf8', 'GIANT OCEAN SWELLS EVERY 5 SEC', true, Math.PI);
   waveSign.position.set(wx(wpCx), 2.85, wz(246.92));
-  waveSign.rotation.y = Math.PI;
   root.add(waveSign);
 
   const waveLightMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 1.4, roughness: 0.25 });
@@ -1106,29 +1048,16 @@ export function buildWaterPark(map) {
   // High Tower Shade Canopy (Y = 19.3m)
   for (const sx of [-1, 1]) pushBox(0.24, 4.8, 0.24, 0xe2e8f0, 210 + sx * 5.6, 16.9, 166.5);
   pushBox(12.6, 0.22, 9.6, 0x0284c7, 210.0, 19.3, 166.5);
-  const towerSign = new THREE.Mesh(
-    new THREE.PlaneGeometry(11.0, 1.5),
-    new THREE.MeshStandardMaterial({
-      map: createSignTexture('AQUA THRILL TOWER', '#0c4a6e', '#fde047', '5 MEGA SLIDES • STAIRS & LIFT'),
-      emissive: 0x0c4a6e,
-      emissiveIntensity: 0.5,
-    })
-  );
+  const towerSign = createAtlasSignMesh(11.0, 1.5, 'AQUA THRILL TOWER', '#0c4a6e', '#fde047', '5 MEGA SLIDES • STAIRS & LIFT', true, 0);
   towerSign.position.set(wx(210.0), 18.2, wz(171.35));
   root.add(towerSign);
 
   // Express Lift Boarding Kiosk cleanly positioned East of stairs (lx=221.2, lz=172.4 -> zero stair overlap!)
   pushBox(2.0, 2.2, 2.0, 0x0284c7, 221.2, 1.1, 172.4, 0, 0, 0, false);
-  const liftSignMat = new THREE.MeshStandardMaterial({
-    map: createSignTexture('SLIDE LIFT [E]', '#0f172a', '#4ade80', '14.5M EXPRESS OR CLIMB STAIRS'),
-    emissive: 0x064e3b,
-    emissiveIntensity: 0.4,
-  });
-  const liftSign = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 1.3), liftSignMat);
+  const liftSign = createAtlasSignMesh(2.8, 1.3, 'SLIDE LIFT [E]', '#0f172a', '#4ade80', '14.5M EXPRESS OR CLIMB STAIRS', true, 0);
   liftSign.position.set(wx(221.2), 2.55, wz(172.52));
-  const liftSignBack = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 1.3), liftSignMat);
+  const liftSignBack = createAtlasSignMesh(2.8, 1.3, 'SLIDE LIFT [E]', '#0f172a', '#4ade80', '14.5M EXPRESS OR CLIMB STAIRS', true, Math.PI);
   liftSignBack.position.set(wx(221.2), 2.55, wz(172.28));
-  liftSignBack.rotation.y = Math.PI;
   root.add(liftSign, liftSignBack);
 
   // Walkable Architectural Steel Stair Flights with Open Non-Slip Treads, C-Stringers, Balusters & Joint Collars!
@@ -1273,9 +1202,9 @@ export function buildWaterPark(map) {
       points: [
         [214.8, 7.72, 167.6],
         [221.2, 5.6, 170.8],
-        [225.4, 3.2, 175.8],
-        [224.2, 1.3, 181.2],
-        [222.2, 0.36, 185.0],
+        [225.4, 3.0, 175.8],
+        [224.2, 0.95, 181.2],
+        [222.2, 0.04, 185.0],
       ],
       splashEnd: new THREE.Vector3(wx(221.6), 0.0, wz(185.6)),
     },
@@ -1286,18 +1215,14 @@ export function buildWaterPark(map) {
     const curve = new THREE.CatmullRomCurve3(vecs, false, 'centripetal', 0.45);
     const { troughGeo, waterGeo } = buildWaterSlideGeometry(curve, sd.radius, 64, sd.enclosed, sd.funnelRange);
 
-    // High-gloss wet fiberglass slide shell (clearcoat 1.0 + animated rushing water film sheen + flange seam darkening)
-    const chuteMat = new THREE.MeshPhysicalMaterial({
+    // High-gloss wet fiberglass slide shell (standard PBR + animated rushing water film sheen + flange seam darkening)
+    const chuteMat = new THREE.MeshStandardMaterial({
       color: sd.color,
       normalMap: waterNorm,
       normalScale: new THREE.Vector2(0.28, 0.28),
-      roughness: 0.075,
-      metalness: 0.08,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.022,
-      ior: 1.54,
-      reflectivity: 1.0,
-      envMapIntensity: 2.15,
+      roughness: 0.065,
+      metalness: 0.14,
+      envMapIntensity: 2.05,
       transparent: sd.enclosed,
       opacity: sd.enclosed ? 0.88 : 1.0,
       side: THREE.DoubleSide,
@@ -1366,9 +1291,9 @@ export function buildWaterPark(map) {
       for (const side of [-1, 1]) {
         const bx = sp.x + perp.x * spread * side;
         const bz = sp.z + perp.z * spread * side;
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, colH, 10), supportPylonMat);
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, colH, 6), supportPylonMat);
         leg.position.set(bx, colH * 0.5, bz);
-        leg.castShadow = true;
+        leg.castShadow = false;
         const baseFoot = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 0.24, 8), steelMat);
         baseFoot.position.set(bx, 0.12, bz);
         const gusset = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.28), flangeMat);
@@ -1395,33 +1320,32 @@ export function buildWaterPark(map) {
     for (const su of [0.16, 0.32, 0.48, 0.64, 0.80, 0.92]) {
       const sp = curve.getPointAt(su);
       const tang = curve.getTangentAt(su).normalize();
-      const band = new THREE.Mesh(new THREE.TorusGeometry(sd.radius + 0.10, 0.055, 8, 18, Math.PI * 1.1), flangeMat);
+      const band = new THREE.Mesh(
+        new THREE.TorusGeometry(sd.radius + 0.05, 0.048, 6, 14, sd.enclosed ? Math.PI * 2 : Math.PI * 1.04),
+        flangeMat
+      );
       band.position.copy(sp);
       band.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), tang);
-      band.rotateZ(-Math.PI * 0.55);
+      if (!sd.enclosed) band.rotateZ(Math.PI * 0.98);
       root.add(band);
     }
 
-    // Dual-layer Crisp White Aerated Splash Churn Foam + Plunge Bubbles at Slide Splash-Out
+    // Lightweight animated splash foam marker (animated spray droplets added via single Points system)
     const foamMatSplash = new THREE.MeshStandardMaterial({
       color: 0xf6feff,
-      emissive: 0xbef0ff,
-      emissiveIntensity: 0.38,
+      emissive: 0x94dff5,
+      emissiveIntensity: 0.16,
       transparent: true,
-      opacity: 0.84,
+      opacity: 0.46,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    const foamRing = new THREE.Mesh(new THREE.RingGeometry(0.55, 1.78, 22), foamMatSplash);
-    foamRing.rotation.x = -Math.PI / 2;
-    foamRing.position.set(sd.splashEnd.x, 0.05, sd.splashEnd.z);
-    foamRing.userData.noSSAO = true;
-    const foamInner = new THREE.Mesh(new THREE.CircleGeometry(0.75, 16), foamMatSplash);
+    const foamInner = new THREE.Mesh(new THREE.CircleGeometry(0.95, 14), foamMatSplash);
     foamInner.rotation.x = -Math.PI / 2;
-    foamInner.position.set(sd.splashEnd.x, 0.055, sd.splashEnd.z);
+    foamInner.position.set(sd.splashEnd.x, 0.05, sd.splashEnd.z);
     foamInner.userData.noSSAO = true;
-    root.add(foamRing, foamInner);
-    splashChurnRings.push(foamRing, foamInner);
+    root.add(foamInner);
+    splashChurnRings.push({ x: sd.splashEnd.x, z: sd.splashEnd.z, mesh: foamInner });
 
     return { ...sd, curve, length: curve.getLength() };
   });
@@ -1604,23 +1528,15 @@ export function buildWaterPark(map) {
   pushBox(2.4, 0.22, 4.6, 0x92623a, 232.2, 0.12, 202.0);
   pushBox(0.16, 1.85, 0.16, 0x78350f, 231.2, 0.95, 202.0);
   pushBox(0.12, 1.06, 3.28, 0x082f49, 231.2, 1.68, 202.0);
-  const tubeDockSignMat = new THREE.MeshStandardMaterial({
-    map: createSignTexture('LAZY RIVER [F]', '#0c4a6e', '#fde047', 'HOP ON FLOAT TUBE'),
-    emissive: 0x082f49,
-    emissiveIntensity: 0.4,
-    roughness: 0.38,
-  });
-  const tubeDockSign = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.0), tubeDockSignMat);
+  const tubeDockSign = createAtlasSignMesh(3.2, 1.0, 'LAZY RIVER [F]', '#0c4a6e', '#fde047', 'HOP ON FLOAT TUBE', true, -Math.PI / 2);
   tubeDockSign.position.set(wx(231.12), 1.68, wz(202.0));
-  tubeDockSign.rotation.y = -Math.PI / 2;
-  const tubeDockSignEast = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.0), tubeDockSignMat);
+  const tubeDockSignEast = createAtlasSignMesh(3.2, 1.0, 'LAZY RIVER [F]', '#0c4a6e', '#fde047', 'HOP ON FLOAT TUBE', true, Math.PI / 2);
   tubeDockSignEast.position.set(wx(231.28), 1.68, wz(202.0));
-  tubeDockSignEast.rotation.y = Math.PI / 2;
   root.add(tubeDockSign, tubeDockSignEast);
 
   for (const sz of [-0.65, 0.65]) pushBox(0.12, 1.8, 0.12, 0x78350f, 230.2, 0.9, 206.0 + sz);
   for (const [ry, rCol] of [[0.45, 0x22d3ee], [1.05, 0xf97316]]) {
-    const spTube = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.18, 10, 18), new THREE.MeshPhysicalMaterial({ color: rCol, roughness: 0.25, clearcoat: 0.75 }));
+    const spTube = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.18, 10, 18), new THREE.MeshStandardMaterial({ color: rCol, roughness: 0.18, metalness: 0.14 }));
     spTube.position.set(wx(230.2), ry, wz(206.0));
     spTube.rotation.x = Math.PI / 2;
     root.add(spTube);
@@ -1635,11 +1551,11 @@ export function buildWaterPark(map) {
   const handleGeo = new THREE.TorusGeometry(0.11, 0.025, 6, 12, Math.PI);
   for (let i = 0; i < 6; i++) {
     const tGrp = new THREE.Group();
-    const tMat = new THREE.MeshPhysicalMaterial({
+    const tMat = new THREE.MeshStandardMaterial({
       color: tubeCols[i],
-      roughness: 0.20,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.1,
+      roughness: 0.16,
+      metalness: 0.14,
+      envMapIntensity: 1.4,
     });
     const tBody = new THREE.Mesh(tubeGeo, tMat);
     tBody.castShadow = true;
@@ -1698,7 +1614,7 @@ export function buildWaterPark(map) {
       new THREE.Vector3(wx(fCx + sx), 0.35, wz(fCz + 6.9)),
     ]);
     const { troughGeo, waterGeo } = buildWaterSlideGeometry(kCurve, 0.46, 22, false);
-    const kSlide = new THREE.Mesh(troughGeo, new THREE.MeshPhysicalMaterial({ color: sCol, roughness: 0.16, clearcoat: 0.9, side: THREE.DoubleSide }));
+    const kSlide = new THREE.Mesh(troughGeo, new THREE.MeshStandardMaterial({ color: sCol, roughness: 0.14, metalness: 0.14, envMapIntensity: 1.5, side: THREE.DoubleSide }));
     kSlide.castShadow = true;
     const kWater = new THREE.Mesh(waterGeo, slideStreamMat);
     root.add(kSlide, kWater);
@@ -1715,21 +1631,35 @@ export function buildWaterPark(map) {
     root.add(wGrp);
     paddleWheels.push(wGrp);
   }
+  const sprayCenters = [
+    { x: wx(241), z: wz(162), h: 2.5, r: 1.55 },
+    { x: wx(263), z: wz(162), h: 2.5, r: 1.55 },
+    { x: wx(241), z: wz(173), h: 2.5, r: 1.55 },
+  ];
   for (const [mx, mz, col] of [[241, 162, 0xf43f5e], [263, 162, 0xa855f7], [241, 173, 0xf59e0b]]) {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 2.7, 8), steelMat);
     pole.position.set(wx(mx), 1.35, wz(mz));
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(1.5, 0.85, 14), new THREE.MeshStandardMaterial({ color: col, roughness: 0.35 }));
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(1.5, 0.85, 12), new THREE.MeshStandardMaterial({ color: col, roughness: 0.35 }));
     cap.position.set(wx(mx), 2.75, wz(mz));
-    const rainRim = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.42, 1.48, 2.4, 14, 1, true),
-      new THREE.MeshStandardMaterial({ color: 0xccf7ff, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide })
-    );
-    rainRim.position.set(wx(mx), 1.3, wz(mz));
-    root.add(pole, cap, rainRim);
+    root.add(pole, cap);
   }
+  const allSprayOrigins = [
+    ...sprayCenters,
+    ...splashChurnRings.map((s) => ({ x: s.x, z: s.z, h: 1.25, r: 1.15 })),
+  ];
+  const sprayCount = allSprayOrigins.length * 14;
+  const sprayPos = new Float32Array(sprayCount * 3);
+  const sprayGeo = new THREE.BufferGeometry();
+  sprayGeo.setAttribute('position', new THREE.BufferAttribute(sprayPos, 3));
+  const sprayPts = new THREE.Points(
+    sprayGeo,
+    new THREE.PointsMaterial({ color: 0xe6fbff, size: 0.20, transparent: true, opacity: 0.72, depthWrite: false })
+  );
+  sprayPts.frustumCulled = false;
+  root.add(sprayPts);
   const jetArchMat = new THREE.MeshStandardMaterial({
     color: 0xbaf4ff,
-    map: jetWaterTex,
+    map: slideWaterTex,
     emissive: 0x38bdf8,
     emissiveIntensity: 0.36,
     roughness: 0.08,
@@ -1756,7 +1686,7 @@ export function buildWaterPark(map) {
   }
   const bucketPivot = new THREE.Group();
   bucketPivot.position.set(wx(fCx), 7.4, wz(fCz));
-  const bucketMat = new THREE.MeshPhysicalMaterial({ color: 0xef4444, roughness: 0.20, clearcoat: 0.9 });
+  const bucketMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.16, metalness: 0.14, envMapIntensity: 1.4 });
   const bucketRimMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.28 });
   const bucketBody = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 0.85, 1.9, 16), bucketMat);
   bucketBody.position.set(0, 0.25, 0);
@@ -1792,7 +1722,7 @@ export function buildWaterPark(map) {
   const rdRadius = 6.2;
   const rdCircle = new THREE.Mesh(
     new THREE.CylinderGeometry(rdRadius, rdRadius + 0.14, 0.15, 36),
-    new THREE.MeshPhysicalMaterial({ color: 0x0f172a, roughness: 0.08, metalness: 0.38, clearcoat: 0.96, clearcoatRoughness: 0.06, envMapIntensity: 1.55 })
+    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.08, metalness: 0.42, envMapIntensity: 1.55 })
   );
   rdCircle.position.set(wx(rdCx), 0.085, wz(rdCz));
   rdCircle.receiveShadow = true;
@@ -1809,13 +1739,13 @@ export function buildWaterPark(map) {
   root.add(rdCircle, rdGrate, rdInnerGrate, rdRing);
 
   // Shimmering wet water film puddles on the Rain Dance basalt floor
-  const rdPuddleMat = new THREE.MeshPhysicalMaterial({
+  const rdPuddleMat = new THREE.MeshStandardMaterial({
     color: 0x38bdf8,
     emissive: 0x0891b2,
     emissiveIntensity: 0.25,
     roughness: 0.04,
-    metalness: 0.2,
-    clearcoat: 0.98,
+    metalness: 0.28,
+    envMapIntensity: 1.75,
     transparent: true,
     opacity: 0.42,
     depthWrite: false,
@@ -1873,7 +1803,7 @@ export function buildWaterPark(map) {
   // Front Boarding Step + Stainless DJ Console Table + Dual Turntables & Glowing Equalizer Banner
   pushBox(2.0, 0.24, 0.55, 0x334155, 233.2, 0.12, 182.05);
   pushBox(2.8, 0.88, 0.72, 0x1e293b, 233.2, 1.32, 181.25, 0, 0, 0, true, 'wp_dj_desk');
-  const wpDjSignTex = createSignTexture('DJ AQUA • RAIN DANCE', '#083344', '#67e8f9', '#1 PAANI WALA DANCE • [E] CHANGE SONG');
+  const wpDjSignTex = createDynamicSignTexture('DJ AQUA • RAIN DANCE', '#083344', '#67e8f9', '#1 PAANI WALA DANCE • [E] CHANGE SONG');
   const wpDjSignMat = new THREE.MeshStandardMaterial({
     map: wpDjSignTex,
     emissive: 0x0ea5e9,
@@ -2243,9 +2173,7 @@ export function buildWaterPark(map) {
     radius: 36,
   });
 
-  const parkSpotLight = new THREE.PointLight(0x38bdf8, 0, 60, 1.35);
-  parkSpotLight.position.set(wx(224), 15, wz(200));
-  root.add(parkSpotLight);
+  const parkSpotLight = { x: wx(224), y: 15, z: wz(200), color: 0x38bdf8, intensity: 0, distance: 60 };
 
   const wpExclude = new Set([
     ...(map.waterMeshes || []),
@@ -2258,7 +2186,7 @@ export function buildWaterPark(map) {
     ...surfCrests.map((s) => s.mesh),
     ...wavePaddles,
     ...caissonPlumes,
-    ...splashChurnRings,
+    ...splashChurnRings.map((s) => s.mesh),
     ...paddleWheels,
     ...rdSpotCones,
     ...floatTubes.map((f) => f.mesh),
@@ -2380,13 +2308,13 @@ export function buildWaterPark(map) {
     },
 
     setDJTrackTitle(trackNumber, title) {
-      wpDjSignMat.map = createSignTexture(
+      updateDynamicSignTexture(
+        wpDjSignMat.map,
         'DJ AQUA • RAIN DANCE',
         '#083344',
         '#67e8f9',
         `▶ #${trackNumber} ${title}`.toUpperCase()
       );
-      wpDjSignMat.needsUpdate = true;
     },
 
     isNearDJConsole(pos) {
@@ -2517,7 +2445,7 @@ export function buildWaterPark(map) {
 
     getZoneLights(playerPos) {
       if (!playerPos || playerPos.x < WATER_PARK_BOUNDS.minX - 8 || playerPos.x > WATER_PARK_BOUNDS.maxX + 8 || playerPos.z < WATER_PARK_BOUNDS.minZ - 8 || playerPos.z > WATER_PARK_BOUNDS.maxZ + 8) return null;
-      return parkSpotLight;
+      return parkSpotLight.intensity > 0 ? [parkSpotLight] : null;
     },
 
     getDebugState() {
@@ -2550,19 +2478,15 @@ export function buildWaterPark(map) {
       const distDx = playerPos ? Math.max(0, WATER_PARK_BOUNDS.minX - playerPos.x, playerPos.x - WATER_PARK_BOUNDS.maxX) : 0;
       const distDz = playerPos ? Math.max(0, WATER_PARK_BOUNDS.minZ - playerPos.z, playerPos.z - WATER_PARK_BOUNDS.maxZ) : 0;
       const edgeDist = Math.hypot(distDx, distDz);
-      const showWaterPark = !playerPos || edgeDist < 300;
+      const showWaterPark = !playerPos || (root.visible ? edgeDist < 126 : edgeDist < 118);
       if (root.visible !== showWaterPark) root.visible = showWaterPark;
 
-      if (slideWaterTex) slideWaterTex.offset.y -= dt * 4.4;
-      if (jetWaterTex) jetWaterTex.offset.x -= dt * 2.8;
-      if (waterNorm) {
+      if (showWaterPark && slideWaterTex) slideWaterTex.offset.y = (slideWaterTex.offset.y - dt * 4.4) % 1;
+      if (showWaterPark && waterNorm) {
         waterNorm.offset.x = (waterNorm.offset.x + dt * 0.032) % 1;
         waterNorm.offset.y = (waterNorm.offset.y + dt * 0.024) % 1;
       }
-      if (lazyRiverNorm) {
-        lazyRiverNorm.offset.y = (lazyRiverNorm.offset.y - dt * 0.44) % 1;
-      }
-      if (causticsTex) {
+      if (showWaterPark && causticsTex) {
         causticsTex.offset.x = (causticsTex.offset.x + dt * 0.062) % 1;
         causticsTex.offset.y = (causticsTex.offset.y + dt * 0.048) % 1;
       }
@@ -2651,9 +2575,20 @@ export function buildWaterPark(map) {
         plumeMat.opacity = 0.36 + 0.36 * waveCycle;
 
         for (let s = 0; s < splashChurnRings.length; s++) {
-          const spScale = 0.85 + Math.sin(t * 6.0 + s * 1.7) * 0.22;
-          splashChurnRings[s].scale.setScalar(spScale);
+          const spScale = 0.85 + Math.sin(t * 6.0 + s * 1.7) * 0.20;
+          splashChurnRings[s].mesh.scale.setScalar(spScale);
         }
+        const spAttr = sprayPts.geometry.attributes.position;
+        for (let i = 0; i < sprayCount; i++) {
+          const o = allSprayOrigins[Math.floor(i / 14)];
+          const k = i % 14;
+          const phase = ((t * 1.65 + k * 0.14 + (i % 5) * 0.09) % 1.0);
+          const ang = k * 2.39996 + t * 0.4;
+          const rad = (0.18 + phase * o.r);
+          const py = o.h > 2.0 ? (2.5 - phase * 2.45) : (0.06 + Math.sin(phase * Math.PI) * o.h);
+          spAttr.setXYZ(i, o.x + Math.cos(ang) * rad, py, o.z + Math.sin(ang) * rad);
+        }
+        spAttr.needsUpdate = true;
         wfFoam.scale.setScalar(0.92 + Math.sin(t * 5.2) * 0.14);
 
         wfRippleTimer += dt;

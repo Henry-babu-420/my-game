@@ -131,6 +131,10 @@ export class AirportTrafficSystem {
     this.patrolHelis = [];
     this.lastAnnouncementEvent = '';
     this.minAirSeparation = 999;
+    this._liveryCache = new Map();
+    this._airSharedMats = null;
+    this._heliSharedMats = null;
+    this._heliBodyCache = new Map();
     this._invMat = new THREE.Matrix4();
     this._tmpVec = new THREE.Vector3();
     this._curvePt = new THREE.Vector3();
@@ -365,91 +369,107 @@ export class AirportTrafficSystem {
   _createAirlinerMesh(spec) {
     const group = new THREE.Group();
     const skinTex = this.map?.textures?.aircraftPanelTex || null;
-    const whiteMat = new THREE.MeshPhysicalMaterial({
-      color: spec.bodyHex,
-      map: skinTex,
-      bumpMap: VEHICLE_PBR.aircraftPanelBump,
-      bumpScale: 0.022,
-      roughnessMap: VEHICLE_PBR.aircraftPanelRough,
-      metalness: 0.38,
-      roughness: 0.13,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.05,
-      ior: 1.54,
-      reflectivity: 0.94,
-      envMapIntensity: 1.85,
-      side: THREE.DoubleSide,
-    });
-    const accentMat = new THREE.MeshPhysicalMaterial({
-      color: spec.accentHex,
-      metalness: 0.62,
-      roughness: 0.14,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.055,
-      ior: 1.56,
-      reflectivity: 0.95,
-      envMapIntensity: 1.80,
-      side: THREE.DoubleSide,
-    });
-    const tailMat = new THREE.MeshPhysicalMaterial({
-      color: spec.tailHex,
-      metalness: 0.52,
-      roughness: 0.16,
-      clearcoat: 0.96,
-      clearcoatRoughness: 0.07,
-      envMapIntensity: 1.72,
-    });
-    const trimMat = new THREE.MeshPhysicalMaterial({
-      color: spec.trimHex || 0xd6a44e,
-      metalness: 0.80,
-      roughness: 0.16,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.08,
-      envMapIntensity: 1.75,
-    });
-    const wingMat = new THREE.MeshPhysicalMaterial({
-      color: 0xdbe2ea,
-      map: skinTex,
-      bumpMap: VEHICLE_PBR.aircraftPanelBump,
-      bumpScale: 0.018,
-      normalMap: VEHICLE_PBR.brushedNorm,
-      normalScale: new THREE.Vector2(0.16, 0.16),
-      roughnessMap: VEHICLE_PBR.brushedRough,
-      metalness: 0.66,
-      roughness: 0.16,
-      clearcoat: 0.72,
-      clearcoatRoughness: 0.10,
-      envMapIntensity: 1.65,
-      side: THREE.DoubleSide,
-    });
+    const livKey = `${spec.bodyHex}|${spec.accentHex}|${spec.tailHex}|${spec.trimHex || 0xd6a44e}`;
+    let livery = this._liveryCache.get(livKey);
+    if (!livery) {
+      livery = {
+        whiteMat: new THREE.MeshStandardMaterial({
+          color: spec.bodyHex,
+          map: skinTex,
+          roughnessMap: VEHICLE_PBR.aircraftPanelRough,
+          metalness: 0.42,
+          roughness: 0.13,
+          envMapIntensity: 1.75,
+          side: THREE.DoubleSide,
+        }),
+        accentMat: new THREE.MeshStandardMaterial({
+          color: spec.accentHex,
+          metalness: 0.62,
+          roughness: 0.15,
+          envMapIntensity: 1.70,
+          side: THREE.DoubleSide,
+        }),
+        tailMat: new THREE.MeshStandardMaterial({
+          color: spec.tailHex,
+          metalness: 0.52,
+          roughness: 0.17,
+          envMapIntensity: 1.65,
+        }),
+        trimMat: new THREE.MeshStandardMaterial({
+          color: spec.trimHex || 0xd6a44e,
+          metalness: 0.80,
+          roughness: 0.17,
+          envMapIntensity: 1.65,
+        }),
+      };
+      this._liveryCache.set(livKey, livery);
+    }
+    const { whiteMat, accentMat, tailMat, trimMat } = livery;
+
+    if (!this._airSharedMats) {
+      this._airSharedMats = {
+        wingMat: new THREE.MeshStandardMaterial({
+          color: 0xdbe2ea,
+          map: skinTex,
+          normalMap: VEHICLE_PBR.brushedNorm,
+          normalScale: new THREE.Vector2(0.16, 0.16),
+          roughnessMap: VEHICLE_PBR.brushedRough,
+          metalness: 0.66,
+          roughness: 0.16,
+          envMapIntensity: 1.60,
+          side: THREE.DoubleSide,
+        }),
+        seatBlue: new THREE.MeshStandardMaterial({ color: 0x1b468c, roughness: 0.72 }),
+        seatNavy: new THREE.MeshStandardMaterial({ color: 0x263952, roughness: 0.72 }),
+        carpetMat: new THREE.MeshStandardMaterial({ color: 0x1e2836, roughness: 0.88 }),
+        aisleMat: new THREE.MeshStandardMaterial({ color: 0x3b495e, roughness: 0.82 }),
+        ledStripMat: new THREE.MeshStandardMaterial({ color: 0xdff2ff, emissive: 0x9ed6ff, emissiveIntensity: 0.95 }),
+        roofLinerMat: new THREE.MeshStandardMaterial({ color: 0xedf2f7, roughness: 0.55 }),
+        cockpitGlassMat: new THREE.MeshStandardMaterial({
+          color: 0x10283d,
+          metalness: 0.28,
+          roughness: 0.04,
+          transparent: true,
+          opacity: 0.44,
+          envMapIntensity: 2.0,
+        }),
+        cabinGlassMat: new THREE.MeshStandardMaterial({
+          color: 0xcbe8ff,
+          metalness: 0.12,
+          roughness: 0.06,
+          transparent: true,
+          opacity: 0.13,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+        cabinWinMat: new THREE.MeshBasicMaterial({ map: CABIN_WINDOW_TEX, transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
+        ptvMat: new THREE.MeshStandardMaterial({ color: 0x0f2744, emissive: 0x1e64a8, emissiveIntensity: 0.7 }),
+        npcSkinMat: new THREE.MeshStandardMaterial({ color: 0xc58c64, roughness: 0.62 }),
+        npcHairMat: new THREE.MeshStandardMaterial({ color: 0x18161a, roughness: 0.72 }),
+        npcShirtMats: [
+          new THREE.MeshStandardMaterial({ color: 0x263b52, roughness: 0.78 }),
+          new THREE.MeshStandardMaterial({ color: 0x822836, roughness: 0.78 }),
+          new THREE.MeshStandardMaterial({ color: 0x2b5a4e, roughness: 0.78 }),
+        ],
+        cockEfisMat: new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x0ea5e9, emissiveIntensity: 1.5 }),
+        pilotShirtMat: new THREE.MeshStandardMaterial({ color: 0xf4f7fa, roughness: 0.72 }),
+        intakeBarrelMat: new THREE.MeshStandardMaterial({ color: 0x0b0e12, roughness: 0.82, side: THREE.BackSide }),
+        spinConeMat: new THREE.MeshStandardMaterial({ map: SPINNER_SPIRAL_TEX, color: 0xffffff, metalness: 0.45, roughness: 0.28 }),
+        navLMat: new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: 0xff2222, emissiveIntensity: 2.3 }),
+        navRMat: new THREE.MeshStandardMaterial({ color: 0x22ff66, emissive: 0x22ff66, emissiveIntensity: 2.3 }),
+        wingStrobeMat: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xe6f2ff, emissiveIntensity: 2.8 }),
+      };
+    }
+    const sm = this._airSharedMats;
+    const wingMat = sm.wingMat;
     const chromeMat = SHARED_BRUSHED_CHROME_MAT;
     const darkMetal = SHARED_DARK_TITANIUM_MAT;
-    const seatFabricMat = new THREE.MeshStandardMaterial({ color: spec.accentHex === 0x163c8c ? 0x1b468c : 0x263952, roughness: 0.72 });
-    const carpetMat = new THREE.MeshStandardMaterial({ color: 0x1e2836, roughness: 0.88 });
-    const aisleMat = new THREE.MeshStandardMaterial({ color: 0x3b495e, roughness: 0.82 });
-    const ledStripMat = new THREE.MeshStandardMaterial({ color: 0xdff2ff, emissive: 0x9ed6ff, emissiveIntensity: 0.95 });
-    const cockpitGlassMat = new THREE.MeshPhysicalMaterial({
-      color: 0x10283d,
-      metalness: 0.24,
-      roughness: 0.025,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.02,
-      ior: 1.54,
-      reflectivity: 0.96,
-      transparent: true,
-      opacity: 0.44,
-      envMapIntensity: 2.25,
-    });
-    const cabinGlassMat = new THREE.MeshPhysicalMaterial({
-      color: 0xcbe8ff,
-      metalness: 0.08,
-      roughness: 0.04,
-      clearcoat: 0.6,
-      transparent: true,
-      opacity: 0.13,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
+    const seatFabricMat = spec.accentHex === 0x163c8c ? sm.seatBlue : sm.seatNavy;
+    const carpetMat = sm.carpetMat;
+    const aisleMat = sm.aisleMat;
+    const ledStripMat = sm.ledStripMat;
+    const cockpitGlassMat = sm.cockpitGlassMat;
+    const cabinGlassMat = sm.cabinGlassMat;
 
     // 1. Hollow Walk-Inside Pressurized Curved Fuselage (Length 14.8m, Cabin Floor Y = 1.38m!)
     const cabL = 14.8;
@@ -473,7 +493,7 @@ export class AirportTrafficSystem {
     const aisleGlowR = aisleGlowL.clone();
     aisleGlowR.position.x = 0.34;
 
-    const roofLiner = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.08, cabL - 0.4), new THREE.MeshStandardMaterial({ color: 0xedf2f7, roughness: 0.55 }));
+    const roofLiner = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.08, cabL - 0.4), sm.roofLinerMat);
     roofLiner.position.set(0, 3.24, 0);
     const ledCeiling = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.05, cabL - 1.2), ledStripMat);
     ledCeiling.position.set(0, 3.19, 0);
@@ -500,7 +520,7 @@ export class AirportTrafficSystem {
         glassR.position.set(1.32, 2.36, 0);
         const winRowR = new THREE.Mesh(
           new THREE.PlaneGeometry(cabL - 1.2, 0.52),
-          new THREE.MeshBasicMaterial({ map: CABIN_WINDOW_TEX, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
+          sm.cabinWinMat
         );
         winRowR.rotation.y = Math.PI / 2;
         winRowR.position.set(1.35, 2.36, 0);
@@ -510,7 +530,7 @@ export class AirportTrafficSystem {
         glassLMain.position.set(-1.32, 2.36, -0.95);
         const winRowL = new THREE.Mesh(
           new THREE.PlaneGeometry(11.6, 0.52),
-          new THREE.MeshBasicMaterial({ map: CABIN_WINDOW_TEX, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
+          sm.cabinWinMat
         );
         winRowL.rotation.y = -Math.PI / 2;
         winRowL.position.set(-1.35, 2.36, -0.95);
@@ -553,15 +573,11 @@ export class AirportTrafficSystem {
     const seatGeoH = new THREE.BoxGeometry(0.54, 0.80, 0.14);
     const headGeo = new THREE.BoxGeometry(0.42, 0.22, 0.16);
     const ptvGeo = new THREE.BoxGeometry(0.28, 0.18, 0.02);
-    const ptvMat = new THREE.MeshStandardMaterial({ color: 0x0f2744, emissive: 0x1e64a8, emissiveIntensity: 0.7 });
+    const ptvMat = sm.ptvMat;
     const armGeo = new THREE.BoxGeometry(0.06, 0.07, 0.44);
-    const npcSkinMat = new THREE.MeshStandardMaterial({ color: 0xc58c64, roughness: 0.62 });
-    const npcHairMat = new THREE.MeshStandardMaterial({ color: 0x18161a, roughness: 0.72 });
-    const npcShirtMats = [
-      new THREE.MeshStandardMaterial({ color: 0x263b52, roughness: 0.78 }),
-      new THREE.MeshStandardMaterial({ color: 0x822836, roughness: 0.78 }),
-      new THREE.MeshStandardMaterial({ color: 0x2b5a4e, roughness: 0.78 }),
-    ];
+    const npcSkinMat = sm.npcSkinMat;
+    const npcHairMat = sm.npcHairMat;
+    const npcShirtMats = sm.npcShirtMats;
 
     const npcOccupiedKeys = new Set(['5F', '3A', '2F']);
     for (let sIdx = 0; sIdx < FLIGHT_SEAT_SPOTS.length; sIdx++) {
@@ -598,8 +614,7 @@ export class AirportTrafficSystem {
     // 3. Forward Cockpit Interior EFIS Displays + Contoured Ogive Radome Nose & Glass Windshield
     const cockBulkhead = new THREE.Mesh(new THREE.BoxGeometry(1.78, 1.9, 0.14), wingMat);
     cockBulkhead.position.set(0, 2.34, 7.36);
-    const cockEfisMat = new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x0ea5e9, emissiveIntensity: 1.5 });
-    const efisPanel = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.22, 0.08), cockEfisMat);
+    const efisPanel = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.22, 0.08), sm.cockEfisMat);
     efisPanel.position.set(0, 2.15, 8.65);
 
     const nose = new THREE.Mesh(this._noseGeo, whiteMat);
@@ -629,7 +644,7 @@ export class AirportTrafficSystem {
     }
     // Uniformed Captain & First Officer inside Cockpit Flight Deck + VHF Dorsal Blade Antennas
     for (const px of [-0.36, 0.36]) {
-      const shirt = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.42, 0.20), new THREE.MeshStandardMaterial({ color: 0xf4f7fa, roughness: 0.72 }));
+      const shirt = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.42, 0.20), sm.pilotShirtMat);
       shirt.position.set(px, 2.22, 8.05);
       const head = new THREE.Mesh(new THREE.SphereGeometry(0.115, 10, 8), npcSkinMat);
       head.position.set(px, 2.52, 8.08);
@@ -724,7 +739,7 @@ export class AirportTrafficSystem {
       intakeRing.position.set(sx, 1.02, 2.58);
       const intakeBarrel = new THREE.Mesh(
         new THREE.CylinderGeometry(0.62, 0.62, 0.85, 22, 1, true),
-        new THREE.MeshStandardMaterial({ color: 0x0b0e12, roughness: 0.82, side: THREE.BackSide })
+        sm.intakeBarrelMat
       );
       intakeBarrel.rotation.x = Math.PI / 2;
       intakeBarrel.position.set(sx, 1.02, 2.18);
@@ -732,8 +747,7 @@ export class AirportTrafficSystem {
       coreTail.position.set(sx, 1.02, -0.35);
       const fanGrp = new THREE.Group();
       fanGrp.position.set(sx, 1.02, 2.16);
-      const spinConeMat = new THREE.MeshStandardMaterial({ map: SPINNER_SPIRAL_TEX, color: 0xffffff, metalness: 0.45, roughness: 0.28 });
-      const spinCone = new THREE.Mesh(this._engConeGeo, spinConeMat);
+      const spinCone = new THREE.Mesh(this._engConeGeo, sm.spinConeMat);
       fanGrp.add(spinCone);
       for (let b = 0; b < 12; b++) {
         const blade = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.085, 0.028), chromeMat);
@@ -748,13 +762,12 @@ export class AirportTrafficSystem {
     }
 
     // 6. Navigation, Anti-Collision & Taxi/Approach Light Shaft Cone
-    const navL = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 6), new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: 0xff2222, emissiveIntensity: 2.3 }));
+    const navL = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 6), sm.navLMat);
     navL.position.set(-11.72, 2.15, -2.85);
-    const navR = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 6), new THREE.MeshStandardMaterial({ color: 0x22ff66, emissive: 0x22ff66, emissiveIntensity: 2.3 }));
+    const navR = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 6), sm.navRMat);
     navR.position.set(11.72, 2.15, -2.85);
-    const wingStrobeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xe6f2ff, emissiveIntensity: 2.8 });
     for (const sx of [-11.70, 11.70]) {
-      const ws = new THREE.Mesh(new THREE.SphereGeometry(0.13, 6, 6), wingStrobeMat);
+      const ws = new THREE.Mesh(new THREE.SphereGeometry(0.13, 6, 6), sm.wingStrobeMat);
       ws.position.set(sx, 2.15, -3.22);
       group.add(ws);
     }
@@ -815,6 +828,11 @@ export class AirportTrafficSystem {
       navL, navR, beacon, tailStrobe, noseSpot, lightCone, gearGrp
     );
     mergeStaticSubtree(cabinInteriorGrp);
+    mergeStaticSubtree(stairGroup);
+    mergeStaticSubtree(group, new Set([
+      cabinInteriorGrp, gearGrp, flapR, flapL, spoilerR, spoilerL,
+      ...fans, beacon, tailStrobe, noseSpot, lightCone, doorMesh, doorWin, stairGroup,
+    ]));
     this.scene.add(group);
     return {
       group, cabinInteriorGrp, gearGrp, noseGearPivot, mainGearLPivot, mainGearRPivot, wheelMeshes,
@@ -827,54 +845,59 @@ export class AirportTrafficSystem {
   _createPatrolHeliMesh(spec) {
     const g = new THREE.Group();
     const skinTex = this.map?.textures?.aircraftPanelTex || null;
-    const bodyMat = new THREE.MeshPhysicalMaterial({
-      color: spec.col,
-      map: skinTex,
-      bumpMap: VEHICLE_PBR.aircraftPanelBump,
-      bumpScale: 0.020,
-      roughnessMap: VEHICLE_PBR.aircraftPanelRough,
-      metalness: 0.72,
-      roughness: 0.14,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.06,
-      ior: 1.56,
-      reflectivity: 0.96,
-      envMapIntensity: 1.88,
-    });
-    const whiteMat = new THREE.MeshPhysicalMaterial({
-      color: 0xf4f7fa,
-      bumpMap: VEHICLE_PBR.aircraftPanelBump,
-      bumpScale: 0.018,
-      metalness: 0.50,
-      roughness: 0.16,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.06,
-      envMapIntensity: 1.75,
-    });
-    const trimMat = new THREE.MeshPhysicalMaterial({
-      color: 0xf4be1a,
-      metalness: 0.65,
-      roughness: 0.20,
-      clearcoat: 0.78,
-      clearcoatRoughness: 0.10,
-      envMapIntensity: 1.6,
-    });
+    let bodyMat = this._heliBodyCache.get(spec.col);
+    if (!bodyMat) {
+      bodyMat = new THREE.MeshStandardMaterial({
+        color: spec.col,
+        map: skinTex,
+        roughnessMap: VEHICLE_PBR.aircraftPanelRough,
+        metalness: 0.72,
+        roughness: 0.15,
+        envMapIntensity: 1.78,
+      });
+      this._heliBodyCache.set(spec.col, bodyMat);
+    }
+    if (!this._heliSharedMats) {
+      this._heliSharedMats = {
+        whiteMat: new THREE.MeshStandardMaterial({
+          color: 0xf4f7fa,
+          normalMap: VEHICLE_PBR.brushedNorm,
+          roughnessMap: VEHICLE_PBR.aircraftPanelRough,
+          metalness: 0.52,
+          roughness: 0.16,
+          envMapIntensity: 1.68,
+        }),
+        trimMat: new THREE.MeshStandardMaterial({
+          color: 0xf4be1a,
+          metalness: 0.65,
+          roughness: 0.20,
+          envMapIntensity: 1.55,
+        }),
+        glassMat: new THREE.MeshStandardMaterial({
+          color: 0x0d2236,
+          metalness: 0.34,
+          roughness: 0.04,
+          transparent: true,
+          opacity: 0.40,
+          envMapIntensity: 2.0,
+        }),
+        mfdMat: new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x0ea5e9, emissiveIntensity: 1.4 }),
+        flightSuitMat: new THREE.MeshStandardMaterial({ color: 0x2a3b2e, roughness: 0.8 }),
+        helmetMat: new THREE.MeshStandardMaterial({ color: 0x161920, metalness: 0.5, roughness: 0.18, envMapIntensity: 1.4 }),
+        searchGlowMat: new THREE.MeshStandardMaterial({ color: 0xfff8e2, emissive: 0xfff2c2, emissiveIntensity: 2.2 }),
+        searchConeMat: new THREE.MeshBasicMaterial({ color: 0xfff4d4, transparent: true, opacity: 0.09, depthWrite: false, side: THREE.DoubleSide }),
+        navRMat: new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: 0xff2222, emissiveIntensity: 2.4 }),
+        navGMat: new THREE.MeshStandardMaterial({ color: 0x22ff66, emissive: 0x22ff66, emissiveIntensity: 2.4 }),
+      };
+    }
+    const hm = this._heliSharedMats;
+    const whiteMat = hm.whiteMat;
+    const trimMat = hm.trimMat;
     const darkMetal = SHARED_DARK_TITANIUM_MAT;
     const chromeMat = SHARED_BRUSHED_CHROME_MAT;
     const brushedExh = SHARED_EXHAUST_METAL_MAT;
     const bladeMat = SHARED_DARK_TITANIUM_MAT;
-    const glassMat = new THREE.MeshPhysicalMaterial({
-      color: 0x0d2236,
-      metalness: 0.30,
-      roughness: 0.025,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.02,
-      ior: 1.54,
-      reflectivity: 0.96,
-      transparent: true,
-      opacity: 0.40,
-      envMapIntensity: 2.2,
-    });
+    const glassMat = hm.glassMat;
 
     const hull = new THREE.Mesh(this._pHeliHullGeo, bodyMat);
     hull.castShadow = true;
@@ -896,12 +919,11 @@ export class AirportTrafficSystem {
     g.add(wireCutter);
 
     // Visible Aviation-Helmeted Pilots + Glowing MFD Glass Displays Inside Clear Canopy!
-    const mfdMat = new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x0ea5e9, emissiveIntensity: 1.4 });
-    const mfdBar = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.14, 0.05), mfdMat);
+    const mfdBar = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.14, 0.05), hm.mfdMat);
     mfdBar.position.set(0, 1.24, 1.52);
     g.add(mfdBar);
-    const flightSuitMat = new THREE.MeshStandardMaterial({ color: 0x2a3b2e, roughness: 0.8 });
-    const helmetMat = new THREE.MeshPhysicalMaterial({ color: 0x161920, metalness: 0.5, roughness: 0.18, clearcoat: 0.9 });
+    const flightSuitMat = hm.flightSuitMat;
+    const helmetMat = hm.helmetMat;
     for (const px of [-0.36, 0.36]) {
       const crewBody = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.46, 0.22), flightSuitMat);
       crewBody.position.set(px, 1.18, 0.82);
@@ -919,7 +941,7 @@ export class AirportTrafficSystem {
     canopy.rotation.x = -0.56;
     const noseCam = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), darkMetal);
     noseCam.position.set(0, 0.62, 2.42);
-    const searchGlow = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), new THREE.MeshStandardMaterial({ color: 0xfff8e2, emissive: 0xfff2c2, emissiveIntensity: 2.2 }));
+    const searchGlow = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), hm.searchGlowMat);
     searchGlow.position.set(0, 0.62, 2.52);
     const tailBand = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.19, 0.22, 14), trimMat);
     tailBand.rotation.x = Math.PI / 2;
@@ -933,7 +955,7 @@ export class AirportTrafficSystem {
     }
     const pSearchCone = new THREE.Mesh(
       new THREE.ConeGeometry(2.5, 13, 12, 1, true),
-      new THREE.MeshBasicMaterial({ color: 0xfff4d4, transparent: true, opacity: 0.09, depthWrite: false, side: THREE.DoubleSide })
+      hm.searchConeMat
     );
     pSearchCone.rotation.x = -Math.PI / 2 - 0.40;
     pSearchCone.position.set(0, -1.6, 8.2);
@@ -990,15 +1012,16 @@ export class AirportTrafficSystem {
       tailRotor.add(tBlade);
     }
 
-    const navR = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: 0xff2222, emissiveIntensity: 2.4 }));
+    const navR = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), hm.navRMat);
     navR.position.set(-1.10, 1.64, -4.15);
-    const navG = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), new THREE.MeshStandardMaterial({ color: 0x22ff66, emissive: 0x22ff66, emissiveIntensity: 2.4 }));
+    const navG = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), hm.navGMat);
     navG.position.set(1.10, 1.64, -4.15);
     const patrolBeaconMat = new THREE.MeshStandardMaterial({ color: 0xff3b1f, emissive: 0xff3b1f, emissiveIntensity: 2.8 });
     const patrolBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), patrolBeaconMat);
     patrolBeacon.position.set(0, 3.30, -5.65);
 
     g.add(hull, cowl, canopy, noseCam, searchGlow, tailBoom, fenFin, hStab, mainRotor, tailRotor, navR, navG, patrolBeacon);
+    mergeStaticSubtree(g, new Set([mainRotor, tailRotor, pSearchCone, patrolBeacon]));
     this.scene.add(g);
     return { group: g, mainRotor, tailRotor, patrolBeaconMat };
   }
@@ -1207,8 +1230,8 @@ export class AirportTrafficSystem {
     this.lastAnnouncementEvent = text;
     if (!playerPos) return;
     const d = playerPos.distanceTo(ap.terminalPos);
-    if (d > 95) return;
-    const volumeScale = Math.max(0.42, 1 - d / 95);
+    if (d > 48 || playerPos.y > 14) return;
+    const volumeScale = Math.max(0.42, 1 - d / 48);
     if (sound) sound.playAirportAnnouncement(text, { urgent, volumeScale });
     if (hud) hud.toast(`PA (${ap.shortName}): ${text}`, urgent ? 4200 : 3400);
   }
@@ -1274,9 +1297,9 @@ export class AirportTrafficSystem {
     this.minAirSeparation = Math.round(minSep * 10) / 10;
   }
 
-  update(dt, playerPos = null, sound = null, hud = null, particles = null) {
+  update(dt, playerPos = null, sound = null, hud = null, particles = null, syncedTimeSec = null) {
     dt = Math.max(0, Number.isFinite(dt) ? dt : 0);
-    const tSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
+    const tSec = Number.isFinite(syncedTimeSec) ? syncedTimeSec : ((typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001);
     const strobeOn = Math.sin(tSec * 9.0) > 0.5;
     const doubleStrobe = Math.sin(tSec * 12.0) > 0.72;
 
@@ -1589,7 +1612,7 @@ export class AirportTrafficSystem {
       if (f.flapL) f.flapL.rotation.x = f.flapAngle;
 
       const dSq = playerPos ? playerPos.distanceToSquared(f.pos) : 0;
-      const showPlane = dSq <= (f.phase === 'parked' ? 185 * 185 : 350 * 350);
+      const showPlane = dSq <= (f.phase === 'parked' ? 165 * 165 : 290 * 290);
       if (f.group.visible !== showPlane) f.group.visible = showPlane;
       if (showPlane) {
         f.group.position.copy(f.pos);
@@ -1599,8 +1622,12 @@ export class AirportTrafficSystem {
           const showInt = dSq <= 72 * 72;
           if (f.cabinInteriorGrp.visible !== showInt) f.cabinInteriorGrp.visible = showInt;
         }
+        if (f.stairGroup) {
+          const showStair = f.phase === 'parked' && dSq <= 95 * 95;
+          if (f.stairGroup.visible !== showStair) f.stairGroup.visible = showStair;
+        }
         if (dSq <= 92 * 92 || f.phase === 'parked') f.group.updateMatrixWorld(true);
-        const allowSh = dSq <= 135 * 135;
+        const allowSh = dSq <= 110 * 110;
         if (f._allowSh !== allowSh) {
           f._allowSh = allowSh;
           f.group.traverse((o) => { if (o.isMesh && (o.geometry === this._bellyShellGeo || o.geometry === this._crownShellGeo || o.geometry === this._wingGeoR || o.geometry === this._wingGeoL || o.geometry === this._engPodGeo)) o.castShadow = allowSh; });
@@ -1608,7 +1635,6 @@ export class AirportTrafficSystem {
       }
 
       const isParked = f.phase === 'parked';
-      if (f.stairGroup) f.stairGroup.visible = isParked;
       if (f.doorMesh) f.doorMesh.visible = !isParked;
 
       const gearTarget = (f.pos.y < 14 && (f.phase === 'parked' || f.phase === 'pushback_taxi' || f.phase === 'takeoff_roll' || f.phase === 'approach_land' || f.phase === 'taxi_in')) ? 1 : 0;
@@ -1667,7 +1693,7 @@ export class AirportTrafficSystem {
       h.group.position.set(nx, ny, nz);
       h.group.rotation.set(0.14, Math.atan2(vx, vz), h.spd > 0 ? -0.14 : 0.14);
       const heliDistSq = playerPos ? playerPos.distanceToSquared(h.group.position) : 0;
-      const showHeli = !playerPos || heliDistSq <= 320 * 320;
+      const showHeli = !playerPos || heliDistSq <= 240 * 240;
       if (h.group.visible !== showHeli) h.group.visible = showHeli;
       if (showHeli) {
         h.mainRotor.rotation.y += 32 * dt;

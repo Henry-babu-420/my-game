@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { createSignTexture } from './Textures.js';
+import { createAtlasSignMesh, createDynamicSignTexture, updateDynamicSignTexture } from './Textures.js';
 import { applyWorldBoxUVs, mergeStaticSubtree } from './PBRMaps.js';
 import { CharacterRig } from '../entities/CharacterRig.js';
 import { createBotanicalClusterGeometry } from './EnvironmentProps.js';
@@ -454,14 +454,14 @@ export function buildAmusementPark(map) {
   });
   const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe6edf5, metalness: 0.94, roughness: 0.12, envMapIntensity: 1.5 });
   const goldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.35, metalness: 0.82, roughness: 0.22 });
-  const redPaintMat = new THREE.MeshPhysicalMaterial({ color: 0xdc2626, roughness: 0.22, metalness: 0.18, clearcoat: 0.88 });
-  const bluePaintMat = new THREE.MeshPhysicalMaterial({ color: 0x0284c7, roughness: 0.22, metalness: 0.18, clearcoat: 0.88 });
-  const yellowPaintMat = new THREE.MeshPhysicalMaterial({ color: 0xfacc15, roughness: 0.24, metalness: 0.16, clearcoat: 0.85 });
-  const glassMat = new THREE.MeshPhysicalMaterial({
+  const redPaintMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.18, metalness: 0.24, envMapIntensity: 1.45 });
+  const bluePaintMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.18, metalness: 0.24, envMapIntensity: 1.45 });
+  const yellowPaintMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.20, metalness: 0.20, envMapIntensity: 1.4 });
+  const glassMat = new THREE.MeshStandardMaterial({
     color: 0xbae6fd,
-    roughness: 0.06,
-    metalness: 0.14,
-    clearcoat: 1.0,
+    roughness: 0.08,
+    metalness: 0.22,
+    envMapIntensity: 1.8,
     transparent: true,
     opacity: 0.44,
     side: THREE.DoubleSide,
@@ -509,22 +509,25 @@ export function buildAmusementPark(map) {
     root.add(turretRoof);
     // Ticket Kiosks flanking plaza walk
     const kx = 230 + sx * 14.2;
+    const kBody = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.9, 2.8), concreteMat);
+    kBody.position.set(kx, 1.45, 151.8);
+    kBody.receiveShadow = true;
+    root.add(kBody);
     pushBox(3.4, 2.9, 2.8, 0xf1f5f9, kx, 1.45, 151.8, 0, 0, 0, true, 'amp_kiosk');
     pushBox(4.0, 0.45, 3.4, 0xdc2626, kx, 3.1, 151.8);
+    const kAwning = new THREE.Mesh(
+      new THREE.BoxGeometry(3.8, 0.14, 1.15),
+      new THREE.MeshStandardMaterial({ map: getStripedCanopyTex('#dc2626', '#fef3c7', 8), roughness: 0.55 })
+    );
+    kAwning.position.set(kx, 2.45, 153.55);
+    kAwning.rotation.x = 0.25;
+    root.add(kAwning);
   }
   pushBox(22.4, 2.2, 1.8, 0x1e1b4b, 230, 8.0, 148.0);
-  const grandGateMat = new THREE.MeshStandardMaterial({
-    map: createSignTexture('CHANDIL 360° AMUSEMENT PARK', '#1e1b4b', '#fde047', '360° ROLLER COASTER • FERRIS • BUMPER CARS • MANDIR ROAD'),
-    emissive: 0x312e81,
-    emissiveIntensity: 0.55,
-    roughness: 0.3,
-  });
-  const gateBannerOut = new THREE.Mesh(new THREE.PlaneGeometry(17.6, 2.4), grandGateMat);
+  const gateBannerOut = createAtlasSignMesh(17.6, 2.4, 'CHANDIL 360° AMUSEMENT PARK', '#1e1b4b', '#fde047', '360° ROLLER COASTER • FERRIS • BUMPER CARS • MANDIR ROAD', true, Math.PI);
   gateBannerOut.position.set(230, 8.05, 147.06);
-  gateBannerOut.rotation.y = Math.PI;
-  const gateBannerIn = gateBannerOut.clone();
-  gateBannerIn.position.z = 148.94;
-  gateBannerIn.rotation.y = 0;
+  const gateBannerIn = createAtlasSignMesh(17.6, 2.4, 'CHANDIL 360° AMUSEMENT PARK', '#1e1b4b', '#fde047', '360° ROLLER COASTER • FERRIS • BUMPER CARS • MANDIR ROAD', true, 0);
+  gateBannerIn.position.set(230, 8.05, 148.94);
   root.add(gateBannerOut, gateBannerIn);
 
   // Festive Garden Planter Islands & Carnival Game/Arcade Stalls flanking North Avenue!
@@ -554,10 +557,7 @@ export function buildAmusementPark(map) {
   for (const sx of [-2.0, 2.0]) {
     for (const sz of [-1.2, 1.2]) pushBox(0.16, 2.1, 0.16, 0xe2e8f0, 241.0 + sx, 2.15, 160.0 + sz);
   }
-  const boothSign = new THREE.Mesh(
-    new THREE.PlaneGeometry(4.2, 0.85),
-    new THREE.MeshStandardMaterial({ map: createSignTexture('RING TOSS & PRIZES', '#0c4a6e', '#fde047', 'WIN TEDDY • BALLOON DARTS'), roughness: 0.35 })
-  );
+  const boothSign = createAtlasSignMesh(4.2, 0.85, 'RING TOSS & PRIZES', '#0c4a6e', '#fde047', 'WIN TEDDY • BALLOON DARTS', false, 0);
   boothSign.position.set(241.0, 2.85, 161.48);
   root.add(boothSign);
 
@@ -572,17 +572,8 @@ export function buildAmusementPark(map) {
       pushBox(1.5, 5.2, 1.5, 0x991b1b, gx + (isNS ? s * 7.8 : 0), 2.6, gz + (isNS ? 0 : s * 7.8), 0, 0, 0, true, 'amp_gate');
     }
     pushBox(isNS ? 17.0 : 1.4, 1.4, isNS ? 1.4 : 17.0, 0x1e1b4b, gx, 5.5, gz);
-    const sM = new THREE.Mesh(
-      new THREE.PlaneGeometry(14.2, 1.7),
-      new THREE.MeshStandardMaterial({
-        map: createSignTexture(txt, '#1e1b4b', '#fde047', '7 MEGA RIDES • FREE ENTRY'),
-        emissive: 0x312e81,
-        emissiveIntensity: 0.45,
-        roughness: 0.34,
-      })
-    );
+    const sM = createAtlasSignMesh(14.2, 1.7, txt, '#1e1b4b', '#fde047', '4 BOARDABLE RIDES • FREE ENTRY', true, ry);
     sM.position.set(gx + (ry === Math.PI / 2 ? 0.76 : ry === -Math.PI / 2 ? -0.76 : 0), 5.55, gz + (isNS ? 0.76 : 0));
-    sM.rotation.y = ry;
     root.add(sM);
   }
 
@@ -622,17 +613,8 @@ export function buildAmusementPark(map) {
     root.add(tLamp);
   }
   for (const [px, rotY] of [[tunMinX - 0.25, -Math.PI / 2], [tunMaxX + 0.25, Math.PI / 2]]) {
-    const portalSign = new THREE.Mesh(
-      new THREE.PlaneGeometry(12.6, 1.38),
-      new THREE.MeshStandardMaterial({
-        map: createSignTexture('AMUSEMENT PARK ROAD TUNNEL', '#0f172a', '#fde047', 'MAX HEIGHT 5.4M • PARK JOINT OVERHEAD'),
-        emissive: 0x334155,
-        emissiveIntensity: 0.45,
-        roughness: 0.35,
-      })
-    );
+    const portalSign = createAtlasSignMesh(12.6, 1.38, 'AMUSEMENT PARK ROAD TUNNEL', '#0f172a', '#fde047', 'MAX HEIGHT 5.4M • PARK JOINT OVERHEAD', true, rotY);
     portalSign.position.set(px, 6.08, 260.0);
-    portalSign.rotation.y = rotY;
     root.add(portalSign);
   }
 
@@ -672,6 +654,10 @@ export function buildAmusementPark(map) {
   }
   // Sky-Bridge Park Gazebo (Chaat & Popcorn Pavilion sitting right over the z=260 Road Tunnel!)
   const SNACK_KIOSK_POS = new THREE.Vector3(213.5, SKY_DECK_Y, 260.0);
+  const snBase = new THREE.Mesh(new THREE.BoxGeometry(4.8, 1.1, 3.6), concreteMat);
+  snBase.position.set(213.5, SKY_DECK_Y + 0.55, 260.0);
+  snBase.receiveShadow = true;
+  root.add(snBase);
   pushBox(4.8, 1.1, 3.6, 0x991b1b, 213.5, SKY_DECK_Y + 0.55, 260.0, 0, 0, 0, true, 'amp_snack');
   pushBox(5.2, 0.14, 4.0, 0xfef3c7, 213.5, SKY_DECK_Y + 1.14, 260.0);
   for (const dx of [-2.1, 2.1]) {
@@ -685,12 +671,8 @@ export function buildAmusementPark(map) {
   );
   skyGazeboRoof.position.set(213.5, SKY_DECK_Y + 4.5, 260.0);
   root.add(skyGazeboRoof);
-  const snackSign = new THREE.Mesh(
-    new THREE.PlaneGeometry(4.2, 0.85),
-    new THREE.MeshStandardMaterial({ map: createSignTexture('SKY-BRIDGE CAFE [E]', '#991b1b', '#fde047', 'POPCORN • ICE CREAM • CHAAT'), roughness: 0.35 })
-  );
+  const snackSign = createAtlasSignMesh(4.2, 0.85, 'SKY-BRIDGE CAFE [E]', '#991b1b', '#fde047', 'POPCORN • ICE CREAM • CHAAT', false, Math.PI / 2);
   snackSign.position.set(216.05, SKY_DECK_Y + 2.95, 260.0);
-  snackSign.rotation.y = Math.PI / 2;
   root.add(snackSign);
 
   // Festive Benches along Sky-Deck & Both Zones
@@ -875,14 +857,14 @@ export function buildAmusementPark(map) {
   const railLeftGeo = buildCoasterRailTubeGeo(coasterFrames, 0.095, 8, (f) => f.pos.clone().addScaledVector(f.right, -0.50).addScaledVector(f.up, -0.14));
   const railRightGeo = buildCoasterRailTubeGeo(coasterFrames, 0.095, 8, (f) => f.pos.clone().addScaledVector(f.right, 0.50).addScaledVector(f.up, -0.14));
   const spineGeo = buildCoasterRailTubeGeo(coasterFrames, 0.21, 8, (f) => f.pos.clone().addScaledVector(f.up, -0.60));
-  const coasterTrackMat = new THREE.MeshPhysicalMaterial({ color: 0xdc2626, roughness: 0.12, metalness: 0.62, clearcoat: 0.96 });
+  const coasterTrackMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.14, metalness: 0.62, envMapIntensity: 1.55 });
   const spineTrackMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.20, metalness: 0.72 });
   const railL = new THREE.Mesh(railLeftGeo, coasterTrackMat);
   const railR = new THREE.Mesh(railRightGeo, coasterTrackMat);
   const spineM = new THREE.Mesh(spineGeo, spineTrackMat);
-  railL.castShadow = true;
-  railR.castShadow = true;
-  spineM.castShadow = true;
+  railL.castShadow = false;
+  railR.castShadow = false;
+  spineM.castShadow = false;
   root.add(railL, railR, spineM);
 
   // Diagonal V-Strut Bolted Steel Truss Webbing (440 struts per side & 330 ties = glass-smooth 360° loops!)
@@ -931,7 +913,7 @@ export function buildAmusementPark(map) {
     const catRailInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.055, 0.055, 0.94), yellowPaintMat, catIndices.length);
     const postCount = Math.ceil(catIndices.length / 3);
     const catPostInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.055, 0.86, 0.055), yellowPaintMat, postCount);
-    catStepInst.castShadow = true;
+    catStepInst.castShadow = false;
     let pk = 0;
     catIndices.forEach((idx, k) => {
       const f = coasterFrames[idx];
@@ -1067,18 +1049,18 @@ export function buildAmusementPark(map) {
 
   // Coaster Split-Deck Load Station (Open Track Maintenance Pit at x=192.2..195.1 + Load Platform x=195.2..202.2 + 7.5m Sky-Glass Canopy!)
   const COASTER_BOARD_POS = new THREE.Vector3(198.2, 2.0, 169.0);
-  // Recessed Track Trough Concrete Pit Bed (y = 1.25m, 0.65m CLEAR below coaster spine! ZERO rail clipping!)
-  pushBox(3.1, 0.24, 15.0, 0x1e293b, 193.7, 1.13, 169.0);
+  // Solid Grounded Concrete Pit & Platform Plinths (no hollow/open underside for player or camera to clip inside!)
+  pushBox(3.1, 1.25, 15.0, 0x1e293b, 193.7, 0.625, 169.0, 0, 0, 0, true, 'amp_coaster_pit');
   pushBox(0.24, 0.85, 14.8, 0x475569, 192.2, 1.58, 169.0);
   pushBox(0.24, 0.85, 14.8, 0x475569, 195.15, 1.58, 169.0);
   pushBox(0.10, 0.06, 14.2, 0xf59e0b, 193.2, 1.27, 169.0);
   pushBox(0.10, 0.06, 14.2, 0xf59e0b, 194.4, 1.27, 169.0);
-  // Main East Boarding Platform (x = 195.2..202.2, y = 2.0m — completely clear of rails & ties!)
-  pushBox(7.0, 0.36, 14.2, 0x334155, 198.7, 1.82, 169.0);
+  // Main East Boarding Platform (solid masonry base to y=0 + non-slip deck top at y=2.0m)
+  pushBox(7.0, 1.98, 14.2, 0x334155, 198.7, 0.99, 169.0, 0, 0, 0, true, 'amp_coaster_plat');
   pushBox(6.8, 0.12, 14.0, 0xd8dee9, 198.7, 1.98, 169.0);
   pushBox(0.26, 0.14, 14.0, 0xfacc15, 195.30, 2.01, 169.0);
-  // West Emergency Unload Catwalk Deck (x = 191.0..192.2, y = 2.0m) + Yellow Guardrails
-  pushBox(1.3, 0.36, 14.2, 0x334155, 191.6, 1.82, 169.0);
+  // West Emergency Unload Catwalk Deck (solid base to y=0 + non-slip deck top) + Yellow Guardrails
+  pushBox(1.3, 1.98, 14.2, 0x334155, 191.6, 0.99, 169.0, 0, 0, 0, true, 'amp_coaster_cat');
   pushBox(1.2, 0.10, 14.0, 0x94a3b8, 191.6, 2.00, 169.0);
   pushBox(0.08, 1.0, 14.0, 0xfacc15, 191.06, 2.50, 169.0);
   pushBox(0.08, 1.0, 14.0, 0xfacc15, 192.18, 2.50, 169.0);
@@ -1100,7 +1082,7 @@ export function buildAmusementPark(map) {
   );
   dispatchBtnMesh.position.set(196.7, 3.22, 174.2);
   const stationBoardMat = new THREE.MeshStandardMaterial({
-    map: createSignTexture('SURYA-CHAKRA 360° DRAGON', '#0f172a', '#fde047', 'WALK HERE TO CALL TRAIN • 5 ROUNDS'),
+    map: createDynamicSignTexture('SURYA-CHAKRA 360° DRAGON', '#0f172a', '#fde047', 'WALK HERE TO CALL TRAIN • 5 ROUNDS'),
     emissive: 0x1e293b,
     emissiveIntensity: 0.55,
     roughness: 0.28,
@@ -1113,8 +1095,7 @@ export function buildAmusementPark(map) {
     const key = `${line1}|${line2}`;
     if (key === lastStationBoardKey) return;
     lastStationBoardKey = key;
-    stationBoardMat.map = createSignTexture(line1, '#0f172a', '#fde047', line2);
-    stationBoardMat.needsUpdate = true;
+    updateDynamicSignTexture(stationBoardMat.map, line1, '#0f172a', '#fde047', line2);
   };
   root.add(dispatchBtnMesh, stationBoardMesh);
 
@@ -1128,26 +1109,17 @@ export function buildAmusementPark(map) {
   for (const sz of [162.4, 166.8, 171.2, 175.6]) {
     pushBox(11.4, 0.22, 0.22, 0x991b1b, 196.6, 7.52, sz);
   }
-  const stationCanopyMat = new THREE.MeshPhysicalMaterial({
-    color: 0xbfe4ff,
-    roughness: 0.14,
-    metalness: 0.12,
-    clearcoat: 0.88,
-    envMapIntensity: 1.3,
-    transparent: true,
-    opacity: 0.44,
-    side: THREE.DoubleSide,
+  const stationCanopyMat = new THREE.MeshStandardMaterial({
+    map: getStripedCanopyTex('#991b1b', '#fef3c7', 14),
+    roughness: 0.42,
+    metalness: 0.18,
   });
-  const stationCanopyGlass = new THREE.Mesh(new THREE.BoxGeometry(11.4, 0.08, 14.4), stationCanopyMat);
-  stationCanopyGlass.position.set(196.6, 7.68, 169.0);
+  const stationCanopyGlass = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.22, 14.6), stationCanopyMat);
+  stationCanopyGlass.position.set(196.6, 7.72, 169.0);
   root.add(stationCanopyGlass);
 
-  const coasterSign = new THREE.Mesh(
-    new THREE.PlaneGeometry(8.6, 1.4),
-    new THREE.MeshStandardMaterial({ map: createSignTexture('SURYA-CHAKRA 360° DRAGON', '#7f1d1d', '#fde047', 'BOARD STATION [F] • 2X 360° LOOPS'), emissive: 0x450a0a, emissiveIntensity: 0.45, roughness: 0.35 })
-  );
+  const coasterSign = createAtlasSignMesh(8.6, 1.4, 'SURYA-CHAKRA 360° DRAGON', '#7f1d1d', '#fde047', 'BOARD STATION [F] • 2X 360° LOOPS', true, Math.PI / 2);
   coasterSign.position.set(202.15, 5.9, 169.0);
-  coasterSign.rotation.y = Math.PI / 2;
   root.add(coasterSign);
   // East Boarding Staircase (x: 202.0..205.8, z: 166.5..171.5 rising 0.04m -> 2.0m!)
   for (let s = 0; s < 8; s++) {
@@ -1167,38 +1139,35 @@ export function buildAmusementPark(map) {
   const emeraldScaleTex = getDragonScaleTex('#045c40', '#059669', '#34d399');
   const crimsonScaleTex = getDragonScaleTex('#7f1215', '#b91c1c', '#f87171');
   const scaleNormMap = getDragonScaleNorm();
-  const dragonScaleMat = new THREE.MeshPhysicalMaterial({
+  const dragonScaleMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: emeraldScaleTex,
     normalMap: scaleNormMap,
     normalScale: new THREE.Vector2(0.85, 0.85),
-    roughness: 0.20,
+    roughness: 0.18,
     metalness: 0.36,
-    clearcoat: 0.94,
-    clearcoatRoughness: 0.14,
+    envMapIntensity: 1.5,
   });
-  const dragonBellyMat = new THREE.MeshPhysicalMaterial({
+  const dragonBellyMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: crimsonScaleTex,
     normalMap: scaleNormMap,
     normalScale: new THREE.Vector2(0.85, 0.85),
     roughness: 0.18,
     metalness: 0.34,
-    clearcoat: 0.92,
-    clearcoatRoughness: 0.14,
+    envMapIntensity: 1.45,
   });
-  const carbonSeatMat = new THREE.MeshPhysicalMaterial({ color: 0x111827, roughness: 0.26, metalness: 0.45, clearcoat: 0.82 });
+  const carbonSeatMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.24, metalness: 0.48 });
   const cushionLeatherMat = new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.52, metalness: 0.08 });
   const cushionDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.58, metalness: 0.12 });
   const dragonEyeMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 2.3, roughness: 0.14 });
   const dragonFangMat = new THREE.MeshStandardMaterial({ color: 0xfefce8, roughness: 0.24, metalness: 0.1 });
-  const dragonWingMembraneMat = new THREE.MeshPhysicalMaterial({
+  const dragonWingMembraneMat = new THREE.MeshStandardMaterial({
     color: 0xdc2626,
     emissive: 0x7f1d1d,
     emissiveIntensity: 0.32,
-    roughness: 0.28,
-    metalness: 0.18,
-    clearcoat: 0.72,
+    roughness: 0.26,
+    metalness: 0.22,
     side: THREE.DoubleSide,
   });
   let dragonJawMesh = null;
@@ -1583,8 +1552,8 @@ export function buildAmusementPark(map) {
   const FW_RAD = 18.0;
   const FERRIS_BOARD_POS = new THREE.Vector3(249.0, 1.4, FW_CZ);
 
-  // Grand Concourse Boarding Platform, Anti-Slip Slate Decking, West Stairs & Landscaped Planters
-  pushBox(13.8, 0.36, 10.8, 0x334155, FW_CX - 0.4, 1.22, FW_CZ);
+  // Grand Concourse Boarding Platform (solid grounded plinth to y=0 + anti-slip slate deck + safety edge)
+  pushBox(13.8, 1.40, 10.8, 0x334155, FW_CX - 0.4, 0.70, FW_CZ, 0, 0, 0, true, 'amp_fw_deck');
   pushBox(13.4, 0.12, 10.4, 0x64748b, FW_CX - 0.4, 1.42, FW_CZ);
   pushBox(6.8, 0.14, 0.24, 0xeab308, FW_CX - 0.4, 1.44, FW_CZ - 5.08);
   pushBox(6.8, 0.14, 0.24, 0xeab308, FW_CX - 0.4, 1.44, FW_CZ + 5.08);
@@ -1608,10 +1577,11 @@ export function buildAmusementPark(map) {
   const velvetRopeMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.65 });
   const fwShrubGeo = createBotanicalClusterGeometry(8, 0.58, 0.66, 701);
   for (const qz of [-3.3, 3.3]) {
-    pushBox(2.6, 0.54, 1.25, 0x64748b, FW_CX - 9.0, 0.28, FW_CZ + qz * 1.18, 0, 0, 0, true, 'amp_fw_planter');
+    pushBox(2.6, 0.54, 1.25, 0x64748b, FW_CX - 9.0, 0.27, FW_CZ + qz * 1.18, 0, 0, 0, true, 'amp_fw_planter');
+    pushBox(2.3, 0.10, 0.98, 0x3f2e21, FW_CX - 9.0, 0.52, FW_CZ + qz * 1.18);
     for (const dx of [-0.75, 0.0, 0.75]) {
       const bush = new THREE.Mesh(fwShrubGeo, foliageMat);
-      bush.position.set(FW_CX - 9.0 + dx, 0.82, FW_CZ + qz * 1.18);
+      bush.position.set(FW_CX - 9.0 + dx, 0.74, FW_CZ + qz * 1.18);
       root.add(bush);
     }
     for (const qx of [FW_CX - 10.8, FW_CX - 9.1, FW_CX - 7.5]) {
@@ -1642,12 +1612,8 @@ export function buildAmusementPark(map) {
     pushBox(0.26, 3.55, 0.26, 0x1e293b, FW_CX - 7.2, 3.05, pz);
   }
   pushBox(0.34, 1.32, 5.65, 0x0f172a, FW_CX - 7.2, 4.30, FW_CZ);
-  const fwSign = new THREE.Mesh(
-    new THREE.PlaneGeometry(5.35, 1.12),
-    new THREE.MeshStandardMaterial({ map: createSignTexture('CHANDIL EYE SKYWHEEL • 41M', '#0f172a', '#fde047', 'BOARD OBSERVATION POD [F] • 16 GLASS CAPSULES'), emissive: 0x082f49, emissiveIntensity: 0.52, roughness: 0.30 })
-  );
+  const fwSign = createAtlasSignMesh(5.35, 1.12, 'CHANDIL EYE SKYWHEEL • 41M', '#0f172a', '#fde047', 'BOARD OBSERVATION POD [F] • 16 GLASS CAPSULES', true, -Math.PI / 2);
   fwSign.position.set(FW_CX - 7.39, 4.30, FW_CZ);
-  fwSign.rotation.y = -Math.PI / 2;
   root.add(fwSign);
 
   // Bottom Rim Mechanical Friction-Drive Bogie Pedestals (pressed beneath z = ±1.68 steel rims, clear of pods!)
@@ -1706,7 +1672,7 @@ export function buildAmusementPark(map) {
   }
   const fwTowerStrutInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 8), steelMat, aFrameStruts.length);
   for (let i = 0; i < aFrameStruts.length; i++) fwTowerStrutInst.setMatrixAt(i, aFrameStruts[i]);
-  fwTowerStrutInst.castShadow = true;
+  fwTowerStrutInst.castShadow = false;
   root.add(fwTowerStrutInst);
 
   const fwAxle = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 8.2, 18), chromeMat);
@@ -1722,15 +1688,15 @@ export function buildAmusementPark(map) {
   const fwTensionMat = new THREE.MeshStandardMaterial({ color: 0xd4dde8, metalness: 0.92, roughness: 0.16, envMapIntensity: 1.4 });
   const midR = FW_RAD * 0.885; // 15.93m inner lattice truss ring
   for (const sz of [-1.68, 1.68]) {
-    const outerRim = new THREE.Mesh(new THREE.TorusGeometry(FW_RAD, 0.19, 12, 64), fwWhiteSteelMat);
+    const outerRim = new THREE.Mesh(new THREE.TorusGeometry(FW_RAD, 0.19, 8, 40), fwWhiteSteelMat);
     outerRim.position.z = sz;
-    const midRim = new THREE.Mesh(new THREE.TorusGeometry(midR, 0.12, 8, 56), fwSlateTrussMat);
+    const midRim = new THREE.Mesh(new THREE.TorusGeometry(midR, 0.12, 6, 36), fwSlateTrussMat);
     midRim.position.z = sz;
-    const tensionRing1 = new THREE.Mesh(new THREE.TorusGeometry(FW_RAD * 0.60, 0.095, 8, 48), fwSlateTrussMat);
+    const tensionRing1 = new THREE.Mesh(new THREE.TorusGeometry(FW_RAD * 0.60, 0.095, 6, 32), fwSlateTrussMat);
     tensionRing1.position.z = sz;
-    const tensionRing2 = new THREE.Mesh(new THREE.TorusGeometry(FW_RAD * 0.30, 0.085, 8, 36), fwSlateTrussMat);
+    const tensionRing2 = new THREE.Mesh(new THREE.TorusGeometry(FW_RAD * 0.30, 0.085, 6, 24), fwSlateTrussMat);
     tensionRing2.position.z = sz;
-    const hubRing = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.15, 10, 28), steelMat);
+    const hubRing = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.15, 8, 18), steelMat);
     hubRing.position.z = sz;
     const hubSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.78, 0.44, 18), chromeMat);
     hubSleeve.rotation.x = Math.PI / 2;
@@ -1805,19 +1771,20 @@ export function buildAmusementPark(map) {
   // 16 Larger Luxury Sculpted 12-Sided Observation Gondola Capsules (with HVAC Roof Vents, Backrests & Center Pole)
   const fwCabins = [];
   const cabinCols = [0xf8fafc, 0x1e3a8a, 0x881337, 0x064e3b, 0x78350f, 0x334155];
-  const cabRoofShellMat = new THREE.MeshPhysicalMaterial({ color: 0xf8fafc, roughness: 0.18, metalness: 0.16, clearcoat: 0.90 });
+  const cabRoofShellMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.16, metalness: 0.22, envMapIntensity: 1.4 });
   const cabDarkTrimMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.50, metalness: 0.50 });
   const cabSeatMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.52 });
   const cabCeilingLampMat = new THREE.MeshStandardMaterial({ color: 0xfef9c3, emissive: 0xfde047, emissiveIntensity: 1.2, roughness: 0.18 });
-  const cabPanGlassMat = new THREE.MeshPhysicalMaterial({
+  const cabPanGlassMat = new THREE.MeshStandardMaterial({
     color: 0x93c5fd,
-    roughness: 0.04,
-    metalness: 0.22,
-    clearcoat: 1.0,
+    roughness: 0.06,
+    metalness: 0.24,
+    envMapIntensity: 1.8,
     transparent: true,
     opacity: 0.40,
     side: THREE.DoubleSide,
   });
+  const cabPaintMats = cabinCols.map((hex) => new THREE.MeshStandardMaterial({ color: hex, roughness: 0.16, metalness: 0.32, envMapIntensity: 1.5 }));
 
   const podCount = 16;
   for (let c = 0; c < podCount; c++) {
@@ -1830,8 +1797,7 @@ export function buildAmusementPark(map) {
 
     const cab = new THREE.Group();
     cab.position.set(Math.cos(a) * FW_RAD, Math.sin(a) * FW_RAD, 0);
-    const colHex = cabinCols[c % cabinCols.length];
-    const cabPaintMat = new THREE.MeshPhysicalMaterial({ color: colHex, roughness: 0.16, metalness: 0.28, clearcoat: 0.95 });
+    const cabPaintMat = cabPaintMats[c % cabinCols.length];
 
     // Forged Steel Suspension Yoke Clamps
     for (const yz of [-0.98, 0.98]) {
@@ -2015,12 +1981,8 @@ export function buildAmusementPark(map) {
     root.add(dockLamp);
   }
   pushBox(0.26, 1.05, 4.6, 0x3b1a06, PS_CX + 5.25, 3.95, PS_CZ);
-  const psSign = new THREE.Mesh(
-    new THREE.PlaneGeometry(4.4, 0.92),
-    new THREE.MeshStandardMaterial({ map: createSignTexture('SAMUDRA TUFAN GALLEON', '#3b1a06', '#fde047', 'BOARD GALLEON [F] • 72° SWING'), emissive: 0x3b1a06, emissiveIntensity: 0.45, roughness: 0.35 })
-  );
+  const psSign = createAtlasSignMesh(4.4, 0.92, 'SAMUDRA TUFAN GALLEON', '#3b1a06', '#fde047', 'BOARD GALLEON [F] • 72° SWING', true, Math.PI / 2);
   psSign.position.set(PS_CX + 5.40, 3.95, PS_CZ);
-  psSign.rotation.y = Math.PI / 2;
   root.add(psSign);
 
   // Swinging Galleon Pendulum Boom + Sculpted Wooden Hull + Tall Mainmast + Crow's Nest + Furled Sails + Shroud Rigging!
@@ -2057,7 +2019,7 @@ export function buildAmusementPark(map) {
   piratePivot.add(shipHull);
 
   // Carved Bowsprit Spar + Sculpted Extruded S-Curved Viking Serpent Figurehead Crest + Hanging Lantern
-  const bowCrestMat = new THREE.MeshPhysicalMaterial({ color: 0x7c2d12, roughness: 0.32, metalness: 0.22, clearcoat: 0.68 });
+  const bowCrestMat = new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.28, metalness: 0.24 });
   const ropeRigMat = new THREE.MeshStandardMaterial({ color: 0xc2b299, roughness: 0.78 });
   const sailCanvasMat = new THREE.MeshStandardMaterial({ color: 0xf5efe6, roughness: 0.85 });
   const mastTimberMat = new THREE.MeshStandardMaterial({ color: 0x5c2c16, map: woodTex.map, roughness: 0.60 });
@@ -2156,7 +2118,7 @@ export function buildAmusementPark(map) {
   }
 
   // Sculpted Bucket-Bench Seating Modules + Mechanical Hinged Steel & Padded Safety Lap Harnesses Inside Hull
-  const psBenchMat = new THREE.MeshPhysicalMaterial({ color: 0x991b1b, roughness: 0.42, clearcoat: 0.55 });
+  const psBenchMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.34, metalness: 0.12 });
   const psPadMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.48 });
   for (const rz of [-2.25, -0.75, 0.75, 2.25]) {
     const seatPan = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.20, 0.48), psBenchMat);
@@ -2351,12 +2313,8 @@ export function buildAmusementPark(map) {
     pushBox(0.18, 3.1, 0.18, 0x1e293b, DT_CX + 4.25, 1.55, DT_CZ + rz);
   }
   pushBox(0.26, 1.05, 4.0, 0x7f1d1d, DT_CX + 4.25, 2.85, DT_CZ);
-  const dtSign = new THREE.Mesh(
-    new THREE.PlaneGeometry(3.85, 0.92),
-    new THREE.MeshStandardMaterial({ map: createSignTexture('AKASH PATAL 63M DROP', '#7f1d1d', '#fde047', 'BOARD [F] • 112 KM/H GYRO FREEFALL'), emissive: 0x7f1d1d, emissiveIntensity: 0.45, roughness: 0.35 })
-  );
+  const dtSign = createAtlasSignMesh(3.85, 0.92, 'AKASH PATAL 63M DROP', '#7f1d1d', '#fde047', 'BOARD [F] • 112 KM/H GYRO FREEFALL', true, Math.PI / 2);
   dtSign.position.set(DT_CX + 4.40, 2.85, DT_CZ);
-  dtSign.rotation.y = Math.PI / 2;
   root.add(dtSign);
 
   // Hoist Cable Lines & Separate Sliding Mechanical Catch-Car Collar above Passenger Ring!
@@ -2403,7 +2361,7 @@ export function buildAmusementPark(map) {
 
   const dtRiders = [];
   let dtRider = null;
-  const dtSeatMat = new THREE.MeshPhysicalMaterial({ color: 0xdc2626, roughness: 0.36, clearcoat: 0.65 });
+  const dtSeatMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.30, metalness: 0.14 });
   const dtHarnessMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.38 });
   const dtPadDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55 });
   const dtSeatCount = 12;
@@ -2475,17 +2433,14 @@ export function buildAmusementPark(map) {
     new THREE.MeshStandardMaterial({ map: getStripedCanopyTex('#dc2626', '#fef3c7', 16), roughness: 0.45 })
   );
   crRoof.position.y = 5.45;
-  const crSign = new THREE.Mesh(
-    new THREE.PlaneGeometry(4.8, 0.95),
-    new THREE.MeshStandardMaterial({ map: createSignTexture('RAJWADA ROYAL CAROUSEL', '#7f1d1d', '#fde047', 'RIDE GALLOPING HORSE [E]'), roughness: 0.38 })
-  );
+  const crSign = createAtlasSignMesh(4.8, 0.95, 'RAJWADA ROYAL CAROUSEL', '#7f1d1d', '#fde047', 'RIDE GALLOPING HORSE [E]', false, Math.PI / 2);
   crSign.position.set(CR_CX + 6.4, 2.4, CR_CZ);
-  crSign.rotation.y = Math.PI / 2;
   root.add(crSign);
   carouselGroup.add(crFloor, crCore, crRoof);
 
   const crHorses = [];
   const horseCols = [0xf8fafc, 0xfbbf24, 0xd97706, 0x38bdf8, 0xf43f5e];
+  const horseMats = horseCols.map((hex) => new THREE.MeshStandardMaterial({ color: hex, roughness: 0.18, metalness: 0.16 }));
   for (let h = 0; h < 10; h++) {
     const a = (h / 10) * Math.PI * 2;
     const rad = h % 2 === 0 ? 4.4 : 3.2;
@@ -2498,7 +2453,7 @@ export function buildAmusementPark(map) {
     hGrp.rotation.y = -a;
     const hBody = new THREE.Mesh(
       new THREE.CapsuleGeometry(0.24, 0.72, 6, 8),
-      new THREE.MeshPhysicalMaterial({ color: horseCols[h % horseCols.length], roughness: 0.2, clearcoat: 0.85 })
+      horseMats[h % horseCols.length]
     );
     hBody.rotation.x = Math.PI / 2;
     const hNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, 0.56, 8), hBody.material);
@@ -2541,6 +2496,10 @@ export function buildAmusementPark(map) {
   swCrown.position.y = 0.7;
   swRotor.add(swCrown);
   const swChairs = [];
+  const swSeatMats = [
+    new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.20, metalness: 0.14 }),
+    new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.20, metalness: 0.14 }),
+  ];
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * Math.PI * 2;
     const piv = new THREE.Group();
@@ -2550,7 +2509,7 @@ export function buildAmusementPark(map) {
     rope.position.y = -2.4;
     const seatShell = new THREE.Mesh(
       new THREE.BoxGeometry(0.70, 0.12, 0.62),
-      new THREE.MeshPhysicalMaterial({ color: i % 2 === 0 ? 0xf43f5e : 0xfacc15, roughness: 0.22, clearcoat: 0.80 })
+      swSeatMats[i % 2]
     );
     seatShell.position.y = -4.92;
     const seatCush = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.10, 0.50), cushionDarkMat);
@@ -2571,12 +2530,8 @@ export function buildAmusementPark(map) {
     swRotor.add(piv);
     swChairs.push(piv);
   }
-  const swSign = new THREE.Mesh(
-    new THREE.PlaneGeometry(4.8, 0.95),
-    new THREE.MeshStandardMaterial({ map: createSignTexture('HAWA JHOOLA SWINGER', '#0c4a6e', '#fde047', 'BOARD FLYING CHAIR [F]'), roughness: 0.38 })
-  );
+  const swSign = createAtlasSignMesh(4.8, 0.95, 'HAWA JHOOLA SWINGER', '#0c4a6e', '#fde047', 'BOARD FLYING CHAIR [F]', false, Math.PI / 2);
   swSign.position.set(SW_CX + 5.8, 2.2, SW_CZ);
-  swSign.rotation.y = Math.PI / 2;
   root.add(swRotor, swSign);
 
   // =========================================================================
@@ -2613,29 +2568,26 @@ export function buildAmusementPark(map) {
     for (const sz of [-BC_HALF_D, BC_HALF_D]) pushBox(0.28, 4.4, 0.28, 0xe2e8f0, BC_CX + sx, 2.2, BC_CZ + sz);
   }
   pushBox(BC_HALF_W * 2 + 1.4, 0.28, BC_HALF_D * 2 + 1.4, 0x1e293b, BC_CX, 4.45, BC_CZ);
-  const bcSign = new THREE.Mesh(
-    new THREE.PlaneGeometry(6.8, 1.15),
-    new THREE.MeshStandardMaterial({ map: createSignTexture('TAKRAO BUMPER CARS', '#0f172a', '#22d3ee', 'DRIVE [F] • WASD COLLIDE ARENA!'), emissive: 0x083344, emissiveIntensity: 0.55, roughness: 0.3 })
-  );
+  const bcSign = createAtlasSignMesh(6.8, 1.15, 'TAKRAO BUMPER CARS', '#0f172a', '#22d3ee', 'DRIVE [F] • WASD COLLIDE ARENA!', true, -Math.PI / 2);
   bcSign.position.set(BC_CX - BC_HALF_W - 0.1, 3.3, BC_CZ);
-  bcSign.rotation.y = -Math.PI / 2;
   root.add(bcSign);
 
   const bumperCars = [];
   const bcCols = [0xfacc15, 0xef4444, 0x22d3ee, 0x22c55e, 0xa855f7, 0xf97316];
+  const bcRubberMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.85 });
   for (let b = 0; b < 6; b++) {
     const grp = new THREE.Group();
     const isPlayerCar = b === 0;
     const shell = new THREE.Mesh(
       new THREE.CylinderGeometry(0.78, 0.92, 0.54, 14),
-      new THREE.MeshPhysicalMaterial({ color: bcCols[b], roughness: 0.15, clearcoat: 0.95 })
+      new THREE.MeshStandardMaterial({ color: bcCols[b], roughness: 0.16, metalness: 0.24, envMapIntensity: 1.45 })
     );
     shell.scale.set(1.0, 1.0, 1.25);
     shell.position.y = 0.42;
     shell.castShadow = true;
     const bumper = new THREE.Mesh(
       new THREE.TorusGeometry(0.92, 0.16, 8, 18),
-      new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.85 })
+      bcRubberMat
     );
     bumper.rotation.x = Math.PI / 2;
     bumper.scale.set(1.0, 1.22, 1.0);
@@ -2704,7 +2656,7 @@ export function buildAmusementPark(map) {
   rCar.position.y = -7.4;
   const rChassis = new THREE.Mesh(
     new THREE.BoxGeometry(3.4, 0.26, 2.2),
-    new THREE.MeshPhysicalMaterial({ color: 0x7e22ce, roughness: 0.20, clearcoat: 0.90 })
+    new THREE.MeshStandardMaterial({ color: 0x7e22ce, roughness: 0.20, metalness: 0.22, envMapIntensity: 1.4 })
   );
   rChassis.position.y = -0.52;
   rCar.add(rChassis);
@@ -2728,12 +2680,8 @@ export function buildAmusementPark(map) {
   rRider.group.position.set(1.05, -7.25, 0);
   rRider.animate('coaster_ride', 0.016, 0);
   rangerPivot.add(rArm, rWeight, rCar, rRider.group);
-  const rgSign = new THREE.Mesh(
-    new THREE.PlaneGeometry(5.0, 0.95),
-    new THREE.MeshStandardMaterial({ map: createSignTexture('SURYA 360° SKY SCREAMER', '#581c87', '#fde047', 'BOARD INVERTER [F] • FULL 360°!'), roughness: 0.35 })
-  );
+  const rgSign = createAtlasSignMesh(5.0, 0.95, 'SURYA 360° SKY SCREAMER', '#581c87', '#fde047', 'BOARD INVERTER [F] • FULL 360°!', false, -Math.PI / 2);
   rgSign.position.set(RG_CX - 4.4, 2.4, RG_CZ);
-  rgSign.rotation.y = -Math.PI / 2;
   root.add(rangerPivot, rgSign);
 
   // =========================================================================
@@ -2864,8 +2812,24 @@ export function buildAmusementPark(map) {
   for (const cab of fwCabins) {
     mergeStaticSubtree(cab, new Set(cab.children.filter((ch) => ch.type === 'Group')));
   }
+  mergeStaticSubtree(piratePivot, new Set(psRiders.map((r) => r.group)));
+  mergeStaticSubtree(dropGondola, new Set(dtRiders.map((r) => r.group)));
+  mergeStaticSubtree(carouselGroup, new Set(crHorses.map((h) => h.grp)));
+  for (const h of crHorses) {
+    mergeStaticSubtree(h.grp, new Set(h.grp.children.filter((ch) => ch.type === 'Group')));
+  }
+  for (const chair of swChairs) {
+    mergeStaticSubtree(chair, new Set(chair.children.filter((ch) => ch.type === 'Group')));
+  }
+  mergeStaticSubtree(rangerPivot, new Set([rRider.group]));
+  for (const car of coasterCars) {
+    mergeStaticSubtree(car, new Set([dragonJawMesh, ...coasterWheels, ...car.children.filter((ch) => ch.type === 'Group')].filter(Boolean)));
+  }
+  for (const bc of bumperCars) {
+    mergeStaticSubtree(bc.mesh, new Set(bc.mesh.children.filter((ch) => ch.type === 'Group')));
+  }
 
-  // Register Amusement Park Zone in GPS & Night Floodlight
+  // Register Amusement Park Zone in GPS & Night Floodlight spec (routed via SkyWeather's shared PointLight pool)
   map.zones.push({
     id: 'amusement_park',
     name: 'Chandil 360° Mega Amusement Park (Near Mandir)',
@@ -2873,9 +2837,7 @@ export function buildAmusementPark(map) {
     radius: 36,
   });
 
-  const parkSpotLight = new THREE.PointLight(0xfbbf24, 0, 80, 1.3);
-  parkSpotLight.position.set(230, 18, 220);
-  root.add(parkSpotLight);
+  const parkSpotLight = { x: 230, y: 18, z: 220, color: 0xfbbf24, intensity: 0, distance: 80 };
 
   // Runtime state for dynamic animated rides & real Coaster Station Recall / 15s Stop / 5 Continuous Rounds
   let coasterU = STATION_STOP_U;
@@ -3252,7 +3214,7 @@ export function buildAmusementPark(map) {
 
     getZoneLights(playerPos) {
       if (!playerPos || playerPos.x < 180 || playerPos.x > 280 || playerPos.z < 140 || playerPos.z > 340) return null;
-      return parkSpotLight;
+      return parkSpotLight.intensity > 0 ? [parkSpotLight] : null;
     },
 
     requestOrBoardCoaster() {
@@ -3302,22 +3264,7 @@ export function buildAmusementPark(map) {
     },
 
     isRideExitLocked(rideState) {
-      if (!rideState || rideState.type !== 'coaster') return { locked: false };
-      if (coasterMode === 'BOARDING') {
-        return {
-          locked: true,
-          btnText: `🔒 Boarding ${Math.ceil(stationStopTimer)}s`,
-          reason: `🔒 Abhi Station Boarding (${Math.ceil(stationStopTimer)}s) chal rahi hai — 5 rounds complete hokar rukne ke baad hi [F] se utar payenge!`,
-        };
-      }
-      if (coasterMode === 'RIDING') {
-        const curR = Math.min(coasterRoundsTarget, coasterRoundsDone + 1);
-        return {
-          locked: true,
-          btnText: `🔒 Round ${curR}/5`,
-          reason: `🔒 Harnesses Locked! Abhi Round ${curR}/5 chal raha hai — 5 rounds marke station par rukne par hi [F] se utar payenge!`,
-        };
-      }
+      void rideState;
       return { locked: false, btnText: 'Exit [F]' };
     },
 
@@ -3367,8 +3314,8 @@ export function buildAmusementPark(map) {
       };
     },
 
-    update(dt, playerPos = null, sound = null, hud = null, particles = null) {
-      const t = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
+    update(dt, playerPos = null, sound = null, hud = null, particles = null, syncedTimeSec = null) {
+      const t = Number.isFinite(syncedTimeSec) ? syncedTimeSec : ((typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001);
       const realStep = lastWallT >= 0 ? Math.max(0, t - lastWallT) : dt;
       lastWallT = t;
       // Preserve real-time 15s station boarding countdown & express recall on low-FPS/SwiftShader devices,
@@ -3377,10 +3324,10 @@ export function buildAmusementPark(map) {
       const distDx = playerPos ? Math.max(0, 187 - playerPos.x, playerPos.x - 273) : 0;
       const distDz = playerPos ? Math.max(0, 147 - playerPos.z, playerPos.z - 333) : 0;
       const edgeDist = Math.hypot(distDx, distDz);
-      const showPark = !playerPos || edgeDist < 245;
+      const showPark = !playerPos || (root.visible ? edgeDist < 165 : edgeDist < 150);
       if (root.visible !== showPark) root.visible = showPark;
 
-      if (edgeDist < 220) {
+      if (showPark && edgeDist < 185) {
         // 1. Real Coaster State Machine: AMBIENT -> RECALLING -> BOARDING (15s Unboard/Reboard) -> 5 Continuous Rounds -> FINISHED!
         const nearCoasterSt = isAtCoasterStation(playerPos);
         const enteredCoasterSt = nearCoasterSt && !wasNearCoasterStation;

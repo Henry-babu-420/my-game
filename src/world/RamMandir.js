@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { createSignTexture } from './Textures.js';
+import { createAtlasSignMesh } from './Textures.js';
 import { createBotanicalClusterGeometry } from './EnvironmentProps.js';
 import { mergeStaticSubtree } from './PBRMaps.js';
 
@@ -50,20 +50,20 @@ export function buildAyodhyaRamMandir(map) {
     metalness: 0.03,
   });
   const marbleMat = new THREE.MeshStandardMaterial({
-    color: 0xf8f4ec,
+    color: 0xf0ebe0,
     map: marbleTex,
     normalMap: map.textures.marbleNormalTex || null,
     normalScale: new THREE.Vector2(0.75, 0.75),
     roughnessMap: map.textures.marbleRoughnessTex || null,
-    roughness: 0.22,
-    metalness: 0.1,
+    roughness: 0.36,
+    metalness: 0.04,
   });
   const marbleTrimMat = new THREE.MeshStandardMaterial({
-    color: 0xfcf9f2,
+    color: 0xf2ede2,
     normalMap: map.textures.marbleNormalTex || null,
     roughnessMap: map.textures.marbleRoughnessTex || null,
-    roughness: 0.20,
-    metalness: 0.08,
+    roughness: 0.34,
+    metalness: 0.04,
   });
   // Realistic aged burnished gold (Kalash, Amalaka rims & Hanging Temple Bells)
   const goldMat = new THREE.MeshStandardMaterial({
@@ -126,7 +126,7 @@ export function buildAyodhyaRamMandir(map) {
   const flameMat = new THREE.MeshStandardMaterial({
     color: 0xffe47a,
     emissive: 0xff941a,
-    emissiveIntensity: 3.6,
+    emissiveIntensity: 1.85,
     roughness: 0.14,
   });
   const redVelvetMat = new THREE.MeshStandardMaterial({ color: 0x8f1822, roughness: 0.8 });
@@ -330,27 +330,36 @@ export function buildAyodhyaRamMandir(map) {
 
   // Helper: Draped Marigold + Rose Swag Garland between two x spans
   const addFloralGarlandSwag = (cx, y, z, radius, tube = 0.11, rotY = 0) => {
-    const g = new THREE.Mesh(new THREE.TorusGeometry(radius, tube, 7, 16, Math.PI), garlandMat);
+    const g = new THREE.Mesh(new THREE.TorusGeometry(radius, tube * 0.72, 7, 18, Math.PI), leafGreenMat);
     g.position.set(cx, y, z);
     g.rotation.z = Math.PI;
     if (rotY) g.rotation.y = rotY;
     scene.add(g);
-    const beads = 5;
+    const beads = 9;
     for (let b = 0; b < beads; b++) {
       const a = ((b + 0.5) / beads) * Math.PI;
       const bx = cx + Math.cos(a) * radius * Math.cos(rotY);
       const bz = z + Math.cos(a) * radius * Math.sin(rotY);
       const by = y - Math.sin(a) * radius;
-      const tassel = new THREE.Mesh(new THREE.SphereGeometry(tube * 1.15, 7, 6), b % 2 === 0 ? roseGarlandMat : yellowGarlandMat);
-      tassel.position.set(bx, by - tube, bz);
-      scene.add(tassel);
+      const cluster = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(tube * 1.15, 0),
+        b % 3 === 0 ? roseGarlandMat : b % 2 === 0 ? yellowGarlandMat : garlandMat
+      );
+      cluster.position.set(bx, by, bz);
+      scene.add(cluster);
+      if (b % 2 === 1) {
+        const tassel = new THREE.Mesh(new THREE.ConeGeometry(tube * 0.85, tube * 1.9, 6), b % 4 === 1 ? garlandMat : roseGarlandMat);
+        tassel.rotation.x = Math.PI;
+        tassel.position.set(bx, by - tube * 1.5, bz);
+        scene.add(tassel);
+      }
     }
   };
 
   // 1. Forecourt Approach Apron connecting NH-32 (Z=0) directly to Singhdwar Courtyard
   const forecourtPave = new THREE.Mesh(
     new THREE.PlaneGeometry(48, 23),
-    new THREE.MeshStandardMaterial({ color: 0xce8e6e, map: sandTex, bumpMap: sandBump, bumpScale: 0.04, roughness: 0.82 })
+    new THREE.MeshStandardMaterial({ color: 0xce8e6e, map: sandTex, roughness: 0.82 })
   );
   forecourtPave.rotation.x = -Math.PI / 2;
   forecourtPave.position.set(MANDIR_CX, 0.022, 16.5);
@@ -371,7 +380,7 @@ export function buildAyodhyaRamMandir(map) {
   // Full Courtyard Flagstone Floor inside Parkota (X=193..267, Z=23..115)
   const yardFloor = new THREE.Mesh(
     new THREE.PlaneGeometry(74, 92),
-    new THREE.MeshStandardMaterial({ color: 0xd99978, map: sandTex, bumpMap: sandBump, bumpScale: 0.04, roughness: 0.8 })
+    new THREE.MeshStandardMaterial({ color: 0xd99978, map: sandTex, roughness: 0.8 })
   );
   yardFloor.rotation.x = -Math.PI / 2;
   yardFloor.position.set(MANDIR_CX, 0.02, 69);
@@ -427,7 +436,7 @@ export function buildAyodhyaRamMandir(map) {
   addHorizontalCorniceMoulding(MANDIR_CX, 6.45, 24.0, 19.6, 1.9, 0.44, sandstoneDarkMat, sandstoneLightMat);
   addCuspedNagaraArch(MANDIR_CX, 6.08, 24.0, 14.8, 1.65, 0.88, sandstoneLightMat, sandstoneDarkMat, 0);
   const archRoofCrown = new THREE.Mesh(buildAmalakaDiscGeo(1.05, 0.5, 20), goldMat);
-  archRoofCrown.position.set(MANDIR_CX, 8.95, 24.0);
+  archRoofCrown.position.set(MANDIR_CX, 8.48, 24.0);
   const archUpperCanopy = new THREE.Mesh(
     new THREE.LatheGeometry([
       new THREE.Vector2(8.8, 0.0),
@@ -438,28 +447,25 @@ export function buildAyodhyaRamMandir(map) {
     sandstoneMat
   );
   archUpperCanopy.scale.set(1.0, 1.0, 0.22);
-  archUpperCanopy.position.set(MANDIR_CX, 7.18, 24.0);
+  archUpperCanopy.position.set(MANDIR_CX, 6.70, 24.0);
   archUpperCanopy.castShadow = true;
+  for (const px of [-6.8, -2.4, 2.4, 6.8]) {
+    addStaticBox(0.55, 0.9, 0.55, MANDIR_CX + px, 6.75, 24.0, sandstoneDarkMat, false);
+  }
   const archTopCrown = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.45, 12), goldMat);
-  archTopCrown.position.set(MANDIR_CX, 10.05, 24.0);
+  archTopCrown.position.set(MANDIR_CX, 9.58, 24.0);
   scene.add(archUpperCanopy, archRoofCrown, archTopCrown);
 
   // Scalloped Marigold Garlands beneath Singhdwar Gateway Arch
   addFloralGarlandSwag(225.8, 5.72, 23.25, 3.2, 0.13);
   addFloralGarlandSwag(234.2, 5.72, 23.25, 3.2, 0.13);
 
-  // Authentic Ayodhya Mandir Signboard cleanly framed below cornice without clipping
-  const signTex = createSignTexture(
-    'SHREE RAM MANDIR',
-    '#7a1e12',
-    '#ffe08a',
-    'AYODHYA DHAM • JAI SHRI RAM'
-  );
-  const signMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.34, side: THREE.DoubleSide });
-  const frontBoard = new THREE.Mesh(new THREE.PlaneGeometry(10.6, 1.65), signMat);
+  // Authentic Ayodhya Mandir Signboard cleanly framed below cornice (front + inner faces, non-mirrored!)
+  const frontBoard = createAtlasSignMesh(10.6, 1.65, 'SHREE RAM MANDIR', '#7a1e12', '#ffe08a', 'AYODHYA DHAM • JAI SHRI RAM', false, Math.PI);
   frontBoard.position.set(MANDIR_CX, 5.72, 22.72);
-  frontBoard.rotation.y = Math.PI;
-  scene.add(frontBoard);
+  const innerBoard = createAtlasSignMesh(10.6, 1.65, 'SHREE RAM MANDIR', '#7a1e12', '#ffe08a', 'AYODHYA DHAM • JAI SHRI RAM', false, 0);
+  innerBoard.position.set(MANDIR_CX, 5.72, 25.08);
+  scene.add(frontBoard, innerBoard);
 
   // 3. Suraj & Suraj 2 Entrance Seating Mats + Brass Begging Bowls (Clear outside Singhdwar at Z=22.0)
   const buildBeggarStation = (pos) => {
@@ -553,15 +559,15 @@ export function buildAyodhyaRamMandir(map) {
   const mandirClusterGeo = createBotanicalClusterGeometry(12, 1.25, 0.74, 332);
   const addSacredCourtyardTree = (tx, tz) => {
     addStaticBox(2.6, 0.75, 2.6, tx, 0.37, tz, sandstoneDarkMat, true);
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.36, 4.2, 8), barkMat);
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.36, 4.2, 6), barkMat);
     trunk.position.set(tx, 2.4, tz);
-    trunk.castShadow = true;
+    trunk.castShadow = false;
     scene.add(trunk);
     for (const [ox, oy, oz, rad] of [[0, 4.8, 0, 1.35], [-0.95, 4.3, 0.55, 1.05], [0.95, 4.4, -0.45, 1.08], [0.2, 5.6, 0.2, 1.02]]) {
       const crown = new THREE.Mesh(mandirClusterGeo, mandirLeafMat);
       crown.scale.setScalar(rad);
       crown.position.set(tx + ox, oy, tz + oz);
-      crown.castShadow = true;
+      crown.castShadow = false;
       scene.add(crown);
     }
   };
@@ -1295,7 +1301,7 @@ export function buildAyodhyaRamMandir(map) {
         if (currentY >= sy - 1.35) h = Math.max(h, sy);
       }
       if (x >= 203.0 && x <= 257.0 && z >= 38.0 && z <= 105.0 && currentY >= 1.05) {
-        h = Math.max(h, JAGATI_Y);
+        h = Math.max(h, JAGATI_Y + 0.065);
       }
       if (x >= 220.4 && x <= 239.6 && z >= 79.0 && z <= 98.4 && currentY >= 1.25) {
         h = Math.max(h, GARBHAGRIHA_FLOOR_Y);
@@ -1306,7 +1312,7 @@ export function buildAyodhyaRamMandir(map) {
       const mandirDistSq = playerPos
         ? ((playerPos.x - MANDIR_CX) * (playerPos.x - MANDIR_CX) + (playerPos.z - MANDIR_CZ) * (playerPos.z - MANDIR_CZ))
         : 0;
-      const inRange = !playerPos || mandirDistSq < (225 * 225);
+      const inRange = !playerPos || mandirDistSq < (190 * 190);
       if (mandirRoot.visible !== inRange) mandirRoot.visible = inRange;
 
       const t = inRange ? performance.now() * 0.001 : 0;
@@ -1354,7 +1360,7 @@ export function buildAyodhyaRamMandir(map) {
         const edgeDist = Math.hypot(edgeDx, edgeDz);
 
         if (typeof sound.updateRamBhajanSpatialAudio === 'function') {
-          sound.updateRamBhajanSpatialAudio(edgeDist);
+          sound.updateRamBhajanSpatialAudio(playerPos.y > 11.5 ? 999 : edgeDist);
         }
 
         const inMandirZone = edgeDist < 18;

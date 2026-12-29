@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeStaticSubtree } from '../world/PBRMaps.js';
+import { createAtlasSignMesh } from '../world/Textures.js';
 
 export const STATION_DWELL_SECONDS = 60; // Full 1-minute stop at all 3 stations!
 export const TRACK_OFFSETS = [0, 3.10, 6.20, 9.30]; // 4 Parallel Broad-Gauge Railway Tracks!
@@ -55,24 +57,20 @@ const TRAIN_SPECS = [
   { id: 5, number: '18182', name: 'Tatanagar Mail', trackIdx: 1, dir: -1, maxSpeed: 21.0, spawnS: 1410, hornVar: 1, locoCol: 0xd96b1f, stripeCol: 0xf4f6f8, coachCol: 0x5c3d2e, coachTrim: 0xf2dfb6 },
 ];
 
-const COACH_TEX_CACHE = new Map();
-function makeCorrugatedMetalTex(baseHex) {
-  if (COACH_TEX_CACHE.has(baseHex)) return COACH_TEX_CACHE.get(baseHex);
+let SHARED_CORRUGATED_TEX = null;
+function makeCorrugatedMetalTex() {
+  if (SHARED_CORRUGATED_TEX) return SHARED_CORRUGATED_TEX;
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 128;
   const ctx = c.getContext('2d');
   if (!ctx) return null;
-  const col = new THREE.Color(baseHex);
-  const r = Math.round(col.r * 255);
-  const g = Math.round(col.g * 255);
-  const b = Math.round(col.b * 255);
-  ctx.fillStyle = `rgb(${r},${g},${b})`;
+  ctx.fillStyle = '#eaedf0';
   ctx.fillRect(0, 0, 256, 128);
   // LHB horizontal stainless corrugation ribs & vertical riveted panel seams
   for (let y = 0; y < 128; y += 8) {
-    ctx.fillStyle = y % 16 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.12)';
+    ctx.fillStyle = y % 16 === 0 ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.14)';
     ctx.fillRect(0, y, 256, 3);
   }
   for (let x = 0; x < 256; x += 42) {
@@ -83,7 +81,7 @@ function makeCorrugatedMetalTex(baseHex) {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  COACH_TEX_CACHE.set(baseHex, tex);
+  SHARED_CORRUGATED_TEX = tex;
   return tex;
 }
 
@@ -192,22 +190,28 @@ function createAerodynamicCabNoseGeo(width = 2.74) {
 }
 const SHARED_LOCO_NOSE_GEO = createAerodynamicCabNoseGeo(2.68);
 
+const COMMUTER_SKIN_MAT = new THREE.MeshStandardMaterial({ color: 0xbf8a64, roughness: 0.65 });
+const COMMUTER_PANT_MAT = new THREE.MeshStandardMaterial({ color: 0x262d38, roughness: 0.85 });
+const COMMUTER_HAIR_MAT = new THREE.MeshStandardMaterial({ color: 0x1a1816, roughness: 0.72 });
+const COMMUTER_SHIRT_MATS = new Map();
+
 function addSeatedCommuter(parent, lx, lz, shirtHex) {
   const g = new THREE.Group();
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xbf8a64, roughness: 0.65 });
-  const shirtMat = new THREE.MeshStandardMaterial({ color: shirtHex, roughness: 0.82 });
-  const pantMat = new THREE.MeshStandardMaterial({ color: 0x262d38, roughness: 0.85 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: 0x1a1816, roughness: 0.72 });
+  let shirtMat = COMMUTER_SHIRT_MATS.get(shirtHex);
+  if (!shirtMat) {
+    shirtMat = new THREE.MeshStandardMaterial({ color: shirtHex, roughness: 0.82 });
+    COMMUTER_SHIRT_MATS.set(shirtHex, shirtMat);
+  }
 
   const torso = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.44, 0.18), shirtMat);
   torso.position.y = 1.54;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.105, 8, 8), skinMat);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.105, 8, 8), COMMUTER_SKIN_MAT);
   head.position.set(0, 1.87, 0.02);
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat);
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.56), COMMUTER_HAIR_MAT);
   hair.position.set(0, 1.89, 0.0);
-  const thighs = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.12, 0.34), pantMat);
+  const thighs = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.12, 0.34), COMMUTER_PANT_MAT);
   thighs.position.set(0, 1.31, 0.16);
-  const shins = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 0.12), pantMat);
+  const shins = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 0.12), COMMUTER_PANT_MAT);
   shins.position.set(0, 1.12, 0.28);
 
   g.add(torso, head, hair, thighs, shins);
@@ -232,6 +236,7 @@ export class ChandilTrainSystem {
     this.lastAnnouncementEvent = '';
     this.crossingBellCooldown = 0;
     this.smokeTimer = 0;
+    this._trainSharedMats = null;
 
     this.buildAllTracksAndOHE();
     this.locateStations();
@@ -271,22 +276,22 @@ export class ChandilTrainSystem {
   getBridgeHeightAt(x, z) {
     // 6.0m Elevated Chandil Dam Rail Viaduct over Western Lake Road (X = -180) + seamless descent onto River Truss Bridge (X = -94)
     if (Math.abs(z + 96.65) < 8.5) {
-      if (x >= -290 && x <= -204) {
-        const u = (x + 290) / 86;
+      if (x >= -302 && x <= -206) {
+        const u = (x + 302) / 96;
         return u * u * (3 - 2 * u) * 6.0;
       }
-      if (x > -204 && x < -156) {
+      if (x > -206 && x < -154) {
         return 6.0;
       }
-      if (x >= -156 && x <= -108) {
-        const u = (x + 156) / 48;
+      if (x >= -154 && x <= -108) {
+        const u = (x + 154) / 46;
         return 6.0 - u * u * (3 - 2 * u) * 5.05;
       }
-      if (x > -108 && x < -86) {
+      if (x > -108 && x < -80) {
         return 0.95;
       }
-      if (x >= -86 && x <= -79) {
-        const u = (x + 86) / 7;
+      if (x >= -80 && x <= -54) {
+        const u = (x + 80) / 26;
         return 0.95 * (1 - u * u * (3 - 2 * u));
       }
       return 0;
@@ -358,32 +363,48 @@ export class ChandilTrainSystem {
     const inCrossing = (x, z) => CROSSING_ZONES.some((c) => Math.hypot(x - c.x, z - c.z) < c.rad + 1.5);
 
     const sleeperMat = new THREE.MeshStandardMaterial({ color: 0x5c5750, roughness: 0.9 });
-    // Single crisp InstancedMesh across loop + steel Pandrol rail clip chairs along stations (high FPS + sharp close-up!)
+    // 160m Spatial XZ Grid InstancedMeshes so camera frustum culls ~90% of distant sleepers!
     const sleeperGeo = new THREE.BoxGeometry(2.38, 0.08, 0.25);
-    const maxSleepers = TRACK_OFFSETS.length * Math.ceil(baseLen / 1.70) + 40;
-    const sleeperInst = new THREE.InstancedMesh(sleeperGeo, sleeperMat, maxSleepers);
+    const trackGrid = new Map();
+    const cellSize = 240;
+    const getCell = (x, z) => {
+      const gx = Math.floor(x / cellSize);
+      const gz = Math.floor(z / cellSize);
+      const key = `${gx},${gz}`;
+      let c = trackGrid.get(key);
+      if (!c) {
+        c = {
+          cx: (gx + 0.5) * cellSize,
+          cz: (gz + 0.5) * cellSize,
+          sleepers: [],
+          clips: [],
+          ballasts: [],
+          aprons: [],
+          rails: [],
+          ohes: [],
+          wires: [],
+        };
+        trackGrid.set(key, c);
+      }
+      return c;
+    };
     const dummy = new THREE.Object3D();
-    let si = 0;
 
     const inStationVicinity = (x, z) =>
       (Math.abs(z + 96.65) < 16 && Math.abs(x + 46) < 38) ||
       (Math.abs(x + 352.65) < 18 && Math.abs(z - 110) < 52) ||
       (Math.abs(x - 456.65) < 18 && Math.abs(z - 205) < 50);
-    const clipParts = [];
-
-    const ballastParts = [];
-    const railParts = [];
-    const crossApronParts = [];
 
     for (let tIdx = 0; tIdx < this.tracks.length; tIdx++) {
       const tr = this.tracks[tIdx];
-      for (let s = 0; s < tr.totalLength && si < maxSleepers; s += 1.70) {
+      for (let s = 0; s < tr.totalLength; s += 2.45) {
         const p = this.sampleTrackPose(s, tIdx);
         if (!inCrossing(p.x, p.z)) {
           dummy.position.set(p.x, p.y + 0.04, p.z);
           dummy.rotation.set(0, p.yaw, 0);
           dummy.updateMatrix();
-          sleeperInst.setMatrixAt(si++, dummy.matrix);
+          const cell = getCell(p.x, p.z);
+          cell.sleepers.push(dummy.matrix.clone());
           if (inStationVicinity(p.x, p.z)) {
             const rx = Math.cos(p.yaw) * 0.78;
             const rz = -Math.sin(p.yaw) * 0.78;
@@ -391,13 +412,13 @@ export class ChandilTrainSystem {
               const cg = new THREE.BoxGeometry(0.24, 0.04, 0.27);
               cg.rotateY(p.yaw);
               cg.translate(p.x + rx * side, p.y + 0.095, p.z + rz * side);
-              clipParts.push(cg);
+              cell.clips.push(cg);
             }
           }
         }
       }
 
-      const step = 3.6;
+      const step = 5.4;
       for (let s = 0; s < tr.totalLength; s += step) {
         const pA = this.sampleTrackPose(s, tIdx);
         const pB = this.sampleTrackPose((s + step) % tr.totalLength, tIdx);
@@ -408,17 +429,18 @@ export class ChandilTrainSystem {
         const len = Math.hypot(pB.x - pA.x, pB.z - pA.z) + 0.08;
         const rx = Math.cos(yaw) * 0.78;
         const rz = -Math.sin(yaw) * 0.78;
+        const cell = getCell(mx, mz);
         if (inCrossing(mx, mz)) {
           // Recessed steel check-rails + rubberized crossing flange plates flush across Fatak roads!
           const ag = new THREE.BoxGeometry(2.15, 0.025, len);
           ag.rotateY(yaw);
           ag.translate(mx, my + 0.032, mz);
-          crossApronParts.push(ag);
+          cell.aprons.push(ag);
           for (const side of [-1, 1]) {
             const crg = new THREE.BoxGeometry(0.11, 0.03, len);
             crg.rotateY(yaw);
             crg.translate(mx + rx * side, my + 0.042, mz + rz * side);
-            railParts.push(crg);
+            cell.rails.push(crg);
           }
           continue;
         }
@@ -427,21 +449,12 @@ export class ChandilTrainSystem {
           const rg = new THREE.BoxGeometry(0.105, 0.12, len);
           rg.rotateY(yaw);
           rg.translate(mx + rx * side, my + 0.115, mz + rz * side);
-          railParts.push(rg);
+          cell.rails.push(rg);
         }
       }
     }
-    sleeperInst.count = si;
-    this.sleeperInst = sleeperInst;
-    this.scene.add(sleeperInst);
-    if (clipParts.length) {
-      this.scene.add(new THREE.Mesh(
-        mergeGeometries(clipParts, false),
-        new THREE.MeshStandardMaterial({ color: 0x2a2f36, metalness: 0.72, roughness: 0.38 })
-      ));
-    }
 
-    const bStep = 3.8;
+    const bStep = 6.0;
     for (let s = 0; s < baseLen; s += bStep) {
       const pA = this.sampleTrackPose(s, 0);
       const pB = this.sampleTrackPose((s + bStep) % baseLen, 0);
@@ -454,39 +467,12 @@ export class ChandilTrainSystem {
       const centerOff = 4.65;
       const cx = mx + Math.cos(yaw) * centerOff;
       const cz = mz - Math.sin(yaw) * centerOff;
-      const bg = new THREE.BoxGeometry(12.2, 0.045, len);
+      const bg = new THREE.BoxGeometry(12.2, 0.055, len);
       bg.rotateY(yaw);
-      bg.translate(cx, my + 0.015, cz);
-      ballastParts.push(bg);
+      bg.translate(cx, my + 0.048, cz);
+      getCell(cx, cz).ballasts.push(bg);
     }
 
-    if (ballastParts.length) {
-      const bTex = makeBallastTex();
-      const ballastMesh = new THREE.Mesh(
-        mergeGeometries(ballastParts, false),
-        new THREE.MeshStandardMaterial({ color: 0x625d56, map: bTex, roughness: 0.96, metalness: 0.04 })
-      );
-      ballastMesh.receiveShadow = true;
-      this.scene.add(ballastMesh);
-    }
-    if (crossApronParts.length) {
-      const apronMesh = new THREE.Mesh(
-        mergeGeometries(crossApronParts, false),
-        new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.85, metalness: 0.25 })
-      );
-      apronMesh.receiveShadow = true;
-      this.scene.add(apronMesh);
-    }
-    if (railParts.length) {
-      const railMesh = new THREE.Mesh(
-        mergeGeometries(railParts, false),
-        new THREE.MeshStandardMaterial({ color: 0xcad2da, metalness: 0.94, roughness: 0.15 })
-      );
-      this.scene.add(railMesh);
-    }
-
-    const oheParts = [];
-    const wireParts = [];
     const inStation = (x, z) =>
       (Math.abs(z + 92.0) < 16 && Math.abs(x + 46) < 36) ||
       (Math.abs(x + 348) < 18 && Math.abs(z - 110) < 50) ||
@@ -495,24 +481,25 @@ export class ChandilTrainSystem {
     for (let s = 0; s < baseLen; s += 54) {
       const p = this.sampleTrackPose(s, 0);
       if (inCrossing(p.x, p.z) || inStation(p.x, p.z)) continue;
+      const cell = getCell(p.x, p.z);
       for (const latOff of [-1.80, 11.10]) {
         const mx = p.x + Math.cos(p.yaw) * latOff;
         const mz = p.z - Math.sin(p.yaw) * latOff;
         const mast = new THREE.BoxGeometry(0.22, 6.2, 0.22);
         mast.rotateY(p.yaw);
         mast.translate(mx, p.y + 3.1, mz);
-        oheParts.push(mast);
+        cell.ohes.push(mast);
         const foot = new THREE.BoxGeometry(0.55, 0.35, 0.55);
         foot.rotateY(p.yaw);
         foot.translate(mx, p.y + 0.17, mz);
-        oheParts.push(foot);
+        cell.ohes.push(foot);
       }
       const gx = p.x + Math.cos(p.yaw) * 4.65;
       const gz = p.z - Math.sin(p.yaw) * 4.65;
       const gantry = new THREE.BoxGeometry(13.2, 0.18, 0.18);
       gantry.rotateY(p.yaw);
       gantry.translate(gx, p.y + 5.42, gz);
-      oheParts.push(gantry);
+      cell.ohes.push(gantry);
       // Dropper register arms descending from portal beam onto each of the 4 tracks
       for (const tOff of TRACK_OFFSETS) {
         const rx = p.x + Math.cos(p.yaw) * tOff;
@@ -520,11 +507,11 @@ export class ChandilTrainSystem {
         const rArm = new THREE.BoxGeometry(0.08, 0.68, 0.08);
         rArm.rotateY(p.yaw);
         rArm.translate(rx, p.y + 5.08, rz);
-        oheParts.push(rArm);
+        cell.ohes.push(rArm);
       }
     }
 
-    const wStep = 14;
+    const wStep = 24;
     for (let tIdx = 0; tIdx < this.tracks.length; tIdx++) {
       const tr = this.tracks[tIdx];
       for (let s = 0; s < tr.totalLength; s += wStep) {
@@ -535,36 +522,68 @@ export class ChandilTrainSystem {
         const my = (pA.y + pB.y) / 2;
         const yaw = Math.atan2(pB.x - pA.x, pB.z - pA.z);
         const len = Math.hypot(pB.x - pA.x, pB.z - pA.z) + 0.1;
+        const cell = getCell(mx, mz);
 
         // 25kV Lower Contact Wire (4.76m) + Upper Catenary Carrier Wire (5.28m) + Vertical Dropper!
         const contactWire = new THREE.BoxGeometry(0.032, 0.032, len);
         contactWire.rotateY(yaw);
         contactWire.translate(mx, my + 4.76, mz);
-        wireParts.push(contactWire);
+        cell.wires.push(contactWire);
 
         const catWire = new THREE.BoxGeometry(0.026, 0.026, len);
         catWire.rotateY(yaw);
         catWire.translate(mx, my + 5.28, mz);
-        wireParts.push(catWire);
+        cell.wires.push(catWire);
 
         const dropper = new THREE.BoxGeometry(0.02, 0.52, 0.02);
         dropper.rotateY(yaw);
         dropper.translate(mx, my + 5.02, mz);
-        wireParts.push(dropper);
+        cell.wires.push(dropper);
       }
     }
 
-    if (oheParts.length) {
-      this.scene.add(new THREE.Mesh(
-        mergeGeometries(oheParts, false),
-        new THREE.MeshStandardMaterial({ color: 0x6f7780, metalness: 0.72, roughness: 0.42 })
-      ));
-    }
-    if (wireParts.length) {
-      this.scene.add(new THREE.Mesh(
-        mergeGeometries(wireParts, false),
-        new THREE.MeshStandardMaterial({ color: 0x455853, metalness: 0.8, roughness: 0.35 })
-      ));
+    const bTex = makeBallastTex();
+    const clipMat = new THREE.MeshStandardMaterial({ color: 0x2a2f36, metalness: 0.72, roughness: 0.38 });
+    const ballastMat = new THREE.MeshStandardMaterial({ color: 0x625d56, map: bTex, roughness: 0.96, metalness: 0.04 });
+    const apronMat = new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.85, metalness: 0.25 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0xcad2da, metalness: 0.94, roughness: 0.15 });
+    const oheMat = new THREE.MeshStandardMaterial({ color: 0x6f7780, metalness: 0.72, roughness: 0.42 });
+    const wireMat = new THREE.MeshStandardMaterial({ color: 0x455853, metalness: 0.8, roughness: 0.35 });
+
+    this._trackCells = [];
+    for (const c of trackGrid.values()) {
+      const group = new THREE.Group();
+      const addMergedCellPart = (parts, mat) => {
+        if (!parts.length) return null;
+        const merged = mergeGeometries(parts, false);
+        for (const g of parts) g.dispose();
+        if (!merged) return null;
+        merged.computeBoundingSphere();
+        const m = new THREE.Mesh(merged, mat);
+        m.receiveShadow = true;
+        m.frustumCulled = true;
+        group.add(m);
+        return m;
+      };
+      if (c.sleepers.length) {
+        const qInst = new THREE.InstancedMesh(sleeperGeo, sleeperMat, c.sleepers.length);
+        for (let i = 0; i < c.sleepers.length; i++) qInst.setMatrixAt(i, c.sleepers[i]);
+        qInst.instanceMatrix.needsUpdate = true;
+        qInst.computeBoundingBox();
+        qInst.computeBoundingSphere();
+        qInst.receiveShadow = true;
+        qInst.frustumCulled = true;
+        group.add(qInst);
+        if (!this.sleeperInst) this.sleeperInst = qInst;
+      }
+      addMergedCellPart(c.clips, clipMat);
+      addMergedCellPart(c.ballasts, ballastMat);
+      addMergedCellPart(c.aprons, apronMat);
+      addMergedCellPart(c.rails, railMat);
+      addMergedCellPart(c.ohes, oheMat);
+      const wireMesh = addMergedCellPart(c.wires, wireMat);
+      this.scene.add(group);
+      this._trackCells.push({ group, wireMesh, cx: c.cx, cz: c.cz });
     }
   }
 
@@ -651,24 +670,56 @@ export class ChandilTrainSystem {
       { x: 449.8, z: 254, stId: 'manikui_airport', dir: 1 },
       { x: 463.4, z: 156, stId: 'manikui_airport', dir: -1 },
     ];
+    const lampGeo = new THREE.SphereGeometry(0.11, 6, 4);
+    this._signalGroups = [];
+    const stGroups = new Map();
+    const getStGroup = (stId, x, z) => {
+      let entry = stGroups.get(stId);
+      if (!entry) {
+        const g = new THREE.Group();
+        this.scene.add(g);
+        entry = { group: g, x, z, poles: [], bands: [], boxes: [] };
+        stGroups.set(stId, entry);
+        this._signalGroups.push(entry);
+      }
+      return entry;
+    };
     for (const sp of sigSpots) {
-      const g = new THREE.Group();
-      g.position.set(sp.x, 0.78, sp.z);
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 4.6, 8), poleMat);
-      pole.position.y = 2.3;
-      const whiteBand = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.35, 8), bandMat);
-      whiteBand.position.y = 1.6;
-      const box = new THREE.Mesh(new THREE.BoxGeometry(0.46, 1.35, 0.38), housingMat);
-      box.position.y = 4.25;
+      const sg = getStGroup(sp.stId, sp.x, sp.z);
+      const pole = new THREE.CylinderGeometry(0.09, 0.11, 4.6, 8);
+      pole.translate(sp.x, 0.78 + 2.3, sp.z);
+      sg.poles.push(pole);
+      const band = new THREE.CylinderGeometry(0.115, 0.115, 0.35, 8);
+      band.translate(sp.x, 0.78 + 1.6, sp.z);
+      sg.bands.push(band);
+      const boxG = new THREE.BoxGeometry(0.46, 1.35, 0.38);
+      boxG.translate(sp.x, 0.78 + 4.25, sp.z);
+      sg.boxes.push(boxG);
       const greenMat = new THREE.MeshStandardMaterial({ color: 0x133818, emissive: 0x22ff55, emissiveIntensity: 2.2 });
       const redMat = new THREE.MeshStandardMaterial({ color: 0x3b1010, emissive: 0xff2b2b, emissiveIntensity: 0.0 });
-      const gLamp = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), greenMat);
-      gLamp.position.set(0, 4.62, sp.dir > 0 ? 0.19 : -0.19);
-      const rLamp = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), redMat);
-      rLamp.position.set(0, 3.92, sp.dir > 0 ? 0.19 : -0.19);
-      g.add(pole, whiteBand, box, gLamp, rLamp);
-      this.scene.add(g);
+      const gLamp = new THREE.Mesh(lampGeo, greenMat);
+      gLamp.receiveShadow = true;
+      gLamp.position.set(sp.x, 0.78 + 4.62, sp.z + (sp.dir > 0 ? 0.19 : -0.19));
+      const rLamp = new THREE.Mesh(lampGeo, redMat);
+      rLamp.receiveShadow = true;
+      rLamp.position.set(sp.x, 0.78 + 3.92, sp.z + (sp.dir > 0 ? 0.19 : -0.19));
+      sg.group.add(gLamp, rLamp);
       this.signals.push({ stId: sp.stId, dir: sp.dir, greenMat, redMat });
+    }
+    for (const sg of stGroups.values()) {
+      const mPole = new THREE.Mesh(mergeGeometries(sg.poles, false), poleMat);
+      const mBand = new THREE.Mesh(mergeGeometries(sg.bands, false), bandMat);
+      const mBox = new THREE.Mesh(mergeGeometries(sg.boxes, false), housingMat);
+      mPole.receiveShadow = true;
+      mBand.receiveShadow = true;
+      mBox.receiveShadow = true;
+      sg.group.add(mPole, mBand, mBox);
+      for (const g of sg.poles) g.dispose();
+      for (const g of sg.bands) g.dispose();
+      for (const g of sg.boxes) g.dispose();
+      delete sg.poles;
+      delete sg.bands;
+      delete sg.boxes;
     }
   }
 
@@ -709,28 +760,43 @@ export class ChandilTrainSystem {
   }
 
   _buildTrainConsistMesh(spec) {
-    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x1a1d21, metalness: 0.8, roughness: 0.28 });
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0xc8d0d8, metalness: 0.86, roughness: 0.22 });
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1b2026, roughness: 0.62 });
-    const locoTex = makeCorrugatedMetalTex(spec.locoCol);
-    const coachTex = makeCorrugatedMetalTex(spec.coachCol);
+    if (!this._trainSharedMats) {
+      this._trainSharedMats = {
+        wheelMat: new THREE.MeshStandardMaterial({ color: 0x1a1d21, metalness: 0.8, roughness: 0.28 }),
+        steelMat: new THREE.MeshStandardMaterial({ color: 0xc8d0d8, metalness: 0.86, roughness: 0.22 }),
+        darkMat: new THREE.MeshStandardMaterial({ color: 0x1b2026, roughness: 0.62 }),
+        yellowMat: new THREE.MeshStandardMaterial({ color: 0xe8ab28, roughness: 0.42 }),
+        glassMat: new THREE.MeshStandardMaterial({ color: 0x172b3b, roughness: 0.06, metalness: 0.45, transparent: true, opacity: 0.34 }),
+        cabGlassMat: new THREE.MeshStandardMaterial({ color: 0x0c1a28, roughness: 0.06, metalness: 0.55, transparent: true, opacity: 0.78 }),
+        rubberMat: new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.92 }),
+        interiorWallMat: new THREE.MeshStandardMaterial({ color: 0xe6e1d6, roughness: 0.66 }),
+        runnerMat: new THREE.MeshStandardMaterial({ color: 0x872222, roughness: 0.82 }),
+        floorMat: new THREE.MeshStandardMaterial({ color: 0x4b4844, roughness: 0.85 }),
+        roofSilver: new THREE.MeshStandardMaterial({ color: 0x9aa2aa, roughness: 0.42, metalness: 0.45 }),
+        seatCushionMat: new THREE.MeshStandardMaterial({ color: 0x205d8f, roughness: 0.72 }),
+        headRestMat: new THREE.MeshStandardMaterial({ color: 0xedeff2, roughness: 0.78 }),
+        warmCeilingMat: new THREE.MeshStandardMaterial({ color: 0xfff3d9, emissive: 0xffdf99, emissiveIntensity: 0.95 }),
+        woodMat: new THREE.MeshStandardMaterial({ color: 0x7a4e2b, roughness: 0.65 }),
+        curtainMat: new THREE.MeshStandardMaterial({ color: 0x7a212b, roughness: 0.85 }),
+        brassMat: new THREE.MeshStandardMaterial({ color: 0xd9a83e, metalness: 0.88, roughness: 0.24 }),
+        gaugeMat: new THREE.MeshStandardMaterial({ color: 0x0f2d38, emissive: 0x2fd8c8, emissiveIntensity: 1.4 }),
+        pantoInsMat: new THREE.MeshStandardMaterial({ color: 0x7c2d20, roughness: 0.4 }),
+        lampMat: new THREE.MeshStandardMaterial({ color: 0xfff5d6, emissive: 0xffe69a, emissiveIntensity: 3.0 }),
+      };
+    }
+    const sm = this._trainSharedMats;
+    const {
+      wheelMat, steelMat, darkMat, yellowMat, glassMat, cabGlassMat,
+      rubberMat, interiorWallMat, runnerMat, floorMat, roofSilver,
+      seatCushionMat, headRestMat, warmCeilingMat, woodMat, curtainMat,
+      brassMat, gaugeMat, pantoInsMat, lampMat,
+    } = sm;
+    const locoTex = makeCorrugatedMetalTex();
+    const coachTex = locoTex;
     const locoMat = new THREE.MeshStandardMaterial({ color: spec.locoCol, map: locoTex, roughness: 0.30, metalness: 0.42 });
     const stripeMat = new THREE.MeshStandardMaterial({ color: spec.stripeCol, roughness: 0.38, metalness: 0.12 });
     const coachMat = new THREE.MeshStandardMaterial({ color: spec.coachCol, map: coachTex, roughness: 0.32, metalness: 0.44 });
     const trimMat = new THREE.MeshStandardMaterial({ color: spec.coachTrim, roughness: 0.38, metalness: 0.22 });
-    const yellowMat = new THREE.MeshStandardMaterial({ color: 0xe8ab28, roughness: 0.42 });
-    const glassMat = new THREE.MeshStandardMaterial({ color: 0x172b3b, roughness: 0.06, metalness: 0.45, transparent: true, opacity: 0.34 });
-    const cabGlassMat = new THREE.MeshStandardMaterial({ color: 0x0c1a28, roughness: 0.06, metalness: 0.55, transparent: true, opacity: 0.78 });
-    const rubberMat = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.92 });
-    const interiorWallMat = new THREE.MeshStandardMaterial({ color: 0xe6e1d6, roughness: 0.66 });
-    const runnerMat = new THREE.MeshStandardMaterial({ color: 0x872222, roughness: 0.82 });
-    const floorMat = new THREE.MeshStandardMaterial({ color: 0x4b4844, roughness: 0.85 });
-    const roofSilver = new THREE.MeshStandardMaterial({ color: 0x9aa2aa, roughness: 0.42, metalness: 0.45 });
-    const seatCushionMat = new THREE.MeshStandardMaterial({ color: 0x205d8f, roughness: 0.72 });
-    const headRestMat = new THREE.MeshStandardMaterial({ color: 0xedeff2, roughness: 0.78 });
-    const warmCeilingMat = new THREE.MeshStandardMaterial({ color: 0xfff3d9, emissive: 0xffdf99, emissiveIntensity: 0.95 });
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x7a4e2b, roughness: 0.65 });
-    const curtainMat = new THREE.MeshStandardMaterial({ color: 0x7a212b, roughness: 0.85 });
 
     const units = [];
     const trainWheels = [];
@@ -821,6 +887,8 @@ export class ChandilTrainSystem {
     };
 
     // --- UNIT 0: Photorealistic WAP-7 / WDP-4 Locomotive with Beveled Aerodynamic Cab Noses ---
+    const locoWheelStart = trainWheels.length;
+    const locoFanStart = trainFans.length;
     const loco = new THREE.Group();
     const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.88, 0.42, 13.8), darkMat);
     chassis.position.y = 0.78;
@@ -855,7 +923,6 @@ export class ChandilTrainSystem {
     }
 
     // Authentic Rooftop Triple-Chime Brass Air Horns + Cab Pilot Console Interiors!
-    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd9a83e, metalness: 0.88, roughness: 0.24 });
     for (const dir of [1, -1]) {
       for (const hx of [-0.22, 0, 0.22]) {
         const horn = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.028, 0.46 - Math.abs(hx) * 0.4, 8), brassMat);
@@ -866,7 +933,6 @@ export class ChandilTrainSystem {
       // Illuminated Cab Desk & Pilot Seats visible behind windshield
       const desk = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.34, 0.46), darkMat);
       desk.position.set(0, 2.34, dir * 5.75);
-      const gaugeMat = new THREE.MeshStandardMaterial({ color: 0x0f2d38, emissive: 0x2fd8c8, emissiveIntensity: 1.4 });
       const gauge = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.10, 0.20), gaugeMat);
       gauge.position.set(0, 2.52, dir * 5.78);
       for (const sx of [-0.62, 0.62]) {
@@ -914,21 +980,15 @@ export class ChandilTrainSystem {
       }
     }
 
-    const boardTex = makeTrainPlateTexture(spec.number, spec.name.toUpperCase(), '#0f1d32', '#ffd85c');
-    if (boardTex) {
-      const boardMat = new THREE.MeshStandardMaterial({ map: boardTex, roughness: 0.42 });
-      for (const sx of [-1.43, 1.43]) {
-        const p = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.62), boardMat);
-        p.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
-        p.position.set(sx, 1.94, 0);
-        loco.add(p);
-      }
-      const fb = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 0.34), boardMat);
-      fb.position.set(0, 2.12, 6.76);
-      loco.add(fb);
+    for (const sx of [-1.43, 1.43]) {
+      const p = createAtlasSignMesh(2.8, 0.62, spec.number, '#0f1d32', '#ffd85c', spec.name.toUpperCase(), false, sx > 0 ? Math.PI / 2 : -Math.PI / 2);
+      p.position.set(sx, 1.94, 0);
+      loco.add(p);
     }
+    const fb = createAtlasSignMesh(1.15, 0.34, spec.number, '#0f1d32', '#ffd85c', spec.name.toUpperCase(), false, 0);
+    fb.position.set(0, 2.12, 6.76);
+    loco.add(fb);
 
-    const pantoInsMat = new THREE.MeshStandardMaterial({ color: 0x7c2d20, roughness: 0.4 });
     for (const pz of [-3.4, 3.4]) {
       for (const sx of [-0.58, 0.58]) {
         const ins = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.24, 6), pantoInsMat);
@@ -949,7 +1009,6 @@ export class ChandilTrainSystem {
     const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.24, 0.40, 8), darkMat);
     exhaust.position.set(0, 3.64, -0.5);
 
-    const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff5d6, emissive: 0xffe69a, emissiveIntensity: 3.0 });
     const headlampMain = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.16, 10), lampMat);
     headlampMain.rotation.x = Math.PI / 2;
     headlampMain.position.set(0, 3.16, 6.26);
@@ -975,13 +1034,18 @@ export class ChandilTrainSystem {
     loco.add(chassis, fuelTank, body, stripe, roof, exhaust, headlampMain, cowCatcher, rearBellow);
     addBuffersAndCoupler(loco, 6.85, -6.85);
     addBogieWheels(loco, [-4.4, -3.0, 3.0, 4.4]);
+    mergeStaticSubtree(loco, new Set([
+      ...trainWheels.slice(locoWheelStart),
+      ...trainFans.slice(locoFanStart),
+    ]));
     this.scene.add(loco);
     units.push({ group: loco, offset: 0, isLoco: true, length: 13.6 });
 
     // --- UNITS 1..3: Batched Corrugated LHB Coaches + Air Tanks + HVAC Pods + Walk-Through Interiors ---
-    const plateMatCache = new Map();
     for (let c = 1; c <= 3; c++) {
       const cg = new THREE.Group();
+      const cgFanStart = this.ceilingFans.length;
+      const cgDoorStart = this.doorLeaves.length;
       pushStatic(darkMat, bGeo(2.90, 0.36, 13.2, 0, 0.72, 0));
       pushStatic(darkMat, bGeo(2.05, 0.44, 3.5, 0, 0.42, 0));
       for (const sx of [-1.02, 1.02]) {
@@ -1013,12 +1077,6 @@ export class ChandilTrainSystem {
       }
 
       const cLabel = c === 1 ? 'B1 • 3AC' : c === 2 ? 'B2 • 3AC' : 'S1 • CHAIR CAR';
-      const cPlateTex = makeTrainPlateTexture(`${spec.number} • ${cLabel}`, spec.name.toUpperCase(), '#102136', '#ffd85c');
-      let cPlateMat = null;
-      if (cPlateTex) {
-        cPlateMat = plateMatCache.get(cPlateTex) || new THREE.MeshStandardMaterial({ map: cPlateTex, roughness: 0.42 });
-        plateMatCache.set(cPlateTex, cPlateMat);
-      }
 
       for (const sx of [-1.39, 1.39]) {
         pushStatic(coachMat, bGeo(0.12, 0.96, 8.2, sx, 1.38, 0));
@@ -1037,12 +1095,9 @@ export class ChandilTrainSystem {
           pushStatic(steelMat, bGeo(0.13, 0.035, 1.62, sx, 2.48, wz));
           pushStatic(curtainMat, bGeo(0.06, 0.82, 0.20, sx * 0.94, 2.33, wz - 0.68));
         }
-        if (cPlateMat) {
-          const cp = new THREE.Mesh(new THREE.PlaneGeometry(2.35, 0.38), cPlateMat);
-          cp.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
-          cp.position.set(sx > 0 ? sx + 0.08 : sx - 0.08, 1.46, 0);
-          cg.add(cp);
-        }
+        const cp = createAtlasSignMesh(2.35, 0.38, `${spec.number} • ${cLabel}`, '#102136', '#ffd85c', spec.name.toUpperCase(), false, sx > 0 ? Math.PI / 2 : -Math.PI / 2);
+        cp.position.set(sx > 0 ? sx + 0.08 : sx - 0.08, 1.46, 0);
+        cg.add(cp);
         for (const pz of [-3.98, -2.0, 0, 2.0, 3.98]) {
           pushStatic(coachMat, bGeo(0.13, 0.96, 0.34, sx, 2.32, pz));
         }
@@ -1112,6 +1167,10 @@ export class ChandilTrainSystem {
       addBuffersAndCoupler(cg, 6.65, -6.65, true);
       addBogieWheels(cg, [-4.3, -2.9, 2.9, 4.3], true);
       flushUnitBatch(cg);
+      mergeStaticSubtree(cg, new Set([
+        ...this.ceilingFans.slice(cgFanStart),
+        ...this.doorLeaves.slice(cgDoorStart).map((d) => d.mesh),
+      ]));
       this.scene.add(cg);
       units.push({ group: cg, offset: -c * 14.0, isLoco: false, length: 13.2 });
     }
@@ -1213,6 +1272,25 @@ export class ChandilTrainSystem {
 
   update(dt, playerPos, sound, hud, particles = null) {
     dt = Math.max(0, Number.isFinite(dt) ? dt : 0);
+    if (this._trackCells && playerPos) {
+      for (let i = 0; i < this._trackCells.length; i++) {
+        const c = this._trackCells[i];
+        const dx = playerPos.x - c.cx;
+        const dz = playerPos.z - c.cz;
+        const dSq = dx * dx + dz * dz;
+        const showCell = dSq < 310 * 310;
+        c.group.visible = showCell;
+        if (showCell && c.wireMesh) c.wireMesh.visible = dSq < 225 * 225;
+      }
+    }
+    if (this._signalGroups && playerPos) {
+      for (let i = 0; i < this._signalGroups.length; i++) {
+        const sg = this._signalGroups[i];
+        const dx = playerPos.x - sg.x;
+        const dz = playerPos.z - sg.z;
+        sg.group.visible = (dx * dx + dz * dz) < 230 * 230;
+      }
+    }
     let nearStationDist = 999;
     let nearestStation = null;
     if (playerPos) {
@@ -1376,7 +1454,7 @@ export class ChandilTrainSystem {
         const unitS = (tObj.sDist + tObj.dir * unit.offset + tObj.trackLen) % tObj.trackLen;
         const midP = this.sampleTrackPose(unitS, tObj.trackIdx);
         unit.group.position.set(midP.x, midP.y, midP.z);
-        const unitVisible = onThisTrain || !playerPos || Math.hypot(midP.x - playerPos.x, midP.z - playerPos.z) < 215;
+        const unitVisible = onThisTrain || !playerPos || Math.hypot(midP.x - playerPos.x, midP.z - playerPos.z) < 140;
         if (unit.group.visible !== unitVisible) unit.group.visible = unitVisible;
         if (unitVisible) {
           anyUnitVisible = true;

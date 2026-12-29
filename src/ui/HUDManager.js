@@ -70,9 +70,31 @@ export class HUDManager {
     if (this.btnRideExit) this.btnRideExit.onclick = () => this._onRideExit?.();
     this.vehName = document.getElementById('veh-name');
     this.vehSpeed = document.getElementById('veh-speed');
+    this.vehGearBadge = document.getElementById('veh-gear-badge');
+    this.vehRpmWrap = document.getElementById('veh-rpm-wrap');
+    this.vehRpmLeds = this.vehRpmWrap ? Array.from(this.vehRpmWrap.querySelectorAll('.veh-rpm-led')) : [];
     this.vehAltWrap = document.getElementById('veh-alt-wrap');
     this.vehAlt = document.getElementById('veh-alt');
     this.vehHpFill = document.getElementById('veh-hp-fill');
+    this.vehBoostWrap = document.getElementById('veh-boost-wrap');
+    this.vehBoostBar = document.getElementById('veh-boost-bar');
+    this.vehBoostPct = document.getElementById('veh-boost-pct');
+    this.speedLinesCanvas = document.getElementById('speed-lines-canvas');
+    this.slCtx = this.speedLinesCanvas ? this.speedLinesCanvas.getContext('2d') : null;
+    this._slVisible = false;
+    this._slSteerSmooth = 0;
+    this._speedStreaks = Array.from({ length: 54 }, (_, i) => {
+      const layer = i % 3;
+      return {
+        layer,
+        angle: ((i / 54) * Math.PI * 2) + ((i % 5) - 2) * 0.025,
+        phase: (i * 0.29) % 1,
+        speed: layer === 0 ? (2.3 + (i % 4) * 0.32) : layer === 1 ? (1.7 + (i % 4) * 0.28) : (1.25 + (i % 4) * 0.22),
+        lenScale: layer === 0 ? 0.68 : layer === 1 ? 0.95 : 1.32,
+        width: layer === 0 ? (0.8 + (i % 2) * 0.25) : layer === 1 ? (1.15 + (i % 2) * 0.3) : (1.6 + (i % 2) * 0.4),
+        alphaMul: layer === 0 ? 1.0 : layer === 1 ? 0.78 : 0.56,
+      };
+    });
 
     this.stealthPanel = document.getElementById('stealth-panel');
     this.noiseFill = document.getElementById('noise-fill');
@@ -233,6 +255,9 @@ export class HUDManager {
   updateVehicleHUD(vehicle, scubaState = null) {
     if (!vehicle) {
       this.vehicleHud.classList.add('hidden');
+      if (this.vehBoostWrap) this.vehBoostWrap.classList.add('hidden');
+      if (this.vehGearBadge) this.vehGearBadge.classList.add('hidden');
+      if (this.vehRpmWrap) this.vehRpmWrap.classList.add('hidden');
       if (scubaState && scubaState.inWater) {
         this.vehicleHint.classList.remove('hidden');
         const depth = Math.max(0, ((scubaState.waterLevel ?? 14.5) - scubaState.y)).toFixed(1);
@@ -244,12 +269,43 @@ export class HUDManager {
     }
     this.vehicleHud.classList.remove('hidden');
     this.vehicleHint.classList.remove('hidden');
-    this.vehName.textContent = vehicle.name;
+    const isF1 = vehicle.type === 'f1';
+    const gearText = vehicle.gear ? (typeof vehicle.gear === 'number' ? `G${vehicle.gear}` : `${vehicle.gear}`) : 'N';
+    const gearTag = !isF1 && vehicle.gear ? ` • ${gearText}` : '';
+    this.vehName.textContent = `${vehicle.name}${gearTag}`;
+    if (this.vehGearBadge) {
+      this.vehGearBadge.classList.toggle('hidden', !isF1);
+      if (isF1) this.vehGearBadge.textContent = gearText;
+    }
+    if (this.vehRpmWrap) {
+      this.vehRpmWrap.classList.toggle('hidden', !isF1);
+      if (isF1 && this.vehRpmLeds.length) {
+        const rpmFrac = Math.max(0, Math.min(1, vehicle.rpmNorm ?? 0.2));
+        const lit = Math.round(rpmFrac * this.vehRpmLeds.length);
+        for (let i = 0; i < this.vehRpmLeds.length; i++) {
+          const led = this.vehRpmLeds[i];
+          const on = i < lit;
+          led.className = !on ? 'veh-rpm-led' : (i < 4 ? 'veh-rpm-led on-low' : i < 6 ? 'veh-rpm-led on-mid' : 'veh-rpm-led on-high');
+        }
+      }
+    }
     const kmh = Math.round(Math.abs(vehicle.speed) * 3.6);
     this.vehSpeed.textContent = kmh;
     if (this.vehSpeedBar) {
-      const topKmh = vehicle.type === 'plane' || vehicle.type === 'jet' ? 240 : vehicle.type === 'heli' ? 140 : 120;
+      const topKmh = vehicle.type === 'f1' ? 340 : (vehicle.type === 'plane' || vehicle.type === 'jet') ? 240 : vehicle.type === 'heli' ? 140 : vehicle.type === 'truck' ? 105 : vehicle.type === 'auto' ? 68 : vehicle.type === 'cycle' ? 35 : 160;
       this.vehSpeedBar.style.width = `${Math.min(100, Math.round((kmh / topKmh) * 100))}%`;
+    }
+    if (this.vehBoostWrap) {
+      const isF1 = vehicle.type === 'f1';
+      this.vehBoostWrap.classList.toggle('hidden', !isF1);
+      if (isF1) {
+        const pct = Math.max(0, Math.min(100, Math.round(vehicle.boostMeter ?? 100)));
+        if (this.vehBoostBar) {
+          this.vehBoostBar.style.width = `${pct}%`;
+          this.vehBoostBar.classList.toggle('active', !!(vehicle.isBoosting || vehicle.autoPopActiveTimer > 0));
+        }
+        if (this.vehBoostPct) this.vehBoostPct.textContent = `${pct}%`;
+      }
     }
     const isAir = vehicle.type === 'heli' || vehicle.type === 'plane' || vehicle.type === 'jet' || vehicle.type === 'flight';
     this.vehAltWrap.classList.toggle('hidden', !isAir);
@@ -277,11 +333,80 @@ export class HUDManager {
       this.vehicleHint.textContent = 'TRUCK: [WASD] Drive  •  [SPACE] Air Brake  •  [H] Highway Air Horn  •  [F] Exit';
     } else if (vehicle.type === 'auto') {
       this.vehicleHint.textContent = 'AUTO RICKSHAW: [WASD] Drive  •  [SPACE] Brake  •  [H] Klaxon Horn  •  [F] Exit';
+    } else if (vehicle.type === 'f1') {
+      this.vehicleHint.textContent = '[WASD] Drive  •  [SHIFT] Boost  •  [C] Chase / Wide / T-Cam  •  [SPACE] Brake  •  [H] Horn  •  [F] Exit';
     } else {
       this.vehicleHint.textContent = '[WASD] Drive  •  [SPACE] Brake  •  [H] Horn / Siren  •  [F] Exit';
     }
     this.vehHpFill.style.width = `${Math.max(0, vehicle.hp)}%`;
     this.vehHpFill.style.background = vehicle.hp > 35 ? '#5ca96c' : '#d9483b';
+  }
+
+  updateSpeedStreaks(dt, kmh, isBoosting = false, show = false, steer = 0) {
+    if (!this.speedLinesCanvas || !this.slCtx) return;
+    // Invisible < 65 km/h, alive 110-220 km/h, fierce radial tunnel rush 240-320+ km/h
+    const speedRatio = kmh < 65 ? 0 : Math.min(1, Math.pow((kmh - 65) / 245, 0.92));
+    const intensity = Math.min(1, speedRatio + (isBoosting && kmh > 45 ? 0.24 : 0));
+    if (!show || intensity <= 0.015) {
+      if (this._slVisible) {
+        this._slVisible = false;
+        this.slCtx.clearRect(0, 0, this.speedLinesCanvas.width, this.speedLinesCanvas.height);
+        this.speedLinesCanvas.classList.add('hidden');
+      }
+      return;
+    }
+    if (!this._slVisible) {
+      this._slVisible = true;
+      this.speedLinesCanvas.classList.remove('hidden');
+    }
+    const cw = this.speedLinesCanvas.clientWidth || window.innerWidth || 1280;
+    const ch = this.speedLinesCanvas.clientHeight || window.innerHeight || 720;
+    if (this.speedLinesCanvas.width !== cw || this.speedLinesCanvas.height !== ch) {
+      this.speedLinesCanvas.width = cw;
+      this.speedLinesCanvas.height = ch;
+    }
+    const ctx = this.slCtx;
+    ctx.clearRect(0, 0, cw, ch);
+
+    // Subtle steering-shifted vanishing point while keeping center ~56% crystal clear
+    this._slSteerSmooth += (steer - this._slSteerSmooth) * Math.min(1, dt * 8);
+    const vx = cw * (0.5 + this._slSteerSmooth * 0.065);
+    const vy = ch * 0.48;
+    const innerMin = Math.min(cw, ch) * 0.35;
+    const outerMax = Math.hypot(cw * 0.5, ch * 0.5) * 1.06;
+    const span = Math.max(40, outerMax - innerMin);
+    ctx.lineCap = 'round';
+    const rgbBase = isBoosting ? '148, 238, 255' : '240, 247, 255';
+    const rgbTip = isBoosting ? '210, 250, 255' : '255, 255, 255';
+
+    for (let i = 0; i < this._speedStreaks.length; i++) {
+      const s = this._speedStreaks[i];
+      s.phase = (s.phase + dt * s.speed * (0.62 + intensity * 1.55)) % 1;
+      const layerOffset = s.layer * 0.045;
+      const r0 = innerMin * (1 + layerOffset) + s.phase * span * (0.62 + s.layer * 0.08);
+      const len = (22 + intensity * 112) * s.lenScale * (0.35 + s.phase * 0.92);
+      const r1 = r0 + len;
+      const cosA = Math.cos(s.angle);
+      const sinA = Math.sin(s.angle);
+      const alpha = intensity * s.alphaMul * (isBoosting ? 0.34 : 0.22) * Math.sin(s.phase * Math.PI);
+      if (alpha <= 0.01) continue;
+
+      const x0 = vx + cosA * r0;
+      const y0 = vy + sinA * r0;
+      const x1 = vx + cosA * r1;
+      const y1 = vy + sinA * r1;
+      const grad = ctx.createLinearGradient(x0, y0, x1, y1);
+      grad.addColorStop(0.0, `rgba(${rgbBase}, 0)`);
+      grad.addColorStop(0.35, `rgba(${rgbBase}, ${(alpha * 0.65).toFixed(3)})`);
+      grad.addColorStop(0.85, `rgba(${rgbTip}, ${alpha.toFixed(3)})`);
+      grad.addColorStop(1.0, `rgba(${rgbTip}, 0)`);
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = s.width * (0.85 + intensity * 0.35);
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+    }
   }
 
   setAmusementRideCallbacks({ onCam, onCenter, onExit } = {}) {
@@ -564,6 +689,7 @@ export class HUDManager {
   toggleWorldMap(force) {
     if (!this.worldMapModal) return false;
     const show = force !== undefined ? force : this.worldMapModal.classList.contains('hidden');
+    if (show) this.toggleRomanceMenu(false);
     this.worldMapModal.classList.toggle('hidden', !show);
     if (show && this._lastWorldMapState) {
       this.drawWorldMap(this._lastWorldMapState);
@@ -594,25 +720,25 @@ export class HUDManager {
   }
 
   _getWorldMapTransform(W, H) {
-    const worldSpanX = 1120; // -560 .. +560
-    const worldSpanZ = 820;  // -410 .. +410
+    const worldSpanX = 1300; // -705 .. +595
+    const worldSpanZ = 1200; // -695 .. +505
     const scale = Math.min(W / worldSpanX, H / worldSpanZ);
-    return { cx: W / 2, cy: H / 2, scale, centerX: -20, centerZ: -10 };
+    return { cx: W / 2, cy: H / 2, scale, centerX: -55, centerZ: -95 };
   }
 
   _ensureStaticMapCache(ctx, trainSys) {
     if (typeof ctx?.drawImage !== 'function' || typeof document?.createElement !== 'function') return null;
     const hasTrack = !!(trainSys?.trackPoints2D?.length > 4);
     if (this._staticMapCache && (this._staticMapHasTrack || !hasTrack)) return this._staticMapCache;
-    const cw = 960;
-    const ch = 900;
+    const cw = 1040;
+    const ch = 1000;
     const canvas = document.createElement('canvas');
     canvas.width = cw;
     canvas.height = ch;
     const sctx = canvas.getContext('2d');
     if (!sctx || typeof sctx.fillRect !== 'function') return null;
     const cScale = 0.72;
-    const minX = -660;
+    const minX = -710;
     const minZ = -780;
     const sx = (wx) => (wx - minX) * cScale;
     const sz = (wz) => (wz - minZ) * cScale;
@@ -714,6 +840,52 @@ export class HUDManager {
     ctx.lineWidth = Math.max(2, 11 * scale);
     traceGhats();
     ctx.stroke();
+
+    // F1-Style Perimeter Mountain Highway Loop + West Y-Junction + East Dam Connector
+    const traceF1Loop = () => {
+      ctx.beginPath();
+      ctx.moveTo(sx(-635), sz(-310));
+      ctx.lineTo(sx(-635), sz(-470));
+      ctx.quadraticCurveTo(sx(-635), sz(-655), sx(-470), sz(-675));
+      ctx.lineTo(sx(255), sz(-675));
+      ctx.quadraticCurveTo(sx(520), sz(-675), sx(520), sz(-500));
+      ctx.lineTo(sx(520), sz(330));
+      ctx.quadraticCurveTo(sx(520), sz(465), sx(310), sz(465));
+      ctx.lineTo(sx(-545), sz(465));
+      ctx.quadraticCurveTo(sx(-635), sz(465), sx(-635), sz(355));
+      ctx.closePath();
+    };
+    ctx.strokeStyle = '#4e5662';
+    ctx.lineWidth = Math.max(4, 24 * scale);
+    traceF1Loop();
+    ctx.stroke();
+    ctx.strokeStyle = '#232830';
+    ctx.lineWidth = Math.max(3, 20 * scale);
+    traceF1Loop();
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.72)';
+    ctx.lineWidth = Math.max(1, 2.2 * scale);
+    ctx.setLineDash([4, 4]);
+    traceF1Loop();
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // West Dam Y-Junction & East Dam Loop Connector
+    ctx.strokeStyle = '#262b33';
+    ctx.lineWidth = Math.max(2.5, 15 * scale);
+    ctx.beginPath();
+    ctx.moveTo(sx(-264), sz(-189));
+    ctx.quadraticCurveTo(sx(-445), sz(-250), sx(-635), sz(-310));
+    ctx.moveTo(sx(280), sz(-140));
+    ctx.quadraticCurveTo(sx(405), sz(-230), sx(520), sz(-310));
+    ctx.stroke();
+
+    // 4 Mountain Highway Tunnels & Start/Finish Gantry
+    drawRect(-286, -675, 108, 25, '#f59e0b');
+    drawRect(195, -675, 114, 25, '#f59e0b');
+    drawRect(520, 95, 25, 114, '#f59e0b');
+    drawRect(-69, 465, 114, 25, '#f59e0b');
+    drawRect(520, -160, 26, 6, '#ef4444');
 
     // Concrete Subarnarekha Overbridges
     for (const bz of [-111, 0, 140, 260, 340]) {
@@ -837,7 +1009,7 @@ export class HUDManager {
     ctx.strokeRect(sx(230) - 43 * scale, sz(240) - 93 * scale, 86 * scale, 186 * scale);
   }
 
-  _renderWorldCartography(ctx, sx, sz, scale, { partnerPos, zones = [], npcs = [], wanted = 0, trainSys = null, playerPos = null } = {}) {
+  _renderWorldCartography(ctx, sx, sz, scale, { partnerPos, zones = [], npcs = [], wanted = 0, trainSys = null, playerPos = null, remotePlayers = null, playerHouses = null } = {}) {
     const cached = this._ensureStaticMapCache(ctx, trainSys);
     if (cached) {
       const ratio = scale / cached.scale;
@@ -919,8 +1091,32 @@ export class HUDManager {
       ctx.fill();
     }
 
-    // Partner Pink Locator
-    if (partnerPos) {
+    // Partner Pink Locator (Couple 2P) + Squad Remote Players & House Markers
+    const squadPlayers = remotePlayers || null;
+    if (playerHouses && squadPlayers && squadPlayers.length >= 0) {
+      for (const h of playerHouses) {
+        if (!h?.housePos) continue;
+        const hx = sx(h.housePos.x);
+        const hz = sz(h.housePos.z);
+        ctx.fillStyle = h.color || '#38bdf8';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.2;
+        ctx.fillRect(hx - 4, hz - 4, 8, 8);
+        ctx.strokeRect(hx - 4, hz - 4, 8, 8);
+      }
+    }
+    if (squadPlayers && squadPlayers.length > 0) {
+      for (const rp of squadPlayers) {
+        if (!rp?.pos) continue;
+        drawCircle(rp.pos.x, rp.pos.z, 11, rp.color || '#ff6896', '#ffffff', 1.1);
+        if (rp.name) {
+          ctx.fillStyle = rp.color || '#ffffff';
+          ctx.font = 'bold 9px "Segoe UI", Arial, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(rp.name, sx(rp.pos.x), sz(rp.pos.z) - 8);
+        }
+      }
+    } else if (partnerPos) {
       drawCircle(partnerPos.x, partnerPos.z, 12, '#ff6896', '#ffffff', 1.1);
     }
 
@@ -938,7 +1134,7 @@ export class HUDManager {
   drawWorldMap(state) {
     if (!this.worldMapCanvas || !this.wmCtx || !state) return;
     this._lastWorldMapState = state;
-    const { playerPos, playerYaw = 0, partnerPos, zones = [], npcs = [], wanted = 0, trainSys = null } = state;
+    const { playerPos, playerYaw = 0, partnerPos, zones = [], npcs = [], wanted = 0, trainSys = null, remotePlayers = null, playerHouses = null } = state;
     const ctx = this.wmCtx;
     const W = this.worldMapCanvas.width;
     const H = this.worldMapCanvas.height;
@@ -960,7 +1156,7 @@ export class HUDManager {
       ctx.beginPath(); ctx.moveTo(0, sz(gz)); ctx.lineTo(W, sz(gz)); ctx.stroke();
     }
 
-    this._renderWorldCartography(ctx, sx, sz, scale, { partnerPos, zones, npcs, wanted, trainSys, playerPos });
+    this._renderWorldCartography(ctx, sx, sz, scale, { partnerPos, zones, npcs, wanted, trainSys, playerPos, remotePlayers, playerHouses });
 
     // Readable Map Labels
     const mapLabels = [
@@ -976,6 +1172,20 @@ export class HUDManager {
       ['AYODHYA RAM MANDIR', 230, 114, '#fed7aa'],
       ['360° AMUSEMENT PARK', 230, 240, '#fde047'],
       ['AQUA WORLD WATER PARK', -242, 14, '#38bdf8'],
+      ['NH-32 MAIN MARKET RD', -18, 0, '#94a3b8'],
+      ['CAMPUS AVE', -95, 140, '#94a3b8'],
+      ['SOUTH TOWN BLVD', -55, 260, '#94a3b8'],
+      ['LAKE RD', -180, -35, '#94a3b8'],
+      ['EASTERN BYPASS', 180, 35, '#94a3b8'],
+      ['AIRPORT EXPWY', 280, -25, '#94a3b8'],
+      ['F1 PERIMETER HWY', -40, -695, '#f87171'],
+      ['NW DAM TUNNEL', -286, -675, '#fbbf24'],
+      ['NE DALMA TUNNEL', 195, -675, '#fbbf24'],
+      ['EAST MTN TUNNEL', 520, 95, '#fbbf24'],
+      ['SOUTH RIDGE TUNNEL', -69, 465, '#fbbf24'],
+      ['START / FINISH', 520, -160, '#f87171'],
+      ['WEST Y-JUNCTION', -255, -198, '#93c5fd'],
+      ['EAST DAM MERGE', 325, -165, '#93c5fd'],
     ];
     ctx.font = 'bold 10px "Segoe UI", Arial, sans-serif';
     ctx.textAlign = 'center';
@@ -1018,15 +1228,32 @@ export class HUDManager {
       this.worldMapPins.innerHTML = '';
       zones.forEach((z) => {
         const d = Math.round(playerPos.distanceTo(z.pos));
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;gap:4px;align-items:center;';
         const btn = document.createElement('button');
         btn.className = 'wm-pin-btn';
+        btn.style.flex = '1';
         btn.innerHTML = `<span>${z.name}</span><strong style="color:#d6a44e;">${d}m</strong>`;
         btn.onclick = () => {
           if (typeof this._onWaypointSelect === 'function') this._onWaypointSelect(z, 'GPS Waypoint');
           if (this.worldMapStatus) this.worldMapStatus.textContent = `📍 GPS Target: ${z.name} (${d}m)`;
           this.drawWorldMap(this._lastWorldMapState);
         };
-        this.worldMapPins.appendChild(btn);
+        const goBtn = document.createElement('button');
+        goBtn.className = 'wm-pin-btn';
+        goBtn.style.cssText = 'width:auto;padding:6px 8px;color:#38bdf8;font-weight:700;';
+        goBtn.textContent = '⚡Go';
+        goBtn.title = `Fast Travel to ${z.name}`;
+        goBtn.onclick = () => {
+          if (typeof window.__chandilTeleport === 'function') {
+            window.__chandilTeleport(z.pos.x, z.pos.z);
+            this.toggleWorldMap(false);
+            this.toast(`⚡ Fast Traveled to ${z.name}`);
+          }
+        };
+        row.appendChild(btn);
+        row.appendChild(goBtn);
+        this.worldMapPins.appendChild(row);
       });
     }
   }
@@ -1109,14 +1336,31 @@ export class HUDManager {
       const d = Math.round(playerPos.distanceTo(z.pos));
       const row = document.createElement('div');
       row.className = 'gps-item';
-      row.innerHTML = `<span>${z.name}</span><span style="color:#d6a44e;font-weight:700;">${d}m</span>`;
-      row.onclick = () => onSelect(z);
+      row.style.cssText = 'display:flex;align-items:center;gap:6px;';
+      const lbl = document.createElement('span');
+      lbl.style.flex = '1';
+      lbl.innerHTML = `${z.name} <span style="color:#d6a44e;font-weight:700;float:right;">${d}m</span>`;
+      lbl.onclick = () => onSelect(z);
+      const goBtn = document.createElement('button');
+      goBtn.className = 'qreply-btn';
+      goBtn.style.cssText = 'padding:3px 7px;font-size:11px;color:#38bdf8;flex-shrink:0;';
+      goBtn.textContent = '⚡Go';
+      goBtn.onclick = (e) => {
+        e.stopPropagation();
+        if (typeof window.__chandilTeleport === 'function') {
+          window.__chandilTeleport(z.pos.x, z.pos.z);
+          this.togglePhone(false);
+          this.toast(`⚡ Fast Traveled to ${z.name}`);
+        }
+      };
+      row.appendChild(lbl);
+      row.appendChild(goBtn);
       this.gpsList.appendChild(row);
     });
   }
 
-  drawMinimap(playerPos, playerYaw, partnerPos, zones, npcs, wanted, trainSys = null) {
-    this._lastWorldMapState = { playerPos, playerYaw, partnerPos, zones, npcs, wanted, trainSys };
+  drawMinimap(playerPos, playerYaw, partnerPos, zones, npcs, wanted, trainSys = null, remotePlayers = null, playerHouses = null) {
+    this._lastWorldMapState = { playerPos, playerYaw, partnerPos, zones, npcs, wanted, trainSys, remotePlayers, playerHouses };
     if (this.isWorldMapOpen()) this.drawWorldMap(this._lastWorldMapState);
 
     const deg = (((Math.round((-playerYaw * 180) / Math.PI) % 360) + 360) % 360);
@@ -1163,7 +1407,7 @@ export class HUDManager {
       ctx.beginPath(); ctx.moveTo(-W, sz(gz)); ctx.lineTo(W, sz(gz)); ctx.stroke();
     }
 
-    this._renderWorldCartography(ctx, sx, sz, scale, { partnerPos, zones, npcs, wanted, trainSys, playerPos });
+    this._renderWorldCartography(ctx, sx, sz, scale, { partnerPos, zones, npcs, wanted, trainSys, playerPos, remotePlayers, playerHouses });
 
     ctx.restore();
 
@@ -1241,5 +1485,23 @@ export class HUDManager {
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+  }
+
+  updateF1Hud(data) {
+    const el = document.getElementById('f1-hud-pill');
+    if (!el) return;
+    if (!data) {
+      el.classList.add('hidden');
+      return;
+    }
+    const fmt = (ms) => {
+      if (!ms || ms <= 0) return '--:--.-';
+      const s = ms / 1000;
+      const m = Math.floor(s / 60);
+      const rem = (s % 60).toFixed(1).padStart(4, '0');
+      return `${String(m).padStart(2, '0')}:${rem}`;
+    };
+    el.classList.remove('hidden');
+    el.textContent = `🏎️ LAP ${data.lap} • ${data.sector} • ${fmt(data.elapsedMs)} • BEST ${fmt(data.bestMs)} • ${data.topKmh || 0} km/h`;
   }
 }

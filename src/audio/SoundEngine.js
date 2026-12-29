@@ -1,4 +1,5 @@
 // Procedural Multi-Layer Web Audio Engine + Spatial Music Playlists (Zero Unintended Leakage)
+import { F1AudioEngine } from './F1AudioEngine.js';
 
 export const DJ_PLAYLIST = [
   { index: 0, number: 1, title: "Jatt Don't Care (Punjabi DJ Remix)", tag: 'PUNJABI', durationLabel: '1:04', file: './audio/dj_track_1.mp3' },
@@ -31,6 +32,7 @@ export class SoundEngine {
     this.sfxBus = null;
     this.noiseBuffer = null;
     this.satCurve = makeSaturationCurve(16);
+    this.f1Audio = new F1AudioEngine();
 
     this.muted = false;
     this.musicMuted = false;
@@ -307,6 +309,9 @@ export class SoundEngine {
       b2 = 0.950 * b2 + white * 0.048;
       data[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + white * 0.35) * 1.45));
     }
+
+    this.f1Audio.init(this.ctx, this.limiter, this.noiseBuffer);
+    this.f1Audio.setMuted(this.muted);
 
     // --- 1. Multi-Oscillator Saturated Engine Synth (Cars, Bikes, Plane Prop Engine) ---
     this.engSubOsc = this.ctx.createOscillator();
@@ -686,12 +691,14 @@ export class SoundEngine {
     if (this.master && this.ctx) {
       this.master.gain.setTargetAtTime(this.muted ? 0 : this.sfxVolume, this.ctx.currentTime, 0.03);
     }
+    this.f1Audio.setMuted(this.muted);
     this._syncAllMusicVolumes();
     return this.muted;
   }
 
   handleVisibilityChange(hidden) {
     if (hidden) {
+      this.f1Audio.stop();
       for (const a of this.djAudioTracks) {
         if (a && !a.paused) { try { a.pause(); } catch (_) {} }
       }
@@ -718,6 +725,7 @@ export class SoundEngine {
     this.stopRamBhajanAudio();
     this._pauseOtherDJTracks(-1);
     this._pauseVenueOtherTracks('wp', -1);
+    this.f1Audio.stop();
     if (this.master && this.ctx) {
       this.master.gain.setValueAtTime(0, this.ctx.currentTime);
     }
@@ -736,6 +744,10 @@ export class SoundEngine {
     const turning = !!extras.turning;
     const airborne = !!extras.airborne;
     const climbing = !!extras.climbing;
+
+    if (vehicleType !== 'f1' && this.f1Audio.active) {
+      this.f1Audio.stop();
+    }
 
     // 1. Engine / Rotor / Prop Mix
     if (!vehicleType || vehicleType === 'cycle') {
@@ -875,32 +887,48 @@ export class SoundEngine {
       this.rotorLfoGain.gain.setTargetAtTime(0, now, 0.06);
       this.turbineGain.gain.setTargetAtTime(0, now, 0.06);
       this.windGain.gain.setTargetAtTime(spd * 0.10, now, 0.08);
+    } else if (vehicleType === 'f1') {
+      // Dedicated procedural F1 multi-harmonic engine + ERS whine + wind rush + gear choreography
+      this.engGain.gain.setTargetAtTime(0, now, 0.04);
+      this.rotorBusGain.gain.setTargetAtTime(0, now, 0.04);
+      this.rotorLfoGain.gain.setTargetAtTime(0, now, 0.04);
+      if (this.heliThumpGain) this.heliThumpGain.gain.setTargetAtTime(0, now, 0.04);
+      this.turbineGain.gain.setTargetAtTime(0, now, 0.04);
+      this.windGain.gain.setTargetAtTime(0, now, 0.04);
+      this.f1Audio.update(dt, extras);
     } else {
-      // Car / SUV / Police Jeep / Heavy Highway Truck
+      // Car / SUV / Police Jeep / Heavy Highway Truck driven by multi-gear simulated RPM
       const isTruck = vehicleType === 'truck';
-      const gearPos = spd < 0.06 ? 0.12 : (spd * (isTruck ? 2.8 : 3.6)) % 1;
-      const rpm = 0.16 + gearPos * 0.58 + spd * 0.34;
+      const rpm = Math.max(0.16, Math.min(1.02, extras.rpmNorm ?? (0.16 + ((spd * 3.4) % 1) * 0.58 + spd * 0.28)));
+      const load = 0.72 + (extras.throttlePedal ?? 0.4) * 0.28;
       const baseF = isTruck ? 24 : (vehicleType === 'suv' || vehicleType === 'police' ? 32 : 38);
-      this.engSubOsc.frequency.setTargetAtTime(baseF + rpm * (isTruck ? 34 : 48), now, 0.05);
-      this.engMainOsc.frequency.setTargetAtTime(baseF * 2 + rpm * (isTruck ? 68 : 96), now, 0.05);
-      this.engHarmOsc.frequency.setTargetAtTime(baseF * 3 + rpm * (isTruck ? 115 : 165), now, 0.05);
-      this.engFilter.frequency.setTargetAtTime((isTruck ? 200 : 260) + rpm * (isTruck ? 620 : 840), now, 0.05);
-      this.engPulseOsc.frequency.setTargetAtTime(isTruck ? 12 + rpm * 16 : 16, now, 0.05);
+      this.engSubOsc.frequency.setTargetAtTime(baseF + rpm * (isTruck ? 38 : 54), now, 0.04);
+      this.engMainOsc.frequency.setTargetAtTime(baseF * 2 + rpm * (isTruck ? 76 : 108), now, 0.04);
+      this.engHarmOsc.frequency.setTargetAtTime(baseF * 3 + rpm * (isTruck ? 128 : 185), now, 0.04);
+      this.engFilter.frequency.setTargetAtTime((isTruck ? 200 : 260) + rpm * (isTruck ? 680 : 920) * load, now, 0.04);
+      this.engPulseOsc.frequency.setTargetAtTime(isTruck ? 12 + rpm * 18 : 16, now, 0.04);
       this.engPulseDepth.gain.setTargetAtTime(isTruck ? 0.18 : 0.06, now, 0.05);
-      this.engGain.gain.setTargetAtTime((isTruck ? 0.28 : 0.20) + rpm * 0.24, now, 0.06);
+      this.engGain.gain.setTargetAtTime(((isTruck ? 0.26 : 0.19) + rpm * 0.24) * load, now, 0.05);
 
       this.rotorBusGain.gain.setTargetAtTime(0, now, 0.06);
       this.rotorLfoGain.gain.setTargetAtTime(0, now, 0.06);
       if (this.heliThumpGain) this.heliThumpGain.gain.setTargetAtTime(0, now, 0.06);
       this.turbineGain.gain.setTargetAtTime(isTruck && spd > 0.3 ? spd * 0.028 : 0, now, 0.08);
-      if (isTruck) this.turbineOsc.frequency.setTargetAtTime(920 + spd * 540, now, 0.08);
+      if (isTruck) this.turbineOsc.frequency.setTargetAtTime(920 + rpm * 580, now, 0.08);
+      if (extras.airBrake && (!this._lastAirBrakeAt || performance.now() - this._lastAirBrakeAt > 950)) {
+        this._lastAirBrakeAt = performance.now();
+        this.playNoiseBurst(0.14, 'highpass', 1900, 0.16);
+      }
       this.windFilter.frequency.setTargetAtTime(300 + spd * 520, now, 0.08);
       this.windGain.gain.setTargetAtTime(spd * 0.10, now, 0.08);
     }
 
-    // 2. Tire Screech on hard braking or high-speed cornering
+    // 2. Tire Screech driven smoothly by slipRatio (drifts, handbrake turns & hard lockup braking)
     const isGroundMotor = vehicleType && vehicleType !== 'cycle' && vehicleType !== 'heli' && (!airborne);
-    const screechAmt = isGroundMotor && spd > 0.35 && (braking || (turning && spd > 0.55)) ? Math.min(0.26, spd * 0.26) : 0;
+    const slip = extras.slipRatio ?? 0;
+    const screechAmt = isGroundMotor && (slip > 0.22 || (spd > 0.35 && (braking || (turning && spd > 0.55))))
+      ? Math.min(0.28, Math.max(slip * 0.26, spd * 0.22))
+      : 0;
     this.screechFilter.frequency.setTargetAtTime(1380 + spd * 240, now, 0.04);
     this.screechGain.gain.setTargetAtTime(screechAmt, now, 0.04);
 
@@ -1014,6 +1042,9 @@ export class SoundEngine {
       this.playTone(54, 0.14, 'sawtooth', 0.32, 62);
       setTimeout(() => this.playTone(60, 0.28, 'sawtooth', 0.36, 48), 150);
       setTimeout(() => this.playNoiseBurst(0.16, 'highpass', 1800, 0.18), 260);
+    } else if (vehicleType === 'f1') {
+      this.playTone(135, 0.12, 'sawtooth', 0.30, 320);
+      setTimeout(() => this.playTone(240, 0.22, 'sawtooth', 0.34, 150), 110);
     } else {
       // Realistic car starter chug-chug-vroom
       this.playTone(75, 0.09, 'sawtooth', 0.26);
@@ -1160,7 +1191,7 @@ export class SoundEngine {
     if (!b.tracks[i]) {
       const track = b.playlist[i];
       const audio = new Audio(track.file);
-      audio.preload = 'auto';
+      audio.preload = 'none';
       audio.loop = false;
       audio.addEventListener('ended', () => this._handleVenueTrackEnded(kind, i));
       audio.addEventListener('error', () => {
@@ -1196,32 +1227,8 @@ export class SoundEngine {
     }
   }
 
-  _warmUpVenueTracks(kind) {
-    if (typeof Audio === 'undefined') return;
-    const b = this._venueBank(kind);
-    for (let i = 0; i < b.playlist.length; i++) {
-      const audio = this._ensureVenueTrackAudio(kind, i);
-      if (!audio) continue;
-      try {
-        audio.muted = true;
-        const p = audio.play();
-        if (p && typeof p.then === 'function') {
-          p.then(() => {
-            if (b.getIndex() !== i || b.getGain() <= 0.008) {
-              audio.pause();
-              audio.currentTime = 0;
-            }
-            audio.muted = false;
-            audio.volume = (b.getIndex() === i && !this.muted && !this.musicMuted)
-              ? Math.min(1, this.musicVolume * b.getGain())
-              : 0;
-          }).catch(() => { audio.muted = false; });
-        } else {
-          audio.muted = false;
-        }
-      } catch (_) {}
-    }
-  }
+  // Lazy on-demand venue streaming — never preloads MP3 assets before player enters the venue
+  _warmUpVenueTracks() {}
 
   _playVenueTrack(kind, index = 0) {
     const b = this._venueBank(kind);
@@ -1802,11 +1809,13 @@ export class SoundEngine {
     });
   }
 
-  warmUpVandeAudio() {
-    if (typeof Audio === 'undefined') return;
+  warmUpVandeAudio() {}
+
+  _ensureVandeAudio() {
+    if (typeof Audio === 'undefined') return null;
     if (!this.vandeAudio) {
       this.vandeAudio = new Audio('./audio/vande_mataram.mp3');
-      this.vandeAudio.preload = 'auto';
+      this.vandeAudio.preload = 'none';
       this.vandeAudio.addEventListener('loadedmetadata', () => {
         if (Number.isFinite(this.vandeAudio.duration) && this.vandeAudio.duration > 10) {
           this.vandeDuration = this.vandeAudio.duration;
@@ -1817,47 +1826,20 @@ export class SoundEngine {
         this.vandeEnded = true;
       });
     }
-    try {
-      this.vandeAudio.muted = true;
-      const p = this.vandeAudio.play();
-      if (p && typeof p.then === 'function') {
-        p.then(() => {
-          if (!this.vandePlaying) {
-            this.vandeAudio.pause();
-            this.vandeAudio.currentTime = 0;
-          }
-          this.vandeAudio.muted = false;
-          this.vandeAudio.volume = this.muted ? 0 : Math.min(1, this.volume);
-        }).catch(() => { this.vandeAudio.muted = false; });
-      } else {
-        this.vandeAudio.muted = false;
-      }
-    } catch (_) {}
+    return this.vandeAudio;
   }
 
   playVandeMataramVerse() {
     this.vandeEnded = false;
     this.vandePlaying = true;
-    if (typeof Audio !== 'undefined') {
-      if (!this.vandeAudio) {
-        this.vandeAudio = new Audio('./audio/vande_mataram.mp3');
-        this.vandeAudio.preload = 'auto';
-        this.vandeAudio.addEventListener('loadedmetadata', () => {
-          if (Number.isFinite(this.vandeAudio.duration) && this.vandeAudio.duration > 10) {
-            this.vandeDuration = this.vandeAudio.duration;
-          }
-        });
-        this.vandeAudio.addEventListener('ended', () => {
-          this.vandePlaying = false;
-          this.vandeEnded = true;
-        });
-      }
+    const audio = this._ensureVandeAudio();
+    if (audio) {
       try {
-        this.vandeAudio.muted = false;
-        this.vandeAudio.pause();
-        this.vandeAudio.currentTime = 0;
-        this.vandeAudio.volume = this.muted ? 0 : Math.min(1, this.volume * this.vandeSpatialGain);
-        const playPromise = this.vandeAudio.play();
+        audio.muted = false;
+        audio.pause();
+        audio.currentTime = 0;
+        audio.volume = this.muted ? 0 : Math.min(1, this.volume * this.vandeSpatialGain);
+        const playPromise = audio.play();
         if (playPromise && typeof playPromise.catch === 'function') playPromise.catch(() => {});
       } catch (_) {}
     }
@@ -1901,32 +1883,13 @@ export class SoundEngine {
     if (typeof Audio === 'undefined') return null;
     if (!this.ramBhajanAudio) {
       this.ramBhajanAudio = new Audio('./audio/ram_bhajan.mp3');
-      this.ramBhajanAudio.preload = 'auto';
+      this.ramBhajanAudio.preload = 'none';
       this.ramBhajanAudio.loop = true;
     }
     return this.ramBhajanAudio;
   }
 
-  warmUpRamBhajanAudio() {
-    const audio = this._ensureRamBhajanAudio();
-    if (!audio) return;
-    try {
-      audio.muted = true;
-      const p = audio.play();
-      if (p && typeof p.then === 'function') {
-        p.then(() => {
-          if (this.ramBhajanSpatialGain <= 0.005) {
-            audio.pause();
-            audio.currentTime = 0;
-          }
-          audio.muted = false;
-          audio.volume = this.muted ? 0 : Math.min(1, this.volume * this.ramBhajanSpatialGain);
-        }).catch(() => { audio.muted = false; });
-      } else {
-        audio.muted = false;
-      }
-    } catch (_) {}
-  }
+  warmUpRamBhajanAudio() {}
 
   updateRamBhajanSpatialAudio(edgeDist = 999) {
     // Strictly audible ONLY inside Ayodhya Shri Ram Mandir & within 32m perimeter! Completely silent elsewhere on the map!
@@ -2046,6 +2009,15 @@ export class SoundEngine {
 
     blast(0, 0.64);
     blast(860, 1.25);
+  }
+
+  playTurboPop() {
+    if (!this.ctx || this.muted) return;
+    const now = performance.now();
+    if (this._lastTurboPop && now - this._lastTurboPop < 280) return;
+    this._lastTurboPop = now;
+    this.playNoiseBurst(0.11, 'bandpass', 420, 0.20, 1.1);
+    this.playTone(95, 0.09, 'triangle', 0.16, 48);
   }
 
   playAirBrakeRelease(attenuation = 1.0) {

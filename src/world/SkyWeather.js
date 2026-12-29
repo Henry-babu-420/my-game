@@ -218,18 +218,18 @@ export class SkyWeather {
             float elev = clamp(d.y, 0.0, 1.0);
 
             // Rayleigh spectral air-mass gradient blending rich azure zenith -> horizon haze (= FogExp2 color)
-            float scatterAir = pow(1.0 - elev, 3.85);
-            vec3 rayleigh = mix(uTopColor, uMidColor, pow(1.0 - elev, 1.25));
+            float scatterAir = pow(max(1.0 - elev, 0.0001), 3.85);
+            vec3 rayleigh = mix(uTopColor, uMidColor, pow(max(1.0 - elev, 0.0001), 1.25));
             vec3 sky = mix(rayleigh, uHorizonColor, scatterAir);
 
             float aboveHoriz = smoothstep(-0.015, 0.055, d.y);
             vec3 sDir = normalize(uSunDir);
-            float mu = max(dot(d, sDir), 0.0);
+            float mu = max(dot(d, sDir), 0.0001);
 
             // Forward Henyey-Greenstein Mie haze around solar azimuth
             float g = 0.58;
             float g2 = g * g;
-            float miePhase = (1.0 - g2) / max(pow(1.0 + g2 - 2.0 * g * mu, 1.5), 0.001);
+            float miePhase = (1.0 - g2) / max(pow(max(1.0 + g2 - 2.0 * g * mu, 0.0001), 1.5), 0.001);
             float mieHaze = (miePhase * 0.055 + pow(mu, 6.0) * 0.13) * uSunGlow * (0.30 + 0.70 * (1.0 - elev));
             vec3 warmSolarTint = mix(vec3(1.0, 0.90, 0.72), vec3(1.0, 0.66, 0.38), uGoldenFactor);
             sky += warmSolarTint * mieHaze * aboveHoriz;
@@ -242,7 +242,7 @@ export class SkyWeather {
             sky += (vec3(2.3, 1.82, 1.18) * sunLimb + vec3(1.5, 1.42, 1.22) * sunCore) * uSunGlow * aboveHoriz;
 
             // Night atmospheric silver moon glow + disc
-            float moonMu = max(dot(d, normalize(uMoonDir)), 0.0);
+            float moonMu = max(dot(d, normalize(uMoonDir)), 0.0001);
             float moonGlow = pow(moonMu, 44.0) * 0.22 * (1.0 - uDayFactor);
             float moonDisc = smoothstep(0.99918, 0.99962, moonMu) * (1.0 - uDayFactor);
             sky += (vec3(0.68, 0.80, 1.0) * moonGlow + vec3(1.42, 1.55, 1.80) * moonDisc) * aboveHoriz;
@@ -541,11 +541,12 @@ export class SkyWeather {
     this._lightRight.normalize();
     this._lightUp.crossVectors(lightDir, this._lightRight).normalize();
 
-    const frustumHalf = Math.abs(this.sunLight.shadow.camera.right) || 46;
-    const texelSize = (2 * frustumHalf) / (this.sunLight.shadow.mapSize.x || 2048);
+    const frustumHalf = Math.abs(this.sunLight.shadow.camera.right) || 75;
+    const mapSize = this.sunLight.shadow.mapSize.x || 2048;
+    const texelSize = (2 * frustumHalf) / mapSize;
     const rx = Math.round((focusX * this._lightRight.x + focusY * this._lightRight.y + focusZ * this._lightRight.z) / texelSize) * texelSize;
     const ry = Math.round((focusX * this._lightUp.x + focusY * this._lightUp.y + focusZ * this._lightUp.z) / texelSize) * texelSize;
-    const rz = focusX * lightDir.x + focusY * lightDir.y + focusZ * lightDir.z;
+    const rz = Math.round((focusX * lightDir.x + focusY * lightDir.y + focusZ * lightDir.z) / texelSize) * texelSize;
 
     const snapX = this._lightRight.x * rx + this._lightUp.x * ry + lightDir.x * rz;
     const snapY = this._lightRight.y * rx + this._lightUp.y * ry + lightDir.y * rz;

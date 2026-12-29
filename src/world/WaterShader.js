@@ -31,6 +31,12 @@ export function createSharedWaterUniforms(textures, sky = null) {
         new THREE.Vector4(9999.0, 9999.0, 0.0, 0.0),
       ],
     },
+    uSwimmers: {
+      value: [
+        new THREE.Vector4(9999.0, 9999.0, 0.0, 0.0),
+        new THREE.Vector4(9999.0, 9999.0, 0.0, 0.0),
+      ],
+    },
   };
 }
 
@@ -92,17 +98,24 @@ float waterFoamFbm(vec2 p, float t) {
   return smoothstep(0.42, 0.82, n);
 }
 
-// Samples waterNormalTex across 2 smooth gentle cross-angled octaves (calm coastal ripple)
-vec2 sampleMultiDirNormalXZ(sampler2D nMap, vec2 xz, float t, float flowZ, float strength) {
-  vec2 uv1 = (mat2(0.9205, -0.3907, 0.3907, 0.9205) * xz) * 0.068 + vec2(0.022, 0.015 + flowZ * 0.24) * t;
-  vec2 uv2 = (mat2(0.3584, 0.9336, -0.9336, 0.3584) * xz) * 0.158 + vec2(-0.028, 0.022 + flowZ * 0.19) * t;
+// Samples waterNormalTex across 3 non-axis-aligned rotated octaves with non-harmonic scales
+vec2 sampleMultiDirNormalXZ(sampler2D nMap, vec2 xz, float t, float flowZ, float strength, float camDist) {
+  float distFade = exp(-camDist * 0.0085);
+  float fineFade = exp(-camDist * 0.018);
+
+  // Rotations: 23 deg, 67 deg, 112 deg
+  vec2 uv1 = (mat2(0.9205, -0.3907, 0.3907, 0.9205) * xz) * 0.043 + vec2(0.019, 0.013 + flowZ * 0.21) * t;
+  vec2 uv2 = (mat2(0.3907, -0.9205, 0.9205, 0.3907) * xz) * 0.107 + vec2(-0.023, 0.017 + flowZ * 0.16) * t;
+  vec2 uv3 = (mat2(-0.3746, -0.9272, 0.9272, -0.3746) * xz) * 0.213 + vec2(0.014, -0.029 + flowZ * 0.12) * t;
 
   vec2 n1 = texture2D(nMap, uv1).xy * 2.0 - 1.0;
   vec2 n2 = texture2D(nMap, uv2).xy * 2.0 - 1.0;
+  vec2 n3 = texture2D(nMap, uv3).xy * 2.0 - 1.0;
 
   vec2 r1 = mat2(0.9205, 0.3907, -0.3907, 0.9205) * n1;
-  vec2 r2 = mat2(0.3584, -0.9336, 0.9336, 0.3584) * n2;
-  return (r1 * 0.56 + r2 * 0.44) * strength * 0.78;
+  vec2 r2 = mat2(0.3907, 0.9205, -0.9205, 0.3907) * n2;
+  vec2 r3 = mat2(-0.3746, 0.9272, -0.9272, -0.3746) * n3;
+  return (r1 * 0.48 * distFade + r2 * 0.34 * distFade + r3 * 0.24 * fineFade) * strength * 0.68;
 }
 
 // Analytic Rayleigh/Mie Sky + Surrounding Chandil Hills reflection
@@ -133,7 +146,7 @@ vec3 sampleSkyAndHillReflection(
   skyCol = mix(skyCol, cloudTint, cloudMask * 0.44);
 
   // Solar aureole glow
-  float sunCos = max(dot(dir, normalize(sunDir)), 0.0);
+  float sunCos = max(dot(dir, normalize(sunDir)), 0.0001);
   vec3 sunHalo = mix(vec3(1.0, 0.88, 0.65), vec3(1.0, 0.55, 0.25), goldenFactor);
   skyCol += sunHalo * (pow(sunCos, 10.0) * 0.22 + pow(sunCos, 120.0) * 0.85) * dayFactor;
 
@@ -177,6 +190,7 @@ export function createOpenWaterMaterial(mode, sharedUniforms, opts = {}) {
         uDayFactor: sharedUniforms.uDayFactor,
         uGoldenFactor: sharedUniforms.uGoldenFactor,
         uBoatStates: sharedUniforms.uBoatStates,
+        uSwimmers: sharedUniforms.uSwimmers,
         uMode: { value: mode },
         uFlowSpeed: { value: flowSpeed },
         uWaveAmp: { value: waveAmp },
@@ -244,6 +258,7 @@ export function createOpenWaterMaterial(mode, sharedUniforms, opts = {}) {
       uniform float uDayFactor;
       uniform float uGoldenFactor;
       uniform vec4 uBoatStates[4];
+      uniform vec4 uSwimmers[2];
       uniform int uMode;
       uniform float uFlowSpeed;
       uniform float uNormalStrength;
@@ -266,14 +281,33 @@ export function createOpenWaterMaterial(mode, sharedUniforms, opts = {}) {
         float fNoise = 0.0;
         float fineNoise = 0.5;
 
-        // 1. Multi-directional animated ripple normals
-        vec2 pertXZ = sampleMultiDirNormalXZ(uNormalMap, xz, t, uFlowSpeed, uNormalStrength);
+        // 1. Multi-directional animated ripple normals with distance fading (zero horizon banding!)
+        float camDist = length(cameraPosition - vWorldPos);
+        vec2 pertXZ = sampleMultiDirNormalXZ(uNormalMap, xz, t, uFlowSpeed, uNormalStrength, camDist);
 
         // Extra turbulent wake & shore disturbance evaluated lazily near shorelines & boats
         float extraFoam = 0.0;
         float shoreDepth = 6.0;
         float shoreFoam = 0.0;
         float pierFoam = 0.0;
+
+        // Interactive concentric swimmer ripples + waterline foam collar (player & partner)
+        for (int si = 0; si < 2; si++) {
+          vec4 sw = uSwimmers[si];
+          if (sw.w > 0.5) {
+            vec2 sRel = xz - sw.xy;
+            float sDist = length(sRel);
+            if (sDist < 6.0) {
+              vec2 sDir = sDist > 0.02 ? (sRel / sDist) : vec2(0.0, 1.0);
+              float actScale = 0.38 + 0.62 * clamp(sw.z / 4.5, 0.0, 1.0);
+              float ringWave = sin(sDist * 7.5 - t * 6.2) * exp(-sDist * 0.62) * actScale;
+              pertXZ += sDir * ringWave * 0.24;
+              float collar = smoothstep(0.72, 0.16, sDist) * (0.45 + 0.55 * sin(sDist * 11.0 - t * 4.5));
+              float crest = max(0.0, ringWave) * 0.32 * smoothstep(5.5, 0.4, sDist);
+              extraFoam = max(extraFoam, max(collar * 0.55, crest));
+            }
+          }
+        }
 
         if (uMode == 0) {
           // --- CHANDIL DAM RESERVOIR BATHYMETRY & SHORE CONTACT ---
@@ -417,48 +451,61 @@ export function createOpenWaterMaterial(mode, sharedUniforms, opts = {}) {
           }
         }
 
-        vec3 N = normalize(vWaveNormal + vec3(pertXZ.x, 0.0, pertXZ.y));
+        vec3 waveN = normalize(mix(vec3(0.0, 1.0, 0.0), vWaveNormal, exp(-camDist * 0.0055)));
+        vec3 N = normalize(waveN + vec3(pertXZ.x, 0.0, pertXZ.y));
         vec3 V = normalize(cameraPosition - vWorldPos);
         float NdotV = clamp(dot(N, V), 0.02, 1.0);
 
-        // 2. Beer-Lambert Depth Color Absorption (bright coastal turquoise -> vibrant emerald-teal!)
-        float absorb = 1.0 - exp(-shoreDepth * 0.46);
-        vec3 shallowTurquoise = mix(vec3(0.025, 0.14, 0.16), vec3(0.11, 0.72, 0.66), uDayFactor);
-        vec3 deepBlueGreen = mix(vec3(0.008, 0.042, 0.068), vec3(0.022, 0.30, 0.36), uDayFactor);
-        vec3 waterBody = mix(shallowTurquoise, deepBlueGreen, absorb);
+        // 2. Beer-Lambert Depth Color Absorption (deep sapphire-jade lake on Dam Reservoir; coastal turquoise in river/basin)
+        float absorb = 1.0 - exp(-shoreDepth * 0.48);
+        float isDam = (uMode == 0) ? 1.0 : 0.0;
+        vec3 shallowCol = mix(
+          mix(vec3(0.015, 0.08, 0.10), vec3(0.09, 0.56, 0.54), uDayFactor),
+          mix(vec3(0.008, 0.032, 0.046), vec3(0.045, 0.24, 0.27), uDayFactor),
+          isDam
+        );
+        vec3 deepCol = mix(
+          mix(vec3(0.005, 0.024, 0.042), vec3(0.018, 0.22, 0.28), uDayFactor),
+          mix(vec3(0.003, 0.012, 0.022), vec3(0.012, 0.105, 0.155), uDayFactor),
+          isDam
+        );
+        float macroDepth = 0.88 + 0.12 * sin(xz.x * 0.031 + cos(xz.y * 0.027) * 1.4);
+        vec3 waterBody = mix(shallowCol, deepCol, clamp(absorb * macroDepth, 0.0, 1.0));
 
-        // Subtle warm golden subsurface scatter during dawn/dusk + aerated turquoise in fast boat wake
-        waterBody += vec3(0.035, 0.022, 0.01) * uGoldenFactor * (1.0 - absorb);
-        waterBody = mix(waterBody, mix(vec3(0.04, 0.19, 0.25), vec3(0.14, 0.78, 0.74), uDayFactor), extraFoam * 0.40);
+        // Subtle warm golden subsurface scatter during dawn/dusk + aerated wake foam tint
+        waterBody += vec3(0.028, 0.018, 0.008) * uGoldenFactor * (1.0 - absorb);
+        waterBody = mix(waterBody, mix(vec3(0.02, 0.08, 0.12), vec3(0.10, 0.52, 0.52), uDayFactor), extraFoam * 0.36);
 
-        // 3. Schlick Fresnel Sky & Chandil Hill Reflections (preserving coastal turquoise vibrancy)
-        float fresnel = clamp(0.02 + 0.96 * pow(1.0 - NdotV, 5.0), 0.025, 0.78);
+        // 3. Schlick Fresnel Sky & Chandil Hill Reflections (properly darkened at Night)
+        float fresnel = clamp(0.02 + 0.96 * pow(max(1.0 - NdotV, 0.0001), 5.0), 0.025, 0.78);
         vec3 R = reflect(-V, N);
         float includeHills = (uMode == 0) ? 1.0 : 0.45;
         vec3 reflCol = sampleSkyAndHillReflection(
           R, uSkyTop, uSkyMid, uHorizonColor, uSunDir, uDayFactor, uGoldenFactor, t, includeHills
         );
-        vec3 col = mix(waterBody, reflCol, fresnel * (0.58 + 0.12 * uDayFactor));
+        float reflScale = mix(0.32, 0.68, uDayFactor);
+        vec3 col = mix(waterBody, reflCol, fresnel * reflScale);
 
-        // 4. Sun & Moon Crisp Specular Glints
+        // 4. Sun & Moon Crisp Specular Glints (softened & distance-attenuated so no rectangular glare bars!)
         vec3 Hsun = normalize(normalize(uSunDir) + V);
-        float sDot = max(dot(N, Hsun), 0.0);
-        float glintTight = pow(sDot, 520.0) * 4.4;
-        float glintBroad = pow(sDot, 68.0) * 0.28;
+        float sDot = max(dot(N, Hsun), 0.0001);
+        float sunSpecFade = mix(0.22, 1.0, exp(-camDist * 0.0055));
+        float glintTight = pow(sDot, 220.0) * 1.35 * sunSpecFade;
+        float glintBroad = pow(sDot, 42.0) * 0.16 * sunSpecFade;
         vec3 sunSpecCol = mix(vec3(1.0, 0.95, 0.84), vec3(1.0, 0.72, 0.42), uGoldenFactor);
         col += sunSpecCol * (glintTight + glintBroad) * smoothstep(0.05, 0.45, uDayFactor);
 
         if (uDayFactor < 0.45) {
           vec3 Hmoon = normalize(normalize(uMoonDir) + V);
-          float mDot = max(dot(N, Hmoon), 0.0);
-          float moonGlint = (pow(mDot, 320.0) * 1.45 + pow(mDot, 38.0) * 0.18) * (1.0 - smoothstep(0.08, 0.45, uDayFactor));
-          col += vec3(0.72, 0.86, 1.0) * moonGlint;
+          float mDot = max(dot(N, Hmoon), 0.0001);
+          float moonGlint = (pow(mDot, 320.0) * 1.15 + pow(mDot, 38.0) * 0.14) * (1.0 - smoothstep(0.08, 0.45, uDayFactor));
+          col += vec3(0.68, 0.82, 1.0) * moonGlint;
         }
 
-        // 5. Composite Shore & Wake Foam
+        // 5. Composite Shore & Wake Foam (properly dimmed at Night)
         float totalFoam = clamp(max(shoreFoam, extraFoam), 0.0, 0.95);
-        vec3 foamLit = mix(vec3(0.32, 0.42, 0.54), vec3(0.92, 0.97, 0.99), uDayFactor);
-        foamLit = mix(foamLit, vec3(1.0, 0.86, 0.74), uGoldenFactor * 0.32);
+        vec3 foamLit = mix(vec3(0.07, 0.10, 0.14), vec3(0.88, 0.94, 0.98), uDayFactor);
+        foamLit = mix(foamLit, vec3(0.98, 0.84, 0.72), uGoldenFactor * 0.30);
         col = mix(col, foamLit, totalFoam);
 
         float finalAlpha = clamp(0.73 + absorb * 0.23 + fresnel * 0.14 + totalFoam * 0.22, 0.76, 0.98);
@@ -639,15 +686,15 @@ export function attachAquaWorldWaterShader(mat, waterShaderUniforms, sharedUnifo
         vec3 wpViewDir = normalize(cameraPosition - vWpWorldPos);
         vec3 wpWorldNrm = gWpWorldN;
         float wpNdotV = max(dot(wpWorldNrm, wpViewDir), 0.04);
-        float wpF = clamp(0.03 + 0.97 * pow(1.0 - wpNdotV, 4.6), 0.03, 0.84);
+        float wpF = clamp(0.03 + 0.97 * pow(max(1.0 - wpNdotV, 0.0001), 4.6), 0.03, 0.84);
         vec3 wpReflDir = reflect(-wpViewDir, wpWorldNrm);
         vec3 wpSkyRefl = sampleSkyAndHillReflection(
           wpReflDir, uSkyTop, uSkyMid, uHorizonColor, uSunDir, uDayFactor, uGoldenFactor, uWaterTime, 0.45
         );
         vec3 wpHalf = normalize(normalize(uSunDir) + wpViewDir);
-        float wpSpec = pow(max(dot(wpWorldNrm, wpHalf), 0.0), 420.0) * 1.95 * smoothstep(0.08, 0.48, uDayFactor);
+        float wpSpec = pow(max(dot(wpWorldNrm, wpHalf), 0.0001), 420.0) * 1.95 * smoothstep(0.08, 0.48, uDayFactor);
 
-        float flowBand = pow(max(0.0, sin(vWpUv.x * 16.0 + sin(vWpUv.y * 3.0 - uWaterTime * 2.6)) * sin(vWpUv.y * 2.4 - uWaterTime * 4.2)), 4.0);
+        float flowBand = pow(max(0.0001, sin(vWpUv.x * 16.0 + sin(vWpUv.y * 3.0 - uWaterTime * 2.6)) * sin(vWpUv.y * 2.4 - uWaterTime * 4.2)), 4.0);
         totalEmissiveRadiance += wpSkyRefl * wpF * (0.28 + 0.14 * uDayFactor);
         totalEmissiveRadiance += vec3(1.0, 0.96, 0.88) * wpSpec;
         totalEmissiveRadiance += vec3(0.88, 0.98, 1.0) * vWpRippleCrest * (0.24 + 0.24 * uDayFactor);

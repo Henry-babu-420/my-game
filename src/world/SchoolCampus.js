@@ -145,8 +145,10 @@ function getSchoolHumanGeos() {
 
   const seatedPantGeo = mergeParts([
     { geo: new THREE.CylinderGeometry(0.125, 0.135, 0.10, 7), sx: 1.06, sz: 0.76, y: -0.01 },
-    { geo: new THREE.CapsuleGeometry(0.058, 0.24, 2, 6), rx: Math.PI / 2, x: -0.085, y: -0.03, z: 0.11 },
-    { geo: new THREE.CapsuleGeometry(0.058, 0.24, 2, 6), rx: Math.PI / 2, x: 0.085, y: -0.03, z: 0.11 },
+    { geo: new THREE.CapsuleGeometry(0.056, 0.23, 2, 6), rx: Math.PI / 2, x: -0.085, y: -0.02, z: 0.10 },
+    { geo: new THREE.CapsuleGeometry(0.056, 0.23, 2, 6), rx: Math.PI / 2, x: 0.085, y: -0.02, z: 0.10 },
+    { geo: new THREE.CapsuleGeometry(0.044, 0.22, 2, 6), x: -0.085, y: -0.17, z: 0.21 },
+    { geo: new THREE.CapsuleGeometry(0.044, 0.22, 2, 6), x: 0.085, y: -0.17, z: 0.21 },
   ], false);
 
   const thighPts = [
@@ -343,42 +345,70 @@ function getConceptForRoom(room, periodNum) {
 
 export { CANTEEN_MENU, ROOM_DEFS, getConceptForRoom };
 
-const CHALKBOARD_TEX_CACHE = new Map();
+const CHALK_ATLAS_W = 2048;
+const CHALK_ATLAS_H = 1024; // 4 cols (512) x 5 rows (204) -> holds all 20 classrooms in 1 texture!
+const CHALK_CELL_W = 512;
+const CHALK_CELL_H = 204;
+const CHALK_DRAW_H = 192;
+let SHARED_CHALK_ATLAS = null;
 
-function makeChalkboardTexture(concept, roomTitle, periodNum) {
-  const key = `${periodNum}|${roomTitle}|${concept.subject}`;
-  if (CHALKBOARD_TEX_CACHE.has(key)) return CHALKBOARD_TEX_CACHE.get(key);
+function ensureChalkAtlas() {
+  if (SHARED_CHALK_ATLAS) return SHARED_CHALK_ATLAS;
+  if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 192;
+  c.width = CHALK_ATLAS_W;
+  c.height = CHALK_ATLAS_H;
   const ctx = c.getContext('2d');
   ctx.fillStyle = '#1b3d2b';
-  ctx.fillRect(0, 0, 512, 192);
+  ctx.fillRect(0, 0, CHALK_ATLAS_W, CHALK_ATLAS_H);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.72 });
+  SHARED_CHALK_ATLAS = { canvas: c, ctx, tex, mat };
+  return SHARED_CHALK_ATLAS;
+}
+
+function paintChalkboardSlot(slotIdx, concept, roomTitle, periodNum) {
+  const atlas = ensureChalkAtlas();
+  if (!atlas) {
+    return { mat: new THREE.MeshStandardMaterial({ color: 0x1b3d2b, roughness: 0.72 }), u0: 0, v0: 0, u1: 1, v1: 1 };
+  }
+  const col = slotIdx % 4;
+  const row = Math.floor(slotIdx / 4);
+  const ox = col * CHALK_CELL_W;
+  const oy = row * CHALK_CELL_H + 6;
+  const ctx = atlas.ctx;
+  ctx.save();
+  ctx.fillStyle = '#1b3d2b';
+  ctx.fillRect(ox, oy - 6, CHALK_CELL_W, CHALK_CELL_H);
   ctx.strokeStyle = '#7c5331';
   ctx.lineWidth = 10;
-  ctx.strokeRect(5, 5, 502, 182);
+  ctx.strokeRect(ox + 5, oy + 5, 502, 182);
 
   ctx.fillStyle = 'rgba(255,255,255,0.05)';
-  ctx.fillRect(28, 44, 456, 126);
+  ctx.fillRect(ox + 28, oy + 44, 456, 126);
 
   ctx.textAlign = 'left';
   ctx.font = 'bold 19px "Segoe UI", Arial, sans-serif';
   ctx.fillStyle = '#f7d86b';
-  ctx.fillText(`P${periodNum} • ${roomTitle.toUpperCase()} • ${concept.subject}`, 22, 38);
+  ctx.fillText(`P${periodNum} • ${roomTitle.toUpperCase()} • ${concept.subject}`, ox + 22, oy + 38, 466);
 
   ctx.fillStyle = '#f0f4ec';
   ctx.font = '18px "Segoe UI", Arial, sans-serif';
-  ctx.fillText(concept.chalkLine1, 22, 82);
-  ctx.fillText(concept.chalkLine2, 22, 118);
+  ctx.fillText(concept.chalkLine1, ox + 22, oy + 82, 466);
+  ctx.fillText(concept.chalkLine2, ox + 22, oy + 118, 466);
 
   ctx.fillStyle = '#9dd9b8';
   ctx.font = 'italic 15px "Segoe UI", Arial, sans-serif';
-  ctx.fillText(`Teacher: ${concept.teacher}`, 22, 158);
+  ctx.fillText(`Teacher: ${concept.teacher}`, ox + 22, oy + 158, 466);
+  ctx.restore();
+  atlas.tex.needsUpdate = true;
 
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  CHALKBOARD_TEX_CACHE.set(key, tex);
-  return tex;
+  const u0 = (ox + 2) / CHALK_ATLAS_W;
+  const u1 = (ox + CHALK_CELL_W - 2) / CHALK_ATLAS_W;
+  const v0 = 1 - (oy + CHALK_DRAW_H - 2) / CHALK_ATLAS_H;
+  const v1 = 1 - (oy + 2) / CHALK_ATLAS_H;
+  return { mat: atlas.mat, u0, v0, u1, v1 };
 }
 
 export class SchoolCampus {
@@ -471,13 +501,19 @@ export class SchoolCampus {
     this._plinthCurbMat = plinthCurbMat;
     this._aoBaseMat = aoBaseMat;
 
+    const aoGeos = [];
     const addWallGroundDetail = (wx, wz, ww, wd, hBase = 0.28) => {
       m.makeBox(ww + 0.14, hBase, wd + 0.14, 0x6f6960, wx, hBase * 0.5, wz, { collide: false, material: plinthCurbMat });
-      const ao = new THREE.Mesh(new THREE.BoxGeometry(ww + 0.45, 0.06, wd + 0.45), aoBaseMat);
-      ao.position.set(wx, 0.032, wz);
-      this.scene.add(ao);
+      const g = new THREE.BoxGeometry(ww + 0.45, 0.06, wd + 0.45);
+      g.translate(wx, 0.032, wz);
+      aoGeos.push(g);
     };
+    this._aoGeos = aoGeos;
     this._addWallGroundDetail = addWallGroundDetail;
+    this.interiorGroup = new THREE.Group();
+    this.interiorGroup.visible = false;
+    this.scene.add(this.interiorGroup);
+    this._interiorVisible = false;
 
     m.makeBox(65, 2.6, 0.8, 0xe5ddd0, -41.5, 1.3, 152, { collide: true, material: plasterWallMat });
     m.makeBox(65, 2.6, 0.8, 0xe5ddd0, 41.5, 1.3, 152, { collide: true, material: plasterWallMat });
@@ -549,10 +585,20 @@ export class SchoolCampus {
     this.buildAssemblyCrowd();
     this.buildTeachersAndSpecialNPCs();
     this.buildCeilingFans();
+    if (this._aoGeos?.length) {
+      const mergedAO = mergeGeometries(this._aoGeos, false);
+      for (const g of this._aoGeos) g.dispose();
+      this._aoGeos.length = 0;
+      if (mergedAO) {
+        const aoMesh = new THREE.Mesh(mergedAO, aoBaseMat);
+        aoMesh.receiveShadow = false;
+        this.scene.add(aoMesh);
+      }
+    }
 
     m.zones.push({ id: 'school', name: 'S.S. +2 High School Courtyard', pos: new THREE.Vector3(0, 0, 174), radius: 16 });
-    m.zones.push({ id: 'school_garden', name: 'College Garden Bench', pos: new THREE.Vector3(28, 0, 170), radius: 6 });
-    m.zones.push({ id: 'school_canteen', name: 'College Canteen', pos: new THREE.Vector3(-56, 0, 170), radius: 12 });
+    m.zones.push({ id: 'school_garden', name: 'S.S. +2 School Garden Bench', pos: new THREE.Vector3(28, 0, 170), radius: 6 });
+    m.zones.push({ id: 'school_canteen', name: 'S.S. +2 School Canteen', pos: new THREE.Vector3(-56, 0, 170), radius: 12 });
     m.zones.push({ id: 'principal_office', name: 'Principal Office (S.S. +2)', pos: new THREE.Vector3(41, 0, 171), radius: 10 });
   }
 
@@ -593,13 +639,11 @@ export class SchoolCampus {
       roughnessMap: m.textures.brickRoughnessTex || null,
       roughness: 1.0,
     }), 0.36, 0.42, 0.85);
-    const sneezeGlassMat = new THREE.MeshPhysicalMaterial({
+    const sneezeGlassMat = new THREE.MeshStandardMaterial({
       color: 0xd6eefc,
-      roughness: 0.04,
-      metalness: 0.08,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.03,
-      ior: 1.5,
+      roughness: 0.06,
+      metalness: 0.14,
+      envMapIntensity: 1.5,
       transparent: true,
       opacity: 0.36,
     });
@@ -643,7 +687,7 @@ export class SchoolCampus {
     for (const pz of [162.7, 165.8, 168.8, 171.7]) {
       m.makeBox(0.06, 0.76, 0.06, 0xd4dde6, -63.48, 1.40, pz, { collide: false, material: steelMat });
     }
-    m.addSign('COLLEGE CANTEEN', 'SAMOSA ₹15 | MAGGI ₹35 | CHAI ₹10 | THALI ₹70', -63.2, 3.2, 169, 9.5, 1.4, Math.PI / 2, '#7d281e');
+    m.addSign('S.S. +2 SCHOOL CANTEEN', 'SAMOSA ₹15 | MAGGI ₹35 | CHAI ₹10 | THALI ₹70', -63.2, 3.2, 169, 9.5, 1.4, Math.PI / 2, '#7d281e');
 
     // Kitchen Equipment: Glowing Samosa Kadhai, Brass Chai Samovar Kettle, Beverage Cooler & Stainless Serving Trays!
     m.makeBox(1.4, 0.9, 2.4, 0x454c54, -66.6, 0.45, 164, { collide: true, material: steelMat }); // Stove
@@ -660,7 +704,7 @@ export class SchoolCampus {
     const flameMat = new THREE.MeshStandardMaterial({ color: 0xff9a2e, emissive: 0xff6200, emissiveIntensity: 1.75 });
     const glow = new THREE.Mesh(new THREE.CylinderGeometry(0.40, 0.40, 0.06, 12), flameMat);
     glow.position.set(-66.6, 0.95, 164);
-    this.scene.add(kadhai, oilBath, glow);
+    this.interiorGroup.add(kadhai, oilBath, glow);
 
     // Brushed Stainless Chai Kettle Counter + Brass/Copper Samovar + Kulhads & Cutting Chai Glasses
     m.makeBox(1.25, 0.92, 2.4, 0xd4dde6, -66.6, 0.46, 173, { collide: true, material: steelMat });
@@ -675,8 +719,12 @@ export class SchoolCampus {
     ], 16);
     const kettle = new THREE.Mesh(kettleGeo, kettleMat);
     kettle.position.set(-66.5, 0.92, 172.7);
-    this.scene.add(kettle);
-    m.makeBox(1.2, 2.2, 1.4, 0x24628c, -66.8, 1.1, 178, { collide: true }); // Cold drink cooler fridge
+    this.interiorGroup.add(kettle);
+    // Textured Beverage Cooler Fridge (dark frame + glass door + glowing interior + shelves)
+    m.makeBox(1.22, 2.22, 1.42, 0x1d2733, -66.8, 1.11, 178, { collide: true, material: darkSteelMat });
+    m.makeBox(0.10, 1.62, 1.16, 0xcbe8f7, -66.16, 1.05, 178, { collide: false, material: sneezeGlassMat });
+    m.makeBox(0.12, 0.34, 1.24, 0x145388, -66.16, 2.02, 178, { collide: false });
+    m.addSign('COLD DRINKS', 'CHILLED SODA • LASSI', -66.08, 2.02, 178, 1.18, 0.28, Math.PI / 2, '#0f3d6e', '#fef08a');
 
     // 5 Elevated Brushed Stainless-Steel Gastronorm Counter Trays with Steaming Samosas, Chutney, Jalebi & Cutting Chai Glasses!
     const trayLipGeo = new THREE.BoxGeometry(0.84, 0.10, 1.24);
@@ -695,20 +743,20 @@ export class SchoolCampus {
       new THREE.MeshStandardMaterial({ color: 0xfff4d4, emissive: 0xffd278, emissiveIntensity: 1.65 })
     );
     cabinetLed.position.set(-63.75, 1.72, 166.5);
-    this.scene.add(cabinetLed);
+    this.interiorGroup.add(cabinetLed);
 
     for (let ti = 0; ti < 5; ti++) {
       const tz = 163.5 + ti * 1.44;
       const pan = new THREE.Mesh(trayLipGeo, steelMat);
       pan.position.set(-63.84, 1.15, tz);
-      this.scene.add(pan);
+      this.interiorGroup.add(pan);
       if (ti < 2) {
         for (let sx = -1; sx <= 1; sx += 2) {
           for (let sz = -0.38; sz <= 0.40; sz += 0.25) {
             const sam = new THREE.Mesh(samosaGeo, samosaMat);
             sam.position.set(-63.84 + sx * 0.16, 1.26, tz + sz);
             sam.rotation.y = (sx + sz) * 0.6;
-            this.scene.add(sam);
+            this.interiorGroup.add(sam);
           }
         }
       } else if (ti === 2) {
@@ -717,7 +765,7 @@ export class SchoolCampus {
           bowl.position.set(-63.84 + bx, 1.23, tz + bz);
           const fill = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.03, 12), cMat);
           fill.position.set(-63.84 + bx, 1.26, tz + bz);
-          this.scene.add(bowl, fill);
+          this.interiorGroup.add(bowl, fill);
         }
       } else {
         for (let k = 0; k < 6; k++) {
@@ -728,7 +776,7 @@ export class SchoolCampus {
             k % 2 === 0 ? kulhadMat : teaGlassMat
           );
           cup.position.set(gx, 1.26, gz);
-          this.scene.add(cup);
+          this.interiorGroup.add(cup);
         }
       }
     }
@@ -752,7 +800,7 @@ export class SchoolCampus {
       for (let p = 0; p < 3; p++) {
         const puff = new THREE.Mesh(steamGeo, steamMat);
         puff.position.set(sx, sy + p * 0.28, sz);
-        this.scene.add(puff);
+        this.interiorGroup.add(puff);
         this.canteenSteamPuffs.push({ mesh: puff, bx: sx, by: sy, bz: sz, phase: p * 2.1 + sz });
       }
     }
@@ -766,7 +814,7 @@ export class SchoolCampus {
       shade.position.set(lx, 3.30, lz);
       const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), warmBulbMat);
       bulb.position.set(lx, 3.24, lz);
-      this.scene.add(shade, bulb);
+      this.interiorGroup.add(shade, bulb);
     }
     this.fanCenters.push([-56, 4.02, 166.5], [-56, 4.02, 175.5], [-48.5, 4.02, 171]);
 
@@ -792,7 +840,7 @@ export class SchoolCampus {
           thali.position.set(tx + px, 0.815, tz);
           const teaCup = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.038, 0.11, 10), kulhadMat);
           teaCup.position.set(tx + px + 0.28, 0.86, tz + 0.16);
-          this.scene.add(thali, teaCup);
+          this.interiorGroup.add(thali, teaCup);
         }
         this.canteenBenchSpots.push({ x: tx, y: 0.44, z: tz + 1.15, yaw: Math.PI });
       }
@@ -810,7 +858,6 @@ export class SchoolCampus {
     }
     const ec = eatPositions.length;
     const hGeos = getSchoolHumanGeos();
-    const faceMat = new THREE.MeshStandardMaterial({ map: getSchoolFaceTex(), roughness: 0.62 });
     const hairMat = new THREE.MeshStandardMaterial({ color: 0x1c1715, roughness: 0.50, metalness: 0.04 });
     const eShirt = new THREE.InstancedMesh(hGeos.seatedShirtGeo, new THREE.MeshStandardMaterial({ roughness: 0.85 }), ec);
     const eHead = new THREE.InstancedMesh(hGeos.headGeo, new THREE.MeshStandardMaterial({ color: 0xc9936c, map: getSchoolFaceTex(), roughness: 0.62 }), ec);
@@ -826,7 +873,10 @@ export class SchoolCampus {
       eHead.setMatrixAt(i, d.matrix);
       eHair.setMatrixAt(i, d.matrix);
     }
-    this.scene.add(eShirt, eHead, eHair);
+    eShirt.receiveShadow = true;
+    eHead.receiveShadow = true;
+    eHair.receiveShadow = true;
+    this.interiorGroup.add(eShirt, eHead, eHair);
   }
 
   buildPrincipalOffice(floorMat) {
@@ -863,7 +913,7 @@ export class SchoolCampus {
     );
     doorGlass.position.set(0, 1.85, 1.78);
     doorPivot.add(doorPanel, doorGlass);
-    this.scene.add(doorPivot);
+    this.interiorGroup.add(doorPivot);
     this.principalDoorPivot = doorPivot;
 
     m.addCollider(44.2, 171.0, 0.8, 3.8, 0, 4.2, 'principal_door_lock');
@@ -876,7 +926,7 @@ export class SchoolCampus {
     const carpet = new THREE.Mesh(new THREE.PlaneGeometry(14, 12), new THREE.MeshStandardMaterial({ color: 0x781e24, roughness: 0.85 }));
     carpet.rotation.x = -Math.PI / 2;
     carpet.position.set(56, 0.035, 171);
-    this.scene.add(carpet);
+    this.interiorGroup.add(carpet);
 
     m.makeBox(2.2, 0.85, 4.6, 0x4f2c17, 59.5, 0.425, 171, { collide: true }); // U-desk main
     m.makeBox(1.4, 0.85, 1.8, 0x4f2c17, 61.5, 0.425, 173.4, { collide: true }); // Return wing
@@ -994,15 +1044,11 @@ export class SchoolCampus {
       new THREE.BoxGeometry(3.08, 0.045, 0.04).translate(0, 0.32, 0.01),
       new THREE.BoxGeometry(3.08, 0.045, 0.04).translate(0, -0.32, 0.01),
     ], false);
-    const winGlassMat = new THREE.MeshPhysicalMaterial({
+    const winGlassMat = new THREE.MeshStandardMaterial({
       color: 0x162b3d,
-      roughness: 0.03,
-      metalness: 0.22,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.02,
-      ior: 1.54,
-      reflectivity: 0.98,
-      envMapIntensity: 2.35,
+      roughness: 0.05,
+      metalness: 0.28,
+      envMapIntensity: 2.2,
     });
     winGlassMat.onBeforeCompile = (shader) => {
       shader.vertexShader = shader.vertexShader
@@ -1087,22 +1133,32 @@ export class SchoolCampus {
       this.fanCenters.push([cx, floorY + 4.1, (r.z0 + r.z1) / 2]);
     }
 
-      const hallLampMat = new THREE.MeshStandardMaterial({ color: 0xfff8e6, emissive: 0xffefc2, emissiveIntensity: 1.05 });
+    const hallLampMat = new THREE.MeshStandardMaterial({ color: 0xfff8e6, emissive: 0xffefc2, emissiveIntensity: 1.05 });
+    const lampGeos = [];
     for (const fy of [4.35, 8.95]) {
       for (let lx = -60; lx <= 60; lx += 15) {
-        const panel = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.08, 0.65), hallLampMat);
-        panel.position.set(lx, fy, 213.0);
-        this.scene.add(panel);
+        const g = new THREE.BoxGeometry(2.4, 0.08, 0.65);
+        g.translate(lx, fy, 213.0);
+        lampGeos.push(g);
       }
       // Two Overhead Tube-Light Fixtures inside every classroom
       for (const r of ROOM_DEFS.filter((rm) => (rm.floor === 0 ? 4.35 : 8.95) === fy)) {
         const rcx = (r.x0 + r.x1) / 2;
         const rcz = (r.z0 + r.z1) / 2;
         for (const ox of [-2.8, 2.8]) {
-          const roomLamp = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.06, 0.14), hallLampMat);
-          roomLamp.position.set(rcx + ox, fy - 0.18, rcz);
-          this.scene.add(roomLamp);
+          const g = new THREE.BoxGeometry(1.4, 0.06, 0.14);
+          g.translate(rcx + ox, fy - 0.18, rcz);
+          lampGeos.push(g);
         }
+      }
+    }
+    if (lampGeos.length) {
+      const mergedLamps = mergeGeometries(lampGeos, false);
+      for (const g of lampGeos) g.dispose();
+      if (mergedLamps) {
+        const lm = new THREE.Mesh(mergedLamps, hallLampMat);
+        lm.receiveShadow = false;
+        this.interiorGroup.add(lm);
       }
     }
   }
@@ -1121,11 +1177,19 @@ export class SchoolCampus {
       const boardRotY = r.row === 'N' ? 0 : Math.PI;
 
       const concept = getConceptForRoom(r, 1);
-      const boardMat = new THREE.MeshStandardMaterial({
-        map: makeChalkboardTexture(concept, r.title, 1),
-        roughness: 0.72,
-      });
-      const boardMesh = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 1.85), boardMat);
+      const slotIdx = this.rooms.length;
+      const slot = paintChalkboardSlot(slotIdx, concept, r.title, 1);
+      const rawBoardGeo = new THREE.PlaneGeometry(5.2, 1.85);
+      const uvAttr = rawBoardGeo.attributes.uv;
+      if (uvAttr) {
+        const du = slot.u1 - slot.u0;
+        const dv = slot.v1 - slot.v0;
+        for (let ui = 0; ui < uvAttr.count; ui++) {
+          uvAttr.setXY(ui, slot.u0 + uvAttr.getX(ui) * du, slot.v0 + uvAttr.getY(ui) * dv);
+        }
+        uvAttr.needsUpdate = true;
+      }
+      const boardMesh = new THREE.Mesh(rawBoardGeo, slot.mat);
       boardMesh.position.set(cx, floorY + 2.05, boardZ);
       boardMesh.rotation.y = boardRotY;
       this.scene.add(boardMesh);
@@ -1255,11 +1319,15 @@ export class SchoolCampus {
       benchInst.setMatrixAt(i, d.matrix);
       benchFrameInst.setMatrixAt(i, d.matrix);
     }
+    deskTopInst.receiveShadow = true;
+    deskFrameInst.receiveShadow = true;
+    benchInst.receiveShadow = true;
+    benchFrameInst.receiveShadow = true;
     this.deskTopInst = deskTopInst;
     this.deskFrameInst = deskFrameInst;
     this.benchInst = benchInst;
     this.benchFrameInst = benchFrameInst;
-    this.scene.add(deskTopInst, deskFrameInst, benchInst, benchFrameInst);
+    this.interiorGroup.add(deskTopInst, deskFrameInst, benchInst, benchFrameInst);
 
     const bookColors = [0x263b54, 0x5c362c, 0x2c4736, 0x3b4048];
     const notebookGeo = mergeGeometries([
@@ -1275,8 +1343,9 @@ export class SchoolCampus {
       bagsMesh.setMatrixAt(i, d.matrix);
       bagsMesh.setColorAt(i, new THREE.Color(bookColors[i % bookColors.length]));
     }
+    bagsMesh.receiveShadow = true;
     this.bagsMesh = bagsMesh;
-    this.scene.add(bagsMesh);
+    this.interiorGroup.add(bagsMesh);
 
     const count = seatStudentTransforms.length;
     const hGeos = getSchoolHumanGeos();
@@ -1294,7 +1363,7 @@ export class SchoolCampus {
       shirtInst.setMatrixAt(i, d.matrix);
       shirtInst.setColorAt(i, new THREE.Color(st.shirt));
 
-      d.position.set(st.x, st.y + 0.44, st.z - Math.sin(st.yaw) * 0.05);
+      d.position.set(st.x, st.y + 0.49, st.z - Math.sin(st.yaw) * 0.05);
       d.updateMatrix();
       pantInst.setMatrixAt(i, d.matrix);
       pantInst.setColorAt(i, new THREE.Color(st.pant));
@@ -1305,8 +1374,12 @@ export class SchoolCampus {
       headInst.setColorAt(i, new THREE.Color(skins[i % skins.length]));
       hairInst.setMatrixAt(i, d.matrix);
     }
+    shirtInst.receiveShadow = true;
+    pantInst.receiveShadow = true;
+    headInst.receiveShadow = true;
+    hairInst.receiveShadow = true;
     this.seatedMeshes = [shirtInst, pantInst, headInst, hairInst];
-    this.scene.add(shirtInst, pantInst, headInst, hairInst);
+    this.interiorGroup.add(shirtInst, pantInst, headInst, hairInst);
   }
 
   buildCeilingFans() {
@@ -1330,7 +1403,7 @@ export class SchoolCampus {
     }
     this.fanHubInst = hubInst;
     this.fanBladesInst = inst;
-    this.scene.add(hubInst, inst);
+    this.interiorGroup.add(hubInst, inst);
     this.updateFans(0);
   }
 
@@ -1375,11 +1448,11 @@ export class SchoolCampus {
     const hGeos = getSchoolHumanGeos();
     const hairSolidMat = getSolidHairCapMaterial(0x1a1513);
     const hairStrandMat = getHairMaterial(0x1a1513);
-    const body = new THREE.InstancedMesh(hGeos.assemblyShirtGeo, new THREE.MeshStandardMaterial({ roughness: 0.86, bumpMap: SHARED_CLOTH_BUMP, bumpScale: 0.005 }), n);
-    const legs = new THREE.InstancedMesh(hGeos.standingLegGeo, new THREE.MeshStandardMaterial({ roughness: 0.90, vertexColors: true, bumpMap: SHARED_CLOTH_BUMP, bumpScale: 0.005 }), n);
-    const head = new THREE.InstancedMesh(hGeos.headGeo, new THREE.MeshStandardMaterial({ map: getSchoolFaceTex(), roughness: 0.62, bumpMap: SHARED_SKIN_BUMP, bumpScale: 0.0012 }), n);
-    const armL = new THREE.InstancedMesh(hGeos.armGeo, new THREE.MeshStandardMaterial({ roughness: 0.64, bumpMap: SHARED_SKIN_BUMP, bumpScale: 0.0012 }), n);
-    const armR = new THREE.InstancedMesh(hGeos.armGeo, new THREE.MeshStandardMaterial({ roughness: 0.64, bumpMap: SHARED_SKIN_BUMP, bumpScale: 0.0012 }), n);
+    const body = new THREE.InstancedMesh(hGeos.assemblyShirtGeo, new THREE.MeshStandardMaterial({ roughness: 0.86 }), n);
+    const legs = new THREE.InstancedMesh(hGeos.standingLegGeo, new THREE.MeshStandardMaterial({ roughness: 0.90, vertexColors: true }), n);
+    const head = new THREE.InstancedMesh(hGeos.headGeo, new THREE.MeshStandardMaterial({ map: getSchoolFaceTex(), roughness: 0.62 }), n);
+    const armL = new THREE.InstancedMesh(hGeos.armGeo, new THREE.MeshStandardMaterial({ roughness: 0.64 }), n);
+    const armR = new THREE.InstancedMesh(hGeos.armGeo, new THREE.MeshStandardMaterial({ roughness: 0.64 }), n);
     const hairB = new THREE.InstancedMesh(hGeos.boyHairGeo, hairSolidMat, Math.max(1, boyCount));
     const hairG = new THREE.InstancedMesh(hGeos.girlHairGeo, hairSolidMat, Math.max(1, girlCount));
     const hairGS = new THREE.InstancedMesh(hGeos.girlStrandGeo, hairStrandMat, Math.max(1, girlCount));
@@ -1393,9 +1466,17 @@ export class SchoolCampus {
       armL.setColorAt(i, skinCol);
       armR.setColorAt(i, skinCol);
     }
+    body.receiveShadow = true;
+    legs.receiveShadow = true;
+    head.receiveShadow = true;
+    armL.receiveShadow = true;
+    armR.receiveShadow = true;
+    hairB.receiveShadow = true;
+    hairG.receiveShadow = true;
+    hairGS.receiveShadow = true;
     this.assemblyMeshes = [body, legs, head, armL, armR, hairB, hairG, hairGS];
     this.updateAssemblyPose(0, 'savdhaan');
-    this.scene.add(body, legs, head, armL, armR, hairB, hairG, hairGS);
+    this.interiorGroup.add(body, legs, head, armL, armR, hairB, hairG, hairGS);
 
     const roles = ['science', 'arts', 'commerce', 'senior910'];
     for (let i = 0; i < 4; i++) {
@@ -1403,7 +1484,7 @@ export class SchoolCampus {
       const rig = new CharacterRig(roles[i], `Stage Leader ${i + 1}`, i % 2 === 1);
       rig.group.position.set(sx, 1.05, 188.2);
       rig.group.rotation.y = Math.PI;
-      this.scene.add(rig.group);
+      this.interiorGroup.add(rig.group);
       this.stageAnchors.push({ id: `stage_leader_${i}`, name: `Stage Leader ${i + 1}`, role: 'student', rig, pos: rig.group.position });
     }
   }
@@ -1475,7 +1556,7 @@ export class SchoolCampus {
       const rig = new CharacterRig(preset, name);
       rig.group.position.copy(pos);
       rig.group.rotation.y = yaw;
-      this.scene.add(rig.group);
+      this.interiorGroup.add(rig.group);
       const item = { id, name, role, rig, pos: rig.group.position, baseYaw: yaw, attentionTimer: 0, inConversation: false, greetCooldown: 0, ...extra };
       this.specialNPCs.push(item);
       return item;
@@ -1516,7 +1597,7 @@ export class SchoolCampus {
       const rig = new CharacterRig(i % 2 === 0 ? 'jeet' : 'riya', c.teacher, false);
       rig.group.position.copy(r.teacherSpot);
       rig.group.rotation.y = r.teacherYaw;
-      this.scene.add(rig.group);
+      this.interiorGroup.add(rig.group);
       this.teachers.push({
         id: `teacher_${r.id}`,
         role: 'teacher',
@@ -1539,8 +1620,7 @@ export class SchoolCampus {
       const room = this.rooms[i];
       const concept = getConceptForRoom(room, periodNum);
       room.concept = concept;
-      room.boardMesh.material.map = makeChalkboardTexture(concept, room.title, periodNum);
-      room.boardMesh.material.needsUpdate = true;
+      paintChalkboardSlot(i, concept, room.title, periodNum);
 
       if (this.teachers[i]) {
         this.teachers[i].concept = concept;
@@ -1682,6 +1762,11 @@ export class SchoolCampus {
     const dxOut = playerPos ? Math.max(0, Math.abs(playerPos.x) - 76) : 999;
     const dzOut = playerPos ? (playerPos.z < 150 ? 150 - playerPos.z : playerPos.z > 250 ? playerPos.z - 250 : 0) : 999;
     const campusEdgeDist = Math.hypot(dxOut, dzOut);
+    if (this.interiorGroup) {
+      const showInt = this._interiorVisible ? campusEdgeDist < 150 : campusEdgeDist < 138;
+      this._interiorVisible = showInt;
+      this.interiorGroup.visible = showInt;
+    }
     const inCampus = campusEdgeDist <= 16.0; // Starts right near College gate (Z>=134) & inside grounds
     const audibleInCampus = campusEdgeDist < 22.0;
 
@@ -1837,6 +1922,9 @@ export class SchoolCampus {
     if (this.seatedMeshes) for (const sm of this.seatedMeshes) sm.visible = wantSeated && nearCampusMesh;
     if (this.bagsMesh) this.bagsMesh.visible = wantBags && nearCampusMesh;
     if (this.assemblyMeshes) for (const am of this.assemblyMeshes) am.visible = wantAssembly && nearCampusMesh;
+    for (let ri = 0; ri < this.rooms.length; ri++) {
+      if (this.rooms[ri].boardMesh) this.rooms[ri].boardMesh.visible = nearCampusMesh;
+    }
 
     for (const a of this.stageAnchors) {
       a.rig.group.visible = this.assemblyActive && nearCampusMesh;

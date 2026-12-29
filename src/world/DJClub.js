@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { createSignTexture } from './Textures.js';
+import { createAtlasSignMesh, createDynamicSignTexture, updateDynamicSignTexture } from './Textures.js';
 import { applyClubFloorShader, applyInteriorParallaxGlass, applyWorldBoxUVs } from './PBRMaps.js';
 
 export const CLUB_CX = -242;
@@ -174,16 +174,14 @@ export function buildVIPDJClub(map) {
     metalness: 0.06,
     envMapIntensity: 0.08,
   });
-  const darkFloorMat = applyClubFloorShader(new THREE.MeshPhysicalMaterial({
+  const darkFloorMat = applyClubFloorShader(new THREE.MeshStandardMaterial({
     color: 0x161c28,
     normalMap: tex.clubTileNormalTex || tex.marbleNormalTex || null,
     normalScale: new THREE.Vector2(0.92, 0.92),
     roughnessMap: tex.clubTileRoughnessTex || tex.marbleRoughnessTex || null,
-    roughness: 0.22,
-    metalness: 0.28,
-    clearcoat: 0.94,
-    clearcoatRoughness: 0.12,
-    envMapIntensity: 1.85,
+    roughness: 0.14,
+    metalness: 0.34,
+    envMapIntensity: 1.9,
   }), clubUniforms, false);
   const chromeMat = new THREE.MeshStandardMaterial({
     color: 0xd8e0ea,
@@ -221,20 +219,15 @@ export function buildVIPDJClub(map) {
     roughness: 0.78,
     metalness: 0.06,
   });
-  const tuftedLeatherMat = applyWorldBoxUVs(new THREE.MeshPhysicalMaterial({
+  const tuftedLeatherMat = applyWorldBoxUVs(new THREE.MeshStandardMaterial({
     color: 0x5c0c20,
     normalMap: tex.tuftedLeatherNormalTex || tex.plasterNormalTex || null,
-    normalScale: new THREE.Vector2(1.55, 1.55),
+    normalScale: new THREE.Vector2(1.15, 1.15),
     roughnessMap: tex.tuftedLeatherRoughnessTex || tex.plasterRoughnessTex || null,
     roughness: 0.44,
     metalness: 0.08,
-    clearcoat: 0.28,
-    clearcoatRoughness: 0.40,
-    sheen: 0.65,
-    sheenRoughness: 0.50,
-    sheenColor: new THREE.Color(0xa63852),
-    envMapIntensity: 1.25,
-  }), 0.42, 0.42);
+    envMapIntensity: 0.85,
+  }), 0.85, 0.85);
   const neonCyanMat = new THREE.MeshStandardMaterial({
     color: 0x22e8ff,
     emissive: 0x00d8ff,
@@ -244,8 +237,8 @@ export function buildVIPDJClub(map) {
   const neonPinkMat = new THREE.MeshStandardMaterial({
     color: 0xff2bb5,
     emissive: 0xff149e,
-    emissiveIntensity: 2.4,
-    roughness: 0.2,
+    emissiveIntensity: 1.15,
+    roughness: 0.24,
   });
   const neonPurpleMat = new THREE.MeshStandardMaterial({
     color: 0x9b4dff,
@@ -253,15 +246,13 @@ export function buildVIPDJClub(map) {
     emissiveIntensity: 2.15,
     roughness: 0.25,
   });
-  const barTopMat = new THREE.MeshPhysicalMaterial({
+  const barTopMat = new THREE.MeshStandardMaterial({
     color: 0x171c26,
     normalMap: tex.clubTileNormalTex || null,
     normalScale: new THREE.Vector2(0.42, 0.42),
     roughnessMap: tex.clubTileRoughnessTex || null,
-    roughness: 0.10,
-    metalness: 0.36,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.06,
+    roughness: 0.08,
+    metalness: 0.40,
     envMapIntensity: 2.0,
   });
 
@@ -337,7 +328,7 @@ export function buildVIPDJClub(map) {
   arenaFloor.rotation.x = -Math.PI / 2;
   arenaFloor.position.set(CLUB_CX, 0.03, 196);
   arenaFloor.receiveShadow = false;
-  scene.add(arenaFloor);
+  clubIntRoot.add(arenaFloor);
 
   // Sunlit Miami / Art-Deco Cream Architectural Materials for Exterior Skyline Facade (keeps inside 100% dark!)
   const creamExtMat = applyWorldBoxUVs(new THREE.MeshStandardMaterial({
@@ -364,17 +355,14 @@ export function buildVIPDJClub(map) {
     opacity: 0.42,
     depthWrite: false,
   });
-  const extGlassMat = applyInteriorParallaxGlass(new THREE.MeshPhysicalMaterial({
+  const extGlassMat = applyInteriorParallaxGlass(new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: tex.corporateGlassTex || null,
     normalMap: tex.corporateGlassNormalTex || null,
     normalScale: new THREE.Vector2(0.7, 0.7),
     roughnessMap: tex.corporateGlassRoughnessTex || null,
-    roughness: 0.08,
-    metalness: 0.14,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.03,
-    reflectivity: 0.98,
+    roughness: 0.06,
+    metalness: 0.22,
     envMapIntensity: 2.35,
     emissive: new THREE.Color(0xffffff),
     emissiveMap: tex.corporateGlassEmissiveTex || null,
@@ -435,14 +423,9 @@ export function buildVIPDJClub(map) {
   addBox(12.0, 2.2, 8.0, -248, 12.1, 194, creamBalconyMat, false, { ext: true }); // Rooftop HVAC penthouse
   for (const ax of [-258, -236, -224]) addBox(1.8, 1.1, 1.4, ax, 11.6, 212, brushedMetalMat, false, { ext: true });
 
-  const cornerClubTex = createSignTexture('CLUB CHANDIL • SKY LOUNGE', '#112238', '#52efff', 'ROOFTOP BAR • LIVE DJ • CROSSROADS PLAZA');
   for (const [sx, sy, sz, sRot] of [[-242, 9.8, 231.45, 0], [-208.35, 9.8, 196, Math.PI / 2]]) {
-    const sMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(16.5, 2.4),
-      new THREE.MeshStandardMaterial({ map: cornerClubTex, emissive: 0x0c243a, emissiveIntensity: 0.48, side: THREE.DoubleSide })
-    );
+    const sMesh = createAtlasSignMesh(16.5, 2.4, 'CLUB CHANDIL • SKY LOUNGE', '#112238', '#52efff', 'ROOFTOP BAR • LIVE DJ • CROSSROADS PLAZA', true, sRot);
     sMesh.position.set(sx, sy, sz);
-    sMesh.rotation.y = sRot;
     clubExtRoot.add(sMesh);
   }
 
@@ -455,34 +438,22 @@ export function buildVIPDJClub(map) {
     addBox(0.28, 9.6, 0.35, nx, 5.0, 161.1, Math.abs(nx) % 28 === 0 ? neonCyanMat : neonPurpleMat, false, { ext: true });
   }
 
-  const clubSignTex = createSignTexture(
-    'CLUB CHANDIL VIP',
-    '#0d061f',
-    '#49f3ff',
-    'LIVE DJ • PYRO & FOG SHOW • DARU BAR'
-  );
-  const clubSign = new THREE.Mesh(
-    new THREE.PlaneGeometry(18.0, 3.2),
-    new THREE.MeshStandardMaterial({ map: clubSignTex, emissive: 0x1a0836, emissiveIntensity: 0.72, side: THREE.DoubleSide })
-  );
+  const clubSign = createAtlasSignMesh(18.0, 3.2, 'CLUB CHANDIL VIP', '#0d061f', '#49f3ff', 'LIVE DJ • PYRO & FOG SHOW • DARU BAR', true, Math.PI);
   clubSign.position.set(CLUB_CX, 7.65, 160.95);
-  clubSign.rotation.y = Math.PI;
   clubExtRoot.add(clubSign);
 
   // 3. Reflective Dark Tiled Dance Floor (Obsidian Tempered Glass Tiles with Variable Roughness & Neon Under-Rim!)
   const gridN = 8;
   const tileSpan = 4.0;
   const tileGeo = new THREE.BoxGeometry(tileSpan - 0.16, 0.045, tileSpan - 0.16);
-  const floorTileMat = applyClubFloorShader(new THREE.MeshPhysicalMaterial({
+  const floorTileMat = applyClubFloorShader(new THREE.MeshStandardMaterial({
     color: 0xffffff,
     normalMap: tex.clubTileNormalTex || tex.marbleNormalTex || null,
-    normalScale: new THREE.Vector2(0.75, 0.75),
+    normalScale: new THREE.Vector2(0.55, 0.55),
     roughnessMap: tex.clubTileRoughnessTex || tex.marbleRoughnessTex || null,
-    roughness: 0.12,
-    metalness: 0.34,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.07,
-    envMapIntensity: 2.05,
+    roughness: 0.24,
+    metalness: 0.22,
+    envMapIntensity: 0.72,
   }), clubUniforms, true);
   const eqCellMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -495,14 +466,11 @@ export function buildVIPDJClub(map) {
       '#include <emissivemap_fragment>\n#ifdef USE_INSTANCING_COLOR\n  totalEmissiveRadiance += diffuseColor.rgb * 1.48;\n#endif'
     );
   };
-  const bottleGlassMat = new THREE.MeshPhysicalMaterial({
+  const bottleGlassMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     roughness: 0.06,
-    metalness: 0.12,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.03,
-    ior: 1.52,
-    envMapIntensity: 2.35,
+    metalness: 0.20,
+    envMapIntensity: 2.25,
   });
   bottleGlassMat.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
@@ -535,7 +503,7 @@ export function buildVIPDJClub(map) {
   if (danceFloorInst.instanceColor) danceFloorInst.instanceColor.needsUpdate = true;
   danceFloorInst.boundingSphere = new THREE.Sphere(new THREE.Vector3(CLUB_CX, 0.06, 188.0), 25.0);
   danceFloorInst.frustumCulled = true;
-  scene.add(danceFloorInst);
+  clubIntRoot.add(danceFloorInst);
 
   // 4. Elevated Central DJ Console Stage (Y=1.85m, Z=211.5..224.5) + Side Stairways + Turntables + Speakers + LED EQ Wall
   addBox(20.0, CLUB_STAGE_Y, 13.0, CLUB_CX, CLUB_STAGE_Y * 0.5, 218.0, darkWallMat, false);
@@ -558,12 +526,12 @@ export function buildVIPDJClub(map) {
   addBox(6.8, 1.15, 1.5, CLUB_CX, CLUB_STAGE_Y + 0.58, 215.2, barTopMat, true);
   addBox(6.9, 0.16, 1.55, CLUB_CX, CLUB_STAGE_Y + 1.16, 215.2, neonCyanMat, false);
   let currentTrackBanner = "1. Jatt Don't Care";
-  const djLedTex = createSignTexture('DJ KABIR LIVE', '#120829', '#ff4ce2', `PLAYING: ${currentTrackBanner}`);
+  const djLedTex = createDynamicSignTexture('DJ KABIR LIVE', '#120829', '#ff4ce2', `PLAYING: ${currentTrackBanner}`);
   const djBoothFrontMat = new THREE.MeshStandardMaterial({
     map: djLedTex,
     emissiveMap: djLedTex,
     emissive: 0xffffff,
-    emissiveIntensity: 0.92,
+    emissiveIntensity: 0.48,
     roughness: 0.28,
     metalness: 0.1,
     side: THREE.DoubleSide,
@@ -574,7 +542,7 @@ export function buildVIPDJClub(map) {
   );
   djBoothFront.position.set(CLUB_CX, CLUB_STAGE_Y + 0.58, 214.42);
   djBoothFront.rotation.y = Math.PI;
-  scene.add(djBoothFront);
+  clubIntRoot.add(djBoothFront);
   // Dual Glowing Jog Platters & Center Mixer Deck
   const vinylJogL = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.08, 18), neonPinkMat);
   vinylJogL.position.set(CLUB_CX - 1.5, CLUB_STAGE_Y + 1.24, 215.2);
@@ -582,7 +550,7 @@ export function buildVIPDJClub(map) {
   vinylJogR.position.set(CLUB_CX + 1.5, CLUB_STAGE_Y + 1.24, 215.2);
   const mixerPad = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.1, 0.9), neonPurpleMat);
   mixerPad.position.set(CLUB_CX, CLUB_STAGE_Y + 1.24, 215.2);
-  scene.add(vinylJogL, vinylJogR, mixerPad);
+  clubIntRoot.add(vinylJogL, vinylJogR, mixerPad);
 
   // Twin Giant Club Line-Array Subwoofer Towers with Pulsing Bass Cones!
   const wooferCones = [];
@@ -593,7 +561,7 @@ export function buildVIPDJClub(map) {
       const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.45, 0.18, 16), sx < 0 ? neonCyanMat : neonPinkMat);
       cone.rotation.x = Math.PI / 2;
       cone.position.set(spkX, wy, 214.76);
-      scene.add(cone);
+      clubIntRoot.add(cone);
       wooferCones.push(cone);
     }
   }
@@ -630,7 +598,7 @@ export function buildVIPDJClub(map) {
   if (eqInst.instanceColor) eqInst.instanceColor.needsUpdate = true;
   eqInst.boundingSphere = new THREE.Sphere(new THREE.Vector3(CLUB_CX, CLUB_STAGE_Y + 3.0, 222.84), 12.5);
   eqInst.frustumCulled = true;
-  scene.add(eqInst);
+  clubIntRoot.add(eqInst);
 
   // 5. Realistic Multi-Layered Pyro Flame Cannons, Rising Embers & Volumetric Cryo Fog System
   const flameTex = createFlameSpriteTexture();
@@ -646,7 +614,7 @@ export function buildVIPDJClub(map) {
 
   const fxRoot = new THREE.Group();
   fxRoot.userData.noSSAO = true;
-  scene.add(fxRoot);
+  clubIntRoot.add(fxRoot);
 
   const nozzleBurnerMat = new THREE.MeshStandardMaterial({
     color: 0xff6a14,
@@ -775,16 +743,18 @@ export function buildVIPDJClub(map) {
   }
   const discoRig = new THREE.Group();
   discoRig.position.set(CLUB_CX, 7.65, 192.0);
+  const mirrorBallGeo = new THREE.IcosahedronGeometry(1.05, 2).toNonIndexed();
+  mirrorBallGeo.computeVertexNormals();
   const mirrorBall = new THREE.Mesh(
-    new THREE.IcosahedronGeometry(1.05, 2),
-    new THREE.MeshPhysicalMaterial({ color: 0xeaf2f8, metalness: 0.96, roughness: 0.08, clearcoat: 1.0, flatShading: true })
+    mirrorBallGeo,
+    new THREE.MeshStandardMaterial({ color: 0xeaf2f8, metalness: 0.96, roughness: 0.08, envMapIntensity: 1.9 })
   );
   const haloRing = new THREE.Mesh(new THREE.TorusGeometry(2.8, 0.11, 10, 32), neonCyanMat);
   haloRing.rotation.x = Math.PI / 2;
   discoRig.add(mirrorBall, haloRing);
   const ballMount = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.2, 8), chromeMat);
   ballMount.position.set(CLUB_CX, 8.8, 192.0);
-  scene.add(discoRig, ballMount);
+  clubIntRoot.add(discoRig, ballMount);
 
   // Acoustic Luxury Diamond Wall Panels + LED Stair Strips Batched into 3 GPU Draw Calls!
   const acousticMat = new THREE.MeshStandardMaterial({ color: 0x160d24, roughness: 0.62, metalness: 0.28 });
@@ -811,9 +781,9 @@ export function buildVIPDJClub(map) {
       cyanTrimParts.push(led);
     }
   }
-  if (acousticParts.length) scene.add(new THREE.Mesh(mergeGeometries(acousticParts, false), acousticMat));
-  if (cyanTrimParts.length) scene.add(new THREE.Mesh(mergeGeometries(cyanTrimParts, false), neonCyanMat));
-  if (pinkTrimParts.length) scene.add(new THREE.Mesh(mergeGeometries(pinkTrimParts, false), neonPinkMat));
+  if (acousticParts.length) clubIntRoot.add(new THREE.Mesh(mergeGeometries(acousticParts, false), acousticMat));
+  if (cyanTrimParts.length) clubIntRoot.add(new THREE.Mesh(mergeGeometries(cyanTrimParts, false), neonCyanMat));
+  if (pinkTrimParts.length) clubIntRoot.add(new THREE.Mesh(mergeGeometries(pinkTrimParts, false), neonPinkMat));
 
   // Moving-Head Fixture Cans + Luminous Aperture Lenses Mounted on Overhead Trusses (Instanced!)
   const beamOrigins = [
@@ -848,7 +818,7 @@ export function buildVIPDJClub(map) {
   if (fixtureLensInst.instanceColor) fixtureLensInst.instanceColor.needsUpdate = true;
   fixtureCanInst.boundingSphere = clubIntBounds;
   fixtureLensInst.boundingSphere = clubIntBounds;
-  scene.add(fixtureCanInst, fixtureLensInst);
+  clubIntRoot.add(fixtureCanInst, fixtureLensInst);
 
   // Soft Additive Volumetric Spotlight Cones (InstancedMesh + Fresnel/Mist Shader, 1 Draw Call!)
   const sharedBeamGeo = new THREE.ConeGeometry(2.85, 11.8, 16, 1, true);
@@ -915,7 +885,7 @@ export function buildVIPDJClub(map) {
   }
   spotBeamInst.instanceMatrix.needsUpdate = true;
   if (spotBeamInst.instanceColor) spotBeamInst.instanceColor.needsUpdate = true;
-  scene.add(spotBeamInst);
+  clubIntRoot.add(spotBeamInst);
 
   // Razor-Crisp Volumetric Multi-Ray Laser Fan Array (24 Laser Beams in 1 InstancedMesh!)
   const laserGeo = new THREE.CylinderGeometry(0.022, 0.055, 16.5, 6, 1, true);
@@ -980,7 +950,7 @@ export function buildVIPDJClub(map) {
     laserInst.setColorAt(i, tileColor);
   }
   if (laserInst.instanceColor) laserInst.instanceColor.needsUpdate = true;
-  scene.add(laserInst);
+  clubIntRoot.add(laserInst);
 
   // 6. West Wing: Brushed Stainless Steel Cocktail Bar + Glossy Backlit Liquor Wall & Bottles (X=-273..-260, Z=178..208)
   // Brushed Metal Bar Front Fascia + Fluted Vertical Pilasters + Granite Countertop + Chrome Footrail
@@ -1002,18 +972,9 @@ export function buildVIPDJClub(map) {
     queueStatic(new THREE.CylinderGeometry(0.055, 0.045, 0.24, 10), chromeMat, intBatches, -265.0, 1.32, tz + 0.85);
   }
   addBox(1.8, 0.3, 18.0, -265.4, 6.2, 193.0, brushedMetalMat, false);
-  const barSign = new THREE.Mesh(
-    new THREE.PlaneGeometry(11.0, 1.8),
-    new THREE.MeshStandardMaterial({
-      map: createSignTexture('VIP BAR & DRINKS', '#180826', '#ff4dd2', 'WHISKY • VODKA • BEER • COCKTAILS [E]'),
-      emissive: 0x220836,
-      emissiveIntensity: 0.72,
-      side: THREE.DoubleSide,
-    })
-  );
+  const barSign = createAtlasSignMesh(11.0, 1.8, 'VIP BAR & DRINKS', '#180826', '#ff4dd2', 'WHISKY • VODKA • BEER • COCKTAILS [E]', true, Math.PI / 2);
   barSign.position.set(-264.4, 5.2, 193.0);
-  barSign.rotation.y = Math.PI / 2;
-  scene.add(barSign);
+  clubIntRoot.add(barSign);
 
   // Backlit Liquor Display Wall (3 Glowing Frosted Acrylic Tiers + Glossy Clearcoat Sculpted Bottles!)
   addBox(1.1, 4.8, 22.0, -271.9, 2.4, 193.0, darkWallMat, true);
@@ -1057,7 +1018,7 @@ export function buildVIPDJClub(map) {
   if (bottleInst.instanceColor) bottleInst.instanceColor.needsUpdate = true;
   bottleInst.boundingSphere = new THREE.Sphere(new THREE.Vector3(-271.0, 2.8, 193.0), 14.0);
   neckInst.boundingSphere = bottleInst.boundingSphere;
-  scene.add(bottleInst, neckInst);
+  clubIntRoot.add(bottleInst, neckInst);
 
   // Bar Stools along Front of Bar Counter (batched into intBatches!)
   const clubSeats = [];
@@ -1156,10 +1117,7 @@ export function buildVIPDJClub(map) {
     setDJTrackTitle(trackNumber, title) {
       const shortTitle = (title || 'VIP LIVE MIX').slice(0, 28);
       currentTrackBanner = `${trackNumber}. ${shortTitle}`;
-      const newTex = createSignTexture('DJ KABIR LIVE', '#120829', '#ff4ce2', `PLAYING: ${currentTrackBanner}`);
-      djBoothFrontMat.map = newTex;
-      djBoothFrontMat.emissiveMap = newTex;
-      djBoothFrontMat.needsUpdate = true;
+      updateDynamicSignTexture(djBoothFrontMat.map, 'DJ KABIR LIVE', '#120829', '#ff4ce2', `PLAYING: ${currentTrackBanner}`);
     },
     getFXDebugState() {
       return {
@@ -1216,14 +1174,14 @@ export function buildVIPDJClub(map) {
       const beatVal = Math.abs(Math.sin(t * (128 / 60) * Math.PI));
 
       const distPlayer = playerPos ? Math.hypot(playerPos.x - CLUB_CX, playerPos.z - CLUB_CZ) : 999;
-      const showExt = !playerPos || distPlayer < 290;
-      const showInt = !playerPos || distPlayer < 76;
+      const showExt = !playerPos || (clubExtRoot.visible ? distPlayer < 190 : distPlayer < 175);
+      const showInt = !playerPos || distPlayer < 72;
       if (clubExtRoot.visible !== showExt) clubExtRoot.visible = showExt;
       if (clubIntRoot.visible !== showInt) clubIntRoot.visible = showInt;
       fxRoot.visible = showInt;
 
       if (showExt) {
-        extGlassMat.emissiveIntensity = map?.skyWeather?.isNight?.() ? 1.65 : 0.18;
+        extGlassMat.emissiveIntensity = map?.skyWeather?.isNight?.() ? 1.45 : 0.04;
       }
       if (showInt) {
         // Rotate Dual DJ Turntable Vinyl Platters + Spinning Faceted Disco Mirror Ball!

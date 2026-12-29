@@ -685,7 +685,7 @@ export function applyWorldRoadShader(mat, cacheTag = 'road-dry') {
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
         float rRN = roadNoise(vRoadWPos.xz * 0.08);
-        roughnessFactor = clamp(mix(roughnessFactor, 0.90 + rRN * 0.04, 0.65), 0.86, 0.95);`
+        roughnessFactor = clamp(mix(roughnessFactor, 0.92 + rRN * 0.04, 0.72), 0.89, 0.96);`
       );
   };
   return mat;
@@ -697,10 +697,13 @@ export function applyWorldRoadShader(mat, cacheTag = 'road-dry') {
  */
 export function applyWorldBoxUVs(mat, scaleX = 0.24, scaleY = 0.24, weatherBaseY = 0) {
   if (!mat) return mat;
-  mat.customProgramCacheKey = () => `world-box-uv-${scaleX}-${scaleY}-${weatherBaseY}`;
+  const hasWeather = weatherBaseY > 0;
+  mat.customProgramCacheKey = () => (hasWeather ? 'world-box-uv-weather' : 'world-box-uv');
   mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uBoxUvScale = { value: new THREE.Vector2(scaleX, scaleY) };
+    shader.uniforms.uBoxWeatherBaseY = { value: Math.max(0.01, weatherBaseY) };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vArchWPos;\nvarying vec3 vArchWNorm;')
+      .replace('#include <common>', '#include <common>\nuniform vec2 uBoxUvScale;\nvarying vec3 vArchWPos;\nvarying vec3 vArchWNorm;')
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -715,7 +718,7 @@ export function applyWorldBoxUVs(mat, scaleX = 0.24, scaleY = 0.24, weatherBaseY
         vArchWNorm = normalize(mat3(modelMatrix) * nArch);
         vec3 aN = abs(vArchWNorm);
         vec2 boxUv = aN.y > 0.60 ? vArchWPos.xz : (aN.x > aN.z ? vArchWPos.zy : vArchWPos.xy);
-        boxUv *= vec2(${Number(scaleX).toFixed(4)}, ${Number(scaleY).toFixed(4)});
+        boxUv *= uBoxUvScale;
         #ifdef USE_MAP
           vMapUv = boxUv;
         #endif
@@ -726,14 +729,14 @@ export function applyWorldBoxUVs(mat, scaleX = 0.24, scaleY = 0.24, weatherBaseY
           vRoughnessMapUv = boxUv;
         #endif`
       );
-    if (weatherBaseY > 0) {
+    if (hasWeather) {
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vArchWPos;')
+        .replace('#include <common>', '#include <common>\nuniform float uBoxWeatherBaseY;\nvarying vec3 vArchWPos;')
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
-          float baseWet = 1.0 - smoothstep(0.0, ${Number(weatherBaseY).toFixed(2)}, max(0.0, vArchWPos.y));
-          diffuseColor.rgb *= (1.0 - baseWet * 0.24);`
+          float baseWet = 1.0 - smoothstep(0.0, uBoxWeatherBaseY, max(0.0, vArchWPos.y));
+          diffuseColor.rgb *= (1.0 - baseWet * 0.34);`
         );
     }
   };
@@ -746,10 +749,11 @@ export function applyWorldBoxUVs(mat, scaleX = 0.24, scaleY = 0.24, weatherBaseY
  */
 export function applyInteriorParallaxGlass(mat, scaleX = 0.22, scaleY = 0.22) {
   if (!mat) return mat;
-  mat.customProgramCacheKey = () => `interior-parallax-glass-${scaleX}-${scaleY}`;
+  mat.customProgramCacheKey = () => 'interior-parallax-glass';
   mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uGlassUvScale = { value: new THREE.Vector2(scaleX, scaleY) };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vGlassWPos;\nvarying vec3 vGlassWNorm;')
+      .replace('#include <common>', '#include <common>\nuniform vec2 uGlassUvScale;\nvarying vec3 vGlassWPos;\nvarying vec3 vGlassWNorm;')
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -764,7 +768,7 @@ export function applyInteriorParallaxGlass(mat, scaleX = 0.22, scaleY = 0.22) {
         vGlassWNorm = normalize(mat3(modelMatrix) * nGl);
         vec3 gaN = abs(vGlassWNorm);
         vec2 gBoxUv = gaN.y > 0.60 ? vGlassWPos.xz : (gaN.x > gaN.z ? vGlassWPos.zy : vGlassWPos.xy);
-        gBoxUv *= vec2(${Number(scaleX).toFixed(4)}, ${Number(scaleY).toFixed(4)});
+        gBoxUv *= uGlassUvScale;
         #ifdef USE_MAP
           vMapUv = gBoxUv;
         #endif
@@ -879,7 +883,7 @@ export function applyClubFloorShader(mat, clubUniforms, isDanceGrid = false) {
         float rScuff = clubNoise(vClubWPos.xz * 0.42 + vec2(3.1, 7.4));
         float rStreak = clubNoise(vClubWPos.xz * 1.15);
         float rWear = smoothstep(0.46, 0.78, rScuff * 0.7 + rStreak * 0.3);
-        roughnessFactor = mix(${isDanceGrid ? '0.055' : '0.068'}, 0.38, rWear);
+        roughnessFactor = mix(${isDanceGrid ? '0.18' : '0.22'}, 0.44, rWear);
         roughnessFactor = mix(roughnessFactor, 0.72, rGrout);`
       )
       .replace(
@@ -889,7 +893,7 @@ export function applyClubFloorShader(mat, clubUniforms, isDanceGrid = false) {
           vec2 nTileUv = fract(vClubWPos.xz * 0.5);
           float nGrout = smoothstep(0.045, 0.0, min(min(nTileUv.x, 1.0 - nTileUv.x), min(nTileUv.y, 1.0 - nTileUv.y)));
           float nGloss = (1.0 - nGrout) * (1.0 - smoothstep(0.05, 0.42, roughnessFactor));
-          float fresFloor = 0.28 + 0.72 * pow(1.0 - clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0), 1.8);
+          float fresFloor = 0.28 + 0.72 * pow(max(1.0 - clamp(abs(dot(normalize(normal), normalize(vViewPosition + vec3(0.0, 0.0, 0.0001)))), 0.0, 1.0), 0.0001), 1.8);
 
           // 1. LED Equalizer Wall reflection stretching along floor in front of DJ Stage (z=223)
           float eqPull = exp(-max(0.0, 214.0 - vClubWPos.z) * 0.058) * smoothstep(14.0, 1.5, abs(vClubWPos.x + 242.0));

@@ -722,63 +722,63 @@ export function createWorldTextures() {
       const litRoll = rand();
       const litWarm = litRoll > 0.36;
 
-      // Coastal sunlit blue-tinted reflective curtain glass + visible bright office interior depth
+      // Deep smoked architectural tinted glass + subtle interior office depth & dark mullions (zero flat sky sticker!)
       const bg = corpCtx.createLinearGradient(x0, y0, x0, y0 + ph);
       if (litWarm) {
-        bg.addColorStop(0, '#c8e4f6');
-        bg.addColorStop(0.28, '#7ab4da');
-        bg.addColorStop(0.68, '#4682ad');
-        bg.addColorStop(1, '#265378');
+        bg.addColorStop(0, '#132738');
+        bg.addColorStop(0.35, '#19354c');
+        bg.addColorStop(0.75, '#0f2233');
+        bg.addColorStop(1, '#08131d');
       } else {
-        bg.addColorStop(0, '#b0dcf4');
-        bg.addColorStop(0.32, '#5ea4d1');
-        bg.addColorStop(0.72, '#3674a1');
-        bg.addColorStop(1, '#1f4b70');
+        bg.addColorStop(0, '#0e1f2f');
+        bg.addColorStop(0.38, '#162f45');
+        bg.addColorStop(0.76, '#0d1e2e');
+        bg.addColorStop(1, '#07111a');
       }
       corpCtx.fillStyle = bg;
       corpCtx.fillRect(x0, y0, pw, ph);
 
-      // Office interior recessed back ceiling, bright fluorescent troffers & desk silhouettes
-      corpCtx.fillStyle = litWarm ? 'rgba(255, 246, 218, 0.78)' : 'rgba(220, 246, 255, 0.68)';
-      corpCtx.fillRect(x0 + 28, y0 + 18, pw - 56, 12);
-      corpCtx.fillRect(x0 + 44, y0 + 44, pw - 88, 6);
-      corpCtx.fillStyle = 'rgba(22, 46, 68, 0.50)';
-      corpCtx.fillRect(x0, y0 + ph - 46, pw, 46); // Lower spandrel & furniture silhouette
-      corpCtx.fillRect(x0 + 40, y0 + ph - 70, 48, 24);
-      corpCtx.fillRect(x0 + 132, y0 + ph - 66, 42, 20);
-      corpCtx.fillStyle = 'rgba(215, 236, 250, 0.42)';
-      corpCtx.fillRect(x0 + pw * 0.48, y0, 5, ph);
+      // Subtle dark interior ceiling troffer & desk depth silhouettes behind smoked glass
+      corpCtx.fillStyle = litWarm ? 'rgba(218, 198, 162, 0.24)' : 'rgba(135, 185, 220, 0.18)';
+      corpCtx.fillRect(x0 + 28, y0 + 18, pw - 56, 8);
+      corpCtx.fillRect(x0 + 44, y0 + 40, pw - 88, 5);
+      corpCtx.fillStyle = 'rgba(8, 14, 22, 0.68)';
+      corpCtx.fillRect(x0, y0 + ph - 48, pw, 48); // Lower spandrel & furniture silhouette
+      corpCtx.fillRect(x0 + 40, y0 + ph - 72, 48, 24);
+      corpCtx.fillRect(x0 + 132, y0 + ph - 68, 42, 20);
+      corpCtx.fillStyle = 'rgba(24, 38, 52, 0.68)';
+      corpCtx.fillRect(x0 + pw * 0.48, y0, 6, ph);
 
-      // Architectural blind header & diagonal sky reflection sheen
+      // Subtle blind slats & crisp smoked glass specular reflection diagonal
       if ((row + col) % 2 === 0) {
-        corpCtx.fillStyle = 'rgba(232, 244, 252, 0.34)';
-        for (let b = y0 + 8; b < y0 + 76; b += 11) corpCtx.fillRect(x0, b, pw, 3);
+        corpCtx.fillStyle = 'rgba(165, 200, 225, 0.12)';
+        for (let b = y0 + 8; b < y0 + 68; b += 12) corpCtx.fillRect(x0, b, pw, 2);
       }
       const gl = corpCtx.createLinearGradient(x0, y0, x0 + pw, y0 + ph);
-      gl.addColorStop(0, 'rgba(220, 245, 255, 0.42)');
-      gl.addColorStop(0.50, 'rgba(155, 212, 245, 0.14)');
-      gl.addColorStop(1, 'rgba(228, 248, 255, 0.32)');
+      gl.addColorStop(0, 'rgba(170, 212, 238, 0.16)');
+      gl.addColorStop(0.50, 'rgba(80, 125, 165, 0.04)');
+      gl.addColorStop(1, 'rgba(180, 218, 242, 0.12)');
       corpCtx.fillStyle = gl;
       corpCtx.fillRect(x0, y0, pw, ph);
 
       // Crisp inner shadow reveal framing recessed glass pane inside anodized mullion
-      corpCtx.strokeStyle = '#334659';
-      corpCtx.lineWidth = 4;
+      corpCtx.strokeStyle = '#182430';
+      corpCtx.lineWidth = 5;
       corpCtx.strokeRect(x0 + 2, y0 + 2, pw - 4, ph - 4);
 
-      if (litRoll > 0.22) {
+      if (litRoll > 0.34) {
         const emG = corpEmCtx.createLinearGradient(x0, y0, x0, y0 + ph);
-        emG.addColorStop(0, litWarm ? '#ffe6ba' : '#aae6ff');
-        emG.addColorStop(0.42, litWarm ? '#e8af68' : '#58b8eb');
-        emG.addColorStop(1, '#12202e');
+        emG.addColorStop(0, litWarm ? '#ffdba6' : '#8ad2f5');
+        emG.addColorStop(0.45, litWarm ? '#c48f4f' : '#3a86b8');
+        emG.addColorStop(1, '#091018');
         corpEmCtx.fillStyle = emG;
-        corpEmCtx.fillRect(x0 + 6, y0 + 6, pw - 12, ph - 12);
-        corpEmCtx.fillStyle = 'rgba(8, 12, 18, 0.85)';
-        corpEmCtx.fillRect(x0, y0 + ph - 46, pw, 46);
+        corpEmCtx.fillRect(x0 + 8, y0 + 8, pw - 16, ph - 16);
+        corpEmCtx.fillStyle = 'rgba(6, 10, 15, 0.90)';
+        corpEmCtx.fillRect(x0, y0 + ph - 48, pw, 48);
       }
     }
-    // Bright sunlit architectural concrete/aluminum spandrel band
-    corpCtx.fillStyle = '#dfe4ea';
+    // Crisp dark-tinted aluminum spandrel band
+    corpCtx.fillStyle = '#3b444f';
     corpCtx.fillRect(0, row * 256, 512, 16);
   }
   const corporateGlassTex = finalizeTex(corpC, 1, 1, true, 4);
@@ -789,7 +789,7 @@ export function createWorldTextures() {
   const aptCtx = aptC.getContext('2d');
   const aptEmC = makeCanvas(512, 512);
   const aptEmCtx = aptEmC.getContext('2d');
-  aptCtx.fillStyle = '#4a5562';
+  aptCtx.fillStyle = '#28313c';
   aptCtx.fillRect(0, 0, 512, 512);
   aptEmCtx.fillStyle = '#000000';
   aptEmCtx.fillRect(0, 0, 512, 512);
@@ -799,21 +799,21 @@ export function createWorldTextures() {
       const y0 = row * 256 + 14;
       const pw = 228;
       const ph = 228;
-      const onRoom = rand() > 0.25;
-      aptCtx.fillStyle = onRoom ? '#647686' : '#263646';
+      const onRoom = rand() > 0.32;
+      aptCtx.fillStyle = onRoom ? '#182b3b' : '#0f1c28';
       aptCtx.fillRect(x0, y0, pw, ph);
-      // Warm Vice pastel curtains & sliding glass mullions
-      aptCtx.fillStyle = col % 2 === 0 ? 'rgba(235, 218, 196, 0.72)' : 'rgba(154, 206, 216, 0.66)';
-      aptCtx.fillRect(x0, y0, 42, ph);
-      aptCtx.fillRect(x0 + pw - 38, y0, 38, ph);
-      aptCtx.fillStyle = 'rgba(215, 238, 255, 0.28)';
-      aptCtx.fillRect(x0 + 42, y0 + 8, pw - 80, ph - 16);
-      aptCtx.fillStyle = '#25313e';
+      // Muted interior curtains behind dark reflective glass
+      aptCtx.fillStyle = col % 2 === 0 ? 'rgba(135, 122, 108, 0.36)' : 'rgba(84, 118, 128, 0.34)';
+      aptCtx.fillRect(x0, y0, 38, ph);
+      aptCtx.fillRect(x0 + pw - 34, y0, 34, ph);
+      aptCtx.fillStyle = 'rgba(160, 200, 228, 0.10)';
+      aptCtx.fillRect(x0 + 38, y0 + 8, pw - 72, ph - 16);
+      aptCtx.fillStyle = '#18222c';
       aptCtx.fillRect(x0 + pw * 0.5 - 4, y0, 8, ph);
       if (onRoom) {
         const rg = aptEmCtx.createRadialGradient(x0 + pw * 0.5, y0 + ph * 0.38, 12, x0 + pw * 0.5, y0 + ph * 0.5, ph * 0.58);
-        rg.addColorStop(0, row % 2 === 0 ? '#ffe1a6' : '#ffd2a8');
-        rg.addColorStop(1, '#26180c');
+        rg.addColorStop(0, row % 2 === 0 ? '#ffd796' : '#ffc68c');
+        rg.addColorStop(1, '#1a1008');
         aptEmCtx.fillStyle = rg;
         aptEmCtx.fillRect(x0 + 8, y0 + 8, pw - 16, ph - 16);
       }
@@ -856,32 +856,144 @@ export function createWorldTextures() {
 }
 
 const SIGN_TEX_CACHE = new Map();
+const SIGN_ATLAS_W = 2048;
+const SIGN_ATLAS_H = 2048;
+const SIGN_ATLAS_COLS = 4;
+const SIGN_ATLAS_ROWS = 12;
+const SIGN_CELL_W = 512;
+const SIGN_CELL_H = 170;
+const SIGN_DRAW_H = 160;
+const SIGN_ATLASES = [];
+const SIGN_ATLAS_SLOT_CACHE = new Map();
+
+function drawSignFace(ctx, ox, oy, text, bgColor, textColor, subText, padY = 0) {
+  ctx.fillStyle = bgColor;
+  ctx.fillRect(ox, oy - padY, SIGN_CELL_W, SIGN_DRAW_H + padY * 2);
+  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(ox + 8, oy + 8, 496, 144);
+
+  ctx.fillStyle = textColor;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 34px "Segoe UI", Arial, sans-serif';
+  ctx.fillText(text, ox + 256, oy + (subText ? 62 : 80), 476);
+
+  if (subText) {
+    ctx.font = '600 20px "Segoe UI", Arial, sans-serif';
+    ctx.fillStyle = '#d6a44e';
+    ctx.fillText(subText, ox + 256, oy + 108, 476);
+  }
+}
 
 export function createSignTexture(text, bgColor = '#1c2633', textColor = '#f4f6f8', subText = '') {
   const key = `${text}|${bgColor}|${textColor}|${subText}`;
   if (SIGN_TEX_CACHE.has(key)) return SIGN_TEX_CACHE.get(key);
   const c = makeCanvas(512, 160);
   const ctx = c.getContext('2d');
-  ctx.fillStyle = bgColor;
-  ctx.fillRect(0, 0, 512, 160);
-  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(8, 8, 496, 144);
-
-  ctx.fillStyle = textColor;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = 'bold 34px "Segoe UI", Arial, sans-serif';
-  ctx.fillText(text, 256, subText ? 62 : 80, 476);
-
-  if (subText) {
-    ctx.font = '600 20px "Segoe UI", Arial, sans-serif';
-    ctx.fillStyle = '#d6a44e';
-    ctx.fillText(subText, 256, 108, 476);
-  }
+  drawSignFace(ctx, 0, 0, text, bgColor, textColor, subText, 0);
   const tex = new THREE.CanvasTexture(c);
   tex.anisotropy = 2;
   tex.colorSpace = THREE.SRGBColorSpace;
   SIGN_TEX_CACHE.set(key, tex);
   return tex;
+}
+
+/**
+ * Packs static street/shop signboards into shared 2048x2048 (4x12 = 48 slot) CanvasTexture atlases
+ * so hundreds of signs render in a handful of merged draw calls and GPU textures.
+ */
+export function createSignAtlasSlot(text, bgColor = '#1c2633', textColor = '#f4f6f8', subText = '') {
+  const key = `${text}|${bgColor}|${textColor}|${subText}`;
+  if (SIGN_ATLAS_SLOT_CACHE.has(key)) return SIGN_ATLAS_SLOT_CACHE.get(key);
+  if (typeof document === 'undefined') {
+    const stub = { atlasId: 0, tex: null, u0: 0, v0: 0, u1: 1, v1: 1 };
+    SIGN_ATLAS_SLOT_CACHE.set(key, stub);
+    return stub;
+  }
+
+  let atlas = SIGN_ATLASES[SIGN_ATLASES.length - 1];
+  const maxSlots = SIGN_ATLAS_COLS * SIGN_ATLAS_ROWS;
+  if (!atlas || atlas.count >= maxSlots) {
+    const canvas = makeCanvas(SIGN_ATLAS_W, SIGN_ATLAS_H);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#141920';
+    ctx.fillRect(0, 0, SIGN_ATLAS_W, SIGN_ATLAS_H);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.anisotropy = 2;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    atlas = { id: SIGN_ATLASES.length, canvas, ctx, tex, count: 0 };
+    SIGN_ATLASES.push(atlas);
+  }
+
+  const slotIdx = atlas.count++;
+  const col = slotIdx % SIGN_ATLAS_COLS;
+  const row = Math.floor(slotIdx / SIGN_ATLAS_COLS);
+  const ox = col * SIGN_CELL_W;
+  const oy = row * SIGN_CELL_H + 5;
+  drawSignFace(atlas.ctx, ox, oy, text, bgColor, textColor, subText, 5);
+  atlas.tex.needsUpdate = true;
+
+  // 2px inset prevents mipmap bleeding from neighboring sign cells (CanvasTexture flipY = true)
+  const u0 = (ox + 2) / SIGN_ATLAS_W;
+  const u1 = (ox + SIGN_CELL_W - 2) / SIGN_ATLAS_W;
+  const v0 = 1 - (oy + SIGN_DRAW_H - 2) / SIGN_ATLAS_H;
+  const v1 = 1 - (oy + 2) / SIGN_ATLAS_H;
+  const slot = { atlasId: atlas.id, tex: atlas.tex, u0, v0, u1, v1 };
+  SIGN_ATLAS_SLOT_CACHE.set(key, slot);
+  return slot;
+}
+
+const ATLAS_SIGN_MAT_CACHE = new Map();
+
+export function createAtlasSignMesh(w, h, text, bgColor = '#1c2633', textColor = '#f4f6f8', subText = '', glowing = false, rotY = 0) {
+  const slot = createSignAtlasSlot(text, bgColor, textColor, subText);
+  const matKey = `${slot.atlasId}|${glowing ? 1 : 0}`;
+  let mat = ATLAS_SIGN_MAT_CACHE.get(matKey);
+  if (!mat) {
+    mat = new THREE.MeshStandardMaterial({
+      map: slot.tex,
+      roughness: glowing ? 0.34 : 0.42,
+      side: THREE.DoubleSide,
+      emissive: glowing ? new THREE.Color(0xffffff) : new THREE.Color(0x000000),
+      emissiveMap: glowing ? slot.tex : null,
+      emissiveIntensity: glowing ? 0.42 : 0.0,
+    });
+    ATLAS_SIGN_MAT_CACHE.set(matKey, mat);
+  }
+  const raw = new THREE.PlaneGeometry(w, h);
+  const geo = raw.index ? raw.toNonIndexed() : raw;
+  if (geo !== raw) raw.dispose();
+  const uv = geo.attributes.uv;
+  if (uv) {
+    const du = slot.u1 - slot.u0;
+    const dv = slot.v1 - slot.v0;
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, slot.u0 + uv.getX(i) * du, slot.v0 + uv.getY(i) * dv);
+    }
+    uv.needsUpdate = true;
+  }
+  const m = new THREE.Mesh(geo, mat);
+  if (rotY) m.rotation.y = rotY;
+  return m;
+}
+
+export function createDynamicSignTexture(text, bgColor = '#1c2633', textColor = '#f4f6f8', subText = '') {
+  const c = makeCanvas(512, 160);
+  const ctx = c.getContext('2d');
+  if (ctx) drawSignFace(ctx, 0, 0, text, bgColor, textColor, subText, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = 2;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export function updateDynamicSignTexture(tex, text, bgColor = '#1c2633', textColor = '#f4f6f8', subText = '') {
+  if (!tex || !tex.image) return;
+  const ctx = tex.image.getContext?.('2d');
+  if (!ctx) return;
+  drawSignFace(ctx, 0, 0, text, bgColor, textColor, subText, 0);
+  tex.needsUpdate = true;
 }

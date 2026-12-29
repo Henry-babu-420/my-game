@@ -16,23 +16,45 @@
   <body>
     <div id="game-root">
       <canvas id="game-canvas"></canvas>
+      <canvas id="speed-lines-canvas" class="speed-lines-canvas hidden"></canvas>
 
       <!-- Main Menu / Private 2-Player Lobby -->
       <div id="lobby-overlay" class="overlay-screen">
         <div class="lobby-backdrop"></div>
         <div class="lobby-card">
           <div class="lobby-header">
-            <span class="badge-tag">COUPLE OPEN WORLD • PRIVATE 2P CO-OP</span>
-            <h1>CHANDIL OPEN WORLD</h1>
-            <p class="subtitle">
+            <span id="lobby-badge-tag" class="badge-tag">COUPLE OPEN WORLD • PRIVATE 2P CO-OP</span>
+            <h1 id="lobby-title">CHANDIL OPEN WORLD</h1>
+            <p id="lobby-subtitle" class="subtitle">
               Couple Free Roam — City, Dam, High School, Theme Park, Water Park
-              &amp;
+              &amp; Club Chandil!
             </p>
           </div>
 
           <div class="lobby-grid">
             <div class="lobby-section">
-              <label class="field-label">Select Character</label>
+              <div class="room-mode-row">
+                <div>
+                  <label class="field-label">Room Mode</label>
+                  <div class="room-mode-tabs">
+                    <button id="room-mode-couple" class="mode-tab active">
+                      Couple (2P)
+                    </button>
+                    <button id="room-mode-squad" class="mode-tab">
+                      Squad (4–5P)
+                    </button>
+                  </div>
+                </div>
+                <div id="squad-size-box" class="hidden">
+                  <label class="field-label">Max Players</label>
+                  <div class="squad-size-tabs">
+                    <button id="squad-size-4" class="mode-tab">4</button>
+                    <button id="squad-size-5" class="mode-tab active">5</button>
+                  </div>
+                </div>
+              </div>
+
+              <label class="field-label" style="margin-top: 8px">Select Character</label>
               <div class="char-select">
                 <button id="pick-jeet" class="char-btn active" data-char="jeet">
                   <span class="char-name">MALE</span>
@@ -71,6 +93,14 @@
                 <button id="mode-solo" class="mode-tab">
                   Solo + AI Partner
                 </button>
+              </div>
+
+              <div id="house-preview-pill" class="house-preview-pill">
+                <span class="hp-dot" style="background:#f59e0b"></span>Host: West Villa
+                <span class="hp-dot" style="background:#ec4899"></span>P2: Upper Villa
+                <span class="hp-dot" style="background:#38bdf8"></span>P3: Lakeview
+                <span class="hp-dot" style="background:#22c55e"></span>P4: Greenview
+                <span class="hp-dot" style="background:#a855f7"></span>P5: Bypass House
               </div>
 
               <div id="room-config-box" class="room-box">
@@ -127,15 +157,15 @@
                   <strong>World Map:</strong> Tab / G
                 </li>
                 <li>
-                  <strong>Day / Night Switch:</strong> Top-Right ☀️ Day / 🌙
-                  Night Buttons
+                  <strong>Day / Night Toggle:</strong> Top-Right Day / Night
+                  Buttons (In-Game)
                 </li>
                 <li><strong>Horn / Bell / Siren:</strong> H</li>
               </ul>
               <div class="story-note">
                 Couple Open World — join solo or online with Room Code &amp;
-                PIN, drive cars/bikes/train/heli/boats/planes, visit College,
-                Dam Lake, 360° Theme Park, Water Park &amp; !
+                PIN, drive cars/bikes/train/heli/boats/planes, visit S.S. +2 High
+                School, Dam Lake, 360° Theme Park, Water Park &amp; Club Chandil!
               </div>
             </div>
           </div>
@@ -155,13 +185,6 @@
               <span id="minimap-heading" class="minimap-heading"
                 >🧭 N 000°</span
               >
-              <button
-                id="btn-world-map"
-                class="minimap-expand-btn"
-                title="Open Full Chandil Map (Tab / G)"
-              >
-                FULL MAP [TAB]
-              </button>
             </div>
             <canvas
               id="minimap-canvas"
@@ -306,14 +329,8 @@
             >
               Music On
             </button>
-            <button
-              id="btn-fx-toggle"
-              class="hud-mini-btn"
-              title="Toggle High FX Post-Processing (GTAO, Selective HDR Bloom, FXAA)"
-            >
-              Smooth
-            </button>
           </div>
+          <div id="f1-hud-pill" class="f1-hud-pill hidden"></div>
         </div>
 
         <!-- Ride Camera Switcher Bar (360° Free Orbit / POV / Chase for All Amusement Rides) -->
@@ -347,13 +364,35 @@
         <div id="vehicle-hud" class="vehicle-hud hidden">
           <div class="veh-name" id="veh-name">SPLENDOR BIKE</div>
           <div class="veh-stats">
-            <span id="veh-speed">0</span> <small>KM/H</small>
-            <span id="veh-alt-wrap" class="hidden">
-              • <span id="veh-alt">0</span>m ALT</span
-            >
+            <div>
+              <span id="veh-speed">0</span> <small>KM/H</small>
+              <span id="veh-alt-wrap" class="hidden">
+                • <span id="veh-alt">0</span>m ALT</span
+              >
+            </div>
+            <span id="veh-gear-badge" class="veh-gear-badge hidden">G1</span>
+          </div>
+          <div id="veh-rpm-wrap" class="veh-rpm-wrap hidden">
+            <span class="veh-rpm-led"></span>
+            <span class="veh-rpm-led"></span>
+            <span class="veh-rpm-led"></span>
+            <span class="veh-rpm-led"></span>
+            <span class="veh-rpm-led"></span>
+            <span class="veh-rpm-led"></span>
+            <span class="veh-rpm-led"></span>
+            <span class="veh-rpm-led"></span>
           </div>
           <div class="veh-speed-track">
             <div id="veh-speed-bar" class="veh-speed-fill"></div>
+          </div>
+          <div id="veh-boost-wrap" class="veh-boost-wrap hidden">
+            <div class="veh-boost-head">
+              <span>ERS BOOST</span>
+              <span id="veh-boost-pct">100%</span>
+            </div>
+            <div class="veh-boost-track">
+              <div id="veh-boost-bar" class="veh-boost-fill"></div>
+            </div>
           </div>
           <div class="veh-hp-track">
             <div id="veh-hp-fill" class="veh-hp-fill"></div>

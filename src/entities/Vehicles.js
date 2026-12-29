@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeStaticSubtree } from '../world/PBRMaps.js';
+import { buildF1HeroCar, resolveF1LiveryKey, getF1FlameSharedAssets, attachF1ExhaustFlame } from './f1HeroAssets.js';
 
 function makeVehicleShadowTex() {
   const c = document.createElement('canvas');
@@ -16,6 +18,17 @@ function makeVehicleShadowTex() {
 }
 
 const VEHICLE_SHADOW_TEX = makeVehicleShadowTex();
+export const VEHICLE_SHADOW_GEO = new THREE.PlaneGeometry(1, 1);
+VEHICLE_SHADOW_GEO.rotateX(-Math.PI / 2);
+export const VEHICLE_SHADOW_MAT = new THREE.MeshBasicMaterial({
+  map: VEHICLE_SHADOW_TEX,
+  transparent: true,
+  depthWrite: false,
+  polygonOffset: true,
+  polygonOffsetFactor: -2,
+  polygonOffsetUnits: -2,
+});
+const PAINT_MAT_CACHE = new Map();
 
 function makeWakeFoamTex() {
   const sz = 96;
@@ -162,7 +175,16 @@ export function createHeliTailboomGeometry() {
     for (let k = 0; k < tSegs; k++) {
       const kn = (k + 1) % tSegs;
       const a = tRings[s][k], b = tRings[s + 1][k], c = tRings[s][kn], d = tRings[s + 1][kn];
-      tPos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], b[0], b[1], b[2], d[0], d[1], d[2], c[0], c[1], c[2]);
+      tPos.push(a[0], a[1], a[2], c[0], c[1], c[2], b[0], b[1], b[2], b[0], b[1], b[2], c[0], c[1], c[2], d[0], d[1], d[2]);
+    }
+  }
+  // Cap both ends of tailboom so no hollow hole is ever visible
+  for (const [ring, st, flip] of [[tRings[0], tailStations[0], true], [tRings[tRings.length - 1], tailStations[tailStations.length - 1], false]]) {
+    for (let k = 0; k < tSegs; k++) {
+      const kn = (k + 1) % tSegs;
+      const a = ring[k], c = ring[kn];
+      if (flip) tPos.push(0, st.cy, st.z, a[0], a[1], a[2], c[0], c[1], c[2]);
+      else tPos.push(0, st.cy, st.z, c[0], c[1], c[2], a[0], a[1], a[2]);
     }
   }
   const tailboomGeo = new THREE.BufferGeometry();
@@ -211,6 +233,14 @@ export function createLoftedHeliHullGeometry() {
         b[0], b[1], b[2], d[0], d[1], d[2], c[0], c[1], c[2]
       );
     }
+  }
+  // Cap aft hull collar (z = -2.18) so tailboom junction is 100% solid
+  const aftRing = rings[0];
+  const aftSt = stations[0];
+  for (let k = 0; k < segs; k++) {
+    const kn = (k + 1) % segs;
+    const a = aftRing[k], c = aftRing[kn];
+    positions.push(0, aftSt.cy, aftSt.z, a[0], a[1], a[2], c[0], c[1], c[2]);
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -565,12 +595,10 @@ export const SHARED_TYRE_MAT = new THREE.MeshStandardMaterial({
   roughnessMap: VEHICLE_PBR.tyreRough,
   envMapIntensity: 0.72,
 });
-export const SHARED_ALLOY_MAT = new THREE.MeshPhysicalMaterial({
+export const SHARED_ALLOY_MAT = new THREE.MeshStandardMaterial({
   color: 0xdde4ec,
   metalness: 0.92,
   roughness: 0.14,
-  clearcoat: 0.85,
-  clearcoatRoughness: 0.08,
   normalMap: VEHICLE_PBR.brushedNorm,
   normalScale: new THREE.Vector2(0.20, 0.20),
   roughnessMap: VEHICLE_PBR.brushedRough,
@@ -581,22 +609,18 @@ const SHARED_WHEEL_WELL_MAT = new THREE.MeshStandardMaterial({
   metalness: 0.45,
   roughness: 0.65,
 });
-const SHARED_DISC_ROTOR_MAT = new THREE.MeshPhysicalMaterial({
+const SHARED_DISC_ROTOR_MAT = new THREE.MeshStandardMaterial({
   color: 0xa4adb7,
   metalness: 0.88,
   roughness: 0.24,
-  clearcoat: 0.35,
-  clearcoatRoughness: 0.15,
   normalMap: VEHICLE_PBR.discNorm,
   normalScale: new THREE.Vector2(0.45, 0.45),
   envMapIntensity: 1.65,
 });
-const SHARED_CALIPER_MAT = new THREE.MeshPhysicalMaterial({
+const SHARED_CALIPER_MAT = new THREE.MeshStandardMaterial({
   color: 0xdc2626,
-  metalness: 0.42,
-  roughness: 0.20,
-  clearcoat: 0.96,
-  clearcoatRoughness: 0.06,
+  metalness: 0.46,
+  roughness: 0.18,
   envMapIntensity: 1.5,
 });
 const SHARED_RUBBER_MAT = new THREE.MeshStandardMaterial({
@@ -607,50 +631,68 @@ const SHARED_RUBBER_MAT = new THREE.MeshStandardMaterial({
   normalScale: new THREE.Vector2(0.16, 0.16),
   envMapIntensity: 0.75,
 });
-export const SHARED_BRUSHED_CHROME_MAT = new THREE.MeshPhysicalMaterial({
+export const SHARED_BRUSHED_CHROME_MAT = new THREE.MeshStandardMaterial({
   color: 0xdce4ed,
   metalness: 0.96,
   roughness: 0.12,
-  clearcoat: 0.65,
-  clearcoatRoughness: 0.06,
   normalMap: VEHICLE_PBR.brushedNorm,
   normalScale: new THREE.Vector2(0.18, 0.18),
   roughnessMap: VEHICLE_PBR.brushedRough,
   envMapIntensity: 1.92,
 });
-export const SHARED_EXHAUST_METAL_MAT = new THREE.MeshPhysicalMaterial({
+export const SHARED_EXHAUST_METAL_MAT = new THREE.MeshStandardMaterial({
   color: 0x454c56,
   metalness: 0.88,
   roughness: 0.26,
-  clearcoat: 0.35,
   normalMap: VEHICLE_PBR.brushedNorm,
   normalScale: new THREE.Vector2(0.28, 0.28),
   roughnessMap: VEHICLE_PBR.brushedRough,
   envMapIntensity: 1.5,
 });
-export const SHARED_DARK_TITANIUM_MAT = new THREE.MeshPhysicalMaterial({
+export const SHARED_DARK_TITANIUM_MAT = new THREE.MeshStandardMaterial({
   color: 0x1a1f26,
   metalness: 0.76,
   roughness: 0.28,
-  clearcoat: 0.45,
-  clearcoatRoughness: 0.14,
   normalMap: VEHICLE_PBR.brushedNorm,
   normalScale: new THREE.Vector2(0.22, 0.22),
   roughnessMap: VEHICLE_PBR.brushedRough,
   envMapIntensity: 1.55,
 });
-const SHARED_MIRROR_GLASS_MAT = new THREE.MeshPhysicalMaterial({
+const SHARED_MIRROR_GLASS_MAT = new THREE.MeshStandardMaterial({
   color: 0xe6eef6,
   metalness: 1.0,
-  roughness: 0.02,
-  clearcoat: 1.0,
-  clearcoatRoughness: 0.015,
-  envMapIntensity: 2.3,
+  roughness: 0.03,
+  envMapIntensity: 2.25,
+});
+const SHARED_VEHICLE_GLASS_MAT = new THREE.MeshStandardMaterial({
+  color: 0x0a1c2e,
+  metalness: 0.34,
+  roughness: 0.04,
+  envMapIntensity: 2.05,
+  transparent: true,
+  opacity: 0.72,
+});
+const SHARED_VEHICLE_COCKPIT_GLASS_MAT = new THREE.MeshStandardMaterial({
+  color: 0x0f263c,
+  metalness: 0.28,
+  roughness: 0.04,
+  envMapIntensity: 2.15,
+  transparent: true,
+  opacity: 0.38,
+  depthWrite: false,
+});
+
+const SHARED_TRAFFIC_WHEEL_MAT = new THREE.MeshStandardMaterial({
+  vertexColors: true,
+  roughness: 0.56,
+  metalness: 0.42,
+  envMapIntensity: 1.0,
 });
 
 export function createWheelMesh(rad, width, isSpokeThin = false, style = null) {
-  const wheelStyle = style || (isSpokeThin ? 'cycle' : 'alloy');
-  const key = `${rad}_${width}_${wheelStyle}`;
+  const isTrafficSingle = style === 'traffic' || style === 'traffic_thin';
+  const wheelStyle = style === 'traffic' ? 'alloy' : style === 'traffic_thin' ? 'cycle' : (style || (isSpokeThin ? 'cycle' : 'alloy'));
+  const key = `${rad}_${width}_${wheelStyle}_${isTrafficSingle ? 't' : 'h'}`;
   if (!WHEEL_GEO_CACHE.has(key)) {
     const tyreParts = [];
     const alloyParts = [];
@@ -658,37 +700,37 @@ export function createWheelMesh(rad, width, isSpokeThin = false, style = null) {
     const discParts = [];
 
     if (wheelStyle === 'cycle' || wheelStyle === 'wire') {
-      const tubeR = wheelStyle === 'cycle' ? 0.036 : Math.max(0.055, width * 0.42);
+      const tubeR = wheelStyle === 'cycle' ? 0.034 : Math.max(0.055, width * 0.42);
       const torusMaj = rad - tubeR * 0.82;
-      const tyre = new THREE.TorusGeometry(torusMaj, tubeR, 12, 26);
+      const tyre = new THREE.TorusGeometry(torusMaj, tubeR, 8, 16);
       tyre.rotateY(Math.PI / 2);
       tyreParts.push(tyre);
 
       if (wheelStyle === 'wire') {
-        const treadBand = new THREE.CylinderGeometry(rad, rad, width * 0.62, 24, 1, true);
+        const treadBand = new THREE.CylinderGeometry(rad, rad, width * 0.62, 14, 1, true);
         treadBand.rotateZ(Math.PI / 2);
         tyreParts.push(treadBand);
       }
 
-      const rim = new THREE.TorusGeometry(rad - tubeR * 1.68, wheelStyle === 'cycle' ? 0.014 : 0.022, 8, 26);
+      const rim = new THREE.TorusGeometry(rad - tubeR * 1.65, wheelStyle === 'cycle' ? 0.011 : 0.020, 5, 16);
       rim.rotateY(Math.PI / 2);
       alloyParts.push(rim);
 
-      const hub = new THREE.CylinderGeometry(rad * 0.14, rad * 0.14, width + 0.04, 12);
+      const hub = new THREE.CylinderGeometry(rad * 0.11, rad * 0.11, width + 0.03, 8);
       hub.rotateZ(Math.PI / 2);
       alloyParts.push(hub);
 
-      const spokeCount = wheelStyle === 'cycle' ? 12 : 16;
-      const spokeLen = (rad - tubeR * 1.68) * 1.92;
+      const spokeCount = wheelStyle === 'cycle' ? 10 : 12;
+      const spokeLen = (rad - tubeR * 1.65) * 1.92;
       for (let i = 0; i < spokeCount; i++) {
-        const sp = new THREE.CylinderGeometry(0.005, 0.005, spokeLen, 5);
+        const sp = new THREE.CylinderGeometry(0.0042, 0.0042, spokeLen, 4);
         sp.rotateX((i * Math.PI) / spokeCount);
-        sp.rotateZ((i % 2 === 0 ? 1 : -1) * 0.08);
+        sp.rotateZ((i % 2 === 0 ? 1 : -1) * 0.07);
         alloyParts.push(sp);
       }
 
       if (wheelStyle === 'wire') {
-        const dGeo = new THREE.CylinderGeometry(rad * 0.42, rad * 0.42, 0.014, 18);
+        const dGeo = new THREE.CylinderGeometry(rad * 0.42, rad * 0.42, 0.014, 12);
         dGeo.rotateZ(Math.PI / 2);
         dGeo.translate(width * 0.36, 0, 0);
         discParts.push(dGeo);
@@ -697,49 +739,49 @@ export function createWheelMesh(rad, width, isSpokeThin = false, style = null) {
       // Matte vulcanized tyre tread cylinder + rounded shoulder beads
       const treadW = width * 0.72;
       const shR = Math.min(rad * 0.16, Math.max(0.032, width * 0.22));
-      const barrel = new THREE.CylinderGeometry(rad, rad, treadW, 24);
+      const barrel = new THREE.CylinderGeometry(rad, rad, treadW, 14);
       barrel.rotateZ(Math.PI / 2);
       tyreParts.push(barrel);
 
       for (const sx of [-1, 1]) {
-        const shoulder = new THREE.TorusGeometry(rad - shR * 0.95, shR, 10, 24);
+        const shoulder = new THREE.TorusGeometry(rad - shR * 0.95, shR, 6, 14);
         shoulder.rotateY(Math.PI / 2);
         shoulder.translate(sx * (treadW * 0.46), 0, 0);
         tyreParts.push(shoulder);
       }
 
       // Deep dark wheel barrel recess + outer machined alloy lip
-      const darkRecess = new THREE.CylinderGeometry(rad * 0.64, rad * 0.64, width * 0.76, 20);
+      const darkRecess = new THREE.CylinderGeometry(rad * 0.64, rad * 0.64, width * 0.76, 14);
       darkRecess.rotateZ(Math.PI / 2);
       darkParts.push(darkRecess);
 
       const outerLipR = rad * 0.65;
       for (const sx of [-1, 1]) {
-        const lip = new THREE.TorusGeometry(outerLipR, 0.016, 8, 22);
+        const lip = new THREE.TorusGeometry(outerLipR, 0.016, 5, 14);
         lip.rotateY(Math.PI / 2);
         lip.translate(sx * (width * 0.43), 0, 0);
         alloyParts.push(lip);
       }
 
-      const centerCap = new THREE.CylinderGeometry(rad * 0.16, rad * 0.18, width + 0.018, 12);
+      const centerCap = new THREE.CylinderGeometry(rad * 0.16, rad * 0.18, width + 0.018, 8);
       centerCap.rotateZ(Math.PI / 2);
       alloyParts.push(centerCap);
 
       if (wheelStyle === 'steel_rim' || wheelStyle === 'heavy_steel') {
         const isHeavy = wheelStyle === 'heavy_steel';
-        const dishRim = new THREE.CylinderGeometry(rad * 0.62, rad * 0.62, width * 0.52, 20);
+        const dishRim = new THREE.CylinderGeometry(rad * 0.62, rad * 0.62, width * 0.52, 12);
         dishRim.rotateZ(Math.PI / 2);
         alloyParts.push(dishRim);
 
         const holes = isHeavy ? 8 : 6;
         for (let i = 0; i < holes; i++) {
           const ang = (i * Math.PI * 2) / holes;
-          const holePlug = new THREE.CylinderGeometry(rad * 0.09, rad * 0.09, width * 0.58, 8);
+          const holePlug = new THREE.CylinderGeometry(rad * 0.09, rad * 0.09, width * 0.58, 6);
           holePlug.rotateZ(Math.PI / 2);
           holePlug.translate(0, Math.cos(ang) * rad * 0.43, Math.sin(ang) * rad * 0.43);
           darkParts.push(holePlug);
 
-          const lug = new THREE.CylinderGeometry(isHeavy ? 0.022 : 0.013, isHeavy ? 0.022 : 0.013, width * 0.72 + 0.04, 6);
+          const lug = new THREE.CylinderGeometry(isHeavy ? 0.022 : 0.013, isHeavy ? 0.022 : 0.013, width * 0.72 + 0.04, 5);
           lug.rotateZ(Math.PI / 2);
           lug.translate(0, Math.cos(ang) * rad * 0.24, Math.sin(ang) * rad * 0.24);
           alloyParts.push(lug);
@@ -755,7 +797,7 @@ export function createWheelMesh(rad, width, isSpokeThin = false, style = null) {
             sp.rotateX(ang + split);
             alloyParts.push(sp);
           }
-          const lug = new THREE.CylinderGeometry(0.014, 0.014, width + 0.032, 6);
+          const lug = new THREE.CylinderGeometry(0.014, 0.014, width + 0.032, 5);
           lug.rotateZ(Math.PI / 2);
           lug.translate(0, Math.cos(ang) * rad * 0.11, Math.sin(ang) * rad * 0.11);
           alloyParts.push(lug);
@@ -773,7 +815,7 @@ export function createWheelMesh(rad, width, isSpokeThin = false, style = null) {
         const dGeo = new THREE.ExtrudeGeometry(discShape, {
           depth: wheelStyle === 'bike_alloy' ? 0.016 : width * 0.36,
           bevelEnabled: false,
-          curveSegments: 22,
+          curveSegments: 10,
         });
         dGeo.translate(0, 0, wheelStyle === 'bike_alloy' ? -0.008 : -width * 0.18);
         dGeo.rotateY(Math.PI / 2);
@@ -782,30 +824,54 @@ export function createWheelMesh(rad, width, isSpokeThin = false, style = null) {
       }
     }
 
-    WHEEL_GEO_CACHE.set(key, {
-      tyreGeo: mergeGeometries(tyreParts.map((g) => (g.index ? g.toNonIndexed() : g)), false),
-      alloyGeo: alloyParts.length ? mergeGeometries(alloyParts.map((g) => (g.index ? g.toNonIndexed() : g)), false) : null,
-      darkGeo: darkParts.length ? mergeGeometries(darkParts.map((g) => (g.index ? g.toNonIndexed() : g)), false) : null,
-      discGeo: discParts.length ? mergeGeometries(discParts.map((g) => (g.index ? g.toNonIndexed() : g)), false) : null,
-    });
+    if (isTrafficSingle) {
+      const vcParts = [];
+      const pushVc = (arr, col) => {
+        for (const src of arr) {
+          const g = src.index ? src.toNonIndexed() : src;
+          const cnt = g.getAttribute('position').count;
+          const cols = new Float32Array(cnt * 3);
+          for (let i = 0; i < cnt; i++) { cols[i * 3] = col[0]; cols[i * 3 + 1] = col[1]; cols[i * 3 + 2] = col[2]; }
+          g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+          vcParts.push(g);
+        }
+      };
+      pushVc(tyreParts, [0.09, 0.10, 0.12]);
+      pushVc(darkParts, [0.06, 0.07, 0.08]);
+      pushVc(alloyParts, style === 'traffic_thin' ? [0.16, 0.19, 0.24] : [0.76, 0.80, 0.84]);
+      pushVc(discParts, [0.64, 0.68, 0.72]);
+      WHEEL_GEO_CACHE.set(key, {
+        singleGeo: mergeGeometries(vcParts, false),
+      });
+    } else {
+      const darkMerged = [...tyreParts, ...darkParts].map((g) => (g.index ? g.toNonIndexed() : g));
+      const metalMerged = [...alloyParts, ...discParts].map((g) => (g.index ? g.toNonIndexed() : g));
+      WHEEL_GEO_CACHE.set(key, {
+        tyreGeo: mergeGeometries(darkMerged, false),
+        alloyGeo: metalMerged.length ? mergeGeometries(metalMerged, false) : null,
+      });
+    }
   }
 
   const cached = WHEEL_GEO_CACHE.get(key);
   const wg = new THREE.Group();
+  if (cached.singleGeo) {
+    const wm = new THREE.Mesh(cached.singleGeo, SHARED_TRAFFIC_WHEEL_MAT);
+    wm.castShadow = false;
+    wm.receiveShadow = true;
+    wg.add(wm);
+    return wg;
+  }
   const tyreM = new THREE.Mesh(cached.tyreGeo, SHARED_TYRE_MAT);
-  tyreM.castShadow = true;
+  tyreM.castShadow = false;
+  tyreM.receiveShadow = true;
   wg.add(tyreM);
   if (cached.alloyGeo) {
-    const alloyM = new THREE.Mesh(cached.alloyGeo, SHARED_ALLOY_MAT);
+    const alloyMat = wheelStyle === 'cycle' ? SHARED_DARK_TITANIUM_MAT : SHARED_ALLOY_MAT;
+    const alloyM = new THREE.Mesh(cached.alloyGeo, alloyMat);
+    alloyM.castShadow = false;
+    alloyM.receiveShadow = true;
     wg.add(alloyM);
-  }
-  if (cached.darkGeo) {
-    const darkM = new THREE.Mesh(cached.darkGeo, SHARED_WHEEL_WELL_MAT);
-    wg.add(darkM);
-  }
-  if (cached.discGeo) {
-    const discM = new THREE.Mesh(cached.discGeo, SHARED_DISC_ROTOR_MAT);
-    wg.add(discM);
   }
   return wg;
 }
@@ -1264,13 +1330,17 @@ function getJetGeos() {
   finGeo.rotateY(-Math.PI / 2);
   finGeo.translate(0.06, 0, 0);
 
-  // Smooth 28-segment Lathe turbofan nacelle cowl with sleek intake taper
+  // Smooth 28-segment Lathe turbofan nacelle cowl with closed inner core & rear nozzle lip
   const engPts = [
+    new THREE.Vector2(0.0, 0.25),
+    new THREE.Vector2(0.35, 0.25),
     new THREE.Vector2(0.35, 0.95),
     new THREE.Vector2(0.42, 0.86),
     new THREE.Vector2(0.45, 0.10),
     new THREE.Vector2(0.41, -0.55),
     new THREE.Vector2(0.31, -0.95),
+    new THREE.Vector2(0.24, -0.95),
+    new THREE.Vector2(0.0, -0.55),
   ];
   const engGeo = new THREE.LatheGeometry(engPts, 28);
   engGeo.rotateX(Math.PI / 2);
@@ -1503,6 +1573,71 @@ export class ParticleFX {
         active: false,
       });
     }
+
+    // Pooled subtle ground-skimming aerodynamic slipstream wisps (24 quads, zero per-frame allocations)
+    const wispAsset = getF1FlameSharedAssets();
+    this.wispPool = [];
+    this.wispCursor = 0;
+    this.wispGeo = new THREE.PlaneGeometry(0.65, 1.45);
+    this.wispGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 24; i++) {
+      const wMat = new THREE.MeshBasicMaterial({
+        map: wispAsset.wispTex,
+        color: 0xe2eef8,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const wMesh = new THREE.Mesh(this.wispGeo, wMat);
+      wMesh.visible = false;
+      wMesh.castShadow = false;
+      wMesh.userData.noSSAO = true;
+      scene.add(wMesh);
+      this.wispPool.push({
+        mesh: wMesh,
+        mat: wMat,
+        vx: 0,
+        vz: 0,
+        life: 0,
+        maxLife: 0.24,
+        baseOpacity: 0.12,
+        active: false,
+      });
+    }
+
+    // Pooled subtle F1 rear-wingtip vortex vapour trails (> 185 km/h, AdditiveBlending + depthWrite: false)
+    this.vortexPool = [];
+    this.vortexCursor = 0;
+    this.vortexGeo = new THREE.PlaneGeometry(0.11, 1.65);
+    this.vortexGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 36; i++) {
+      const vMat = new THREE.MeshBasicMaterial({
+        map: wispAsset.wispTex,
+        color: 0xdff4ff,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const vMesh = new THREE.Mesh(this.vortexGeo, vMat);
+      vMesh.visible = false;
+      vMesh.castShadow = false;
+      vMesh.userData.noSSAO = true;
+      scene.add(vMesh);
+      this.vortexPool.push({
+        mesh: vMesh,
+        mat: vMat,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        life: 0,
+        maxLife: 0.26,
+        baseOpacity: 0.16,
+        active: false,
+      });
+    }
   }
 
   emit(pos, color, count = 8, speed = 5, life = 0.7, scale = 1.0, rise = 2.5) {
@@ -1542,8 +1677,48 @@ export class ParticleFX {
     this.emit(pos, 0xa81c1c, 6, 4.5, 0.5, 0.65, 1.8);
   }
 
-  emitRoadDust(pos) {
-    this.emit(pos, 0x7a766d, 1, 1.4, 0.4, 0.85, 0.8);
+  emitRoadDust() {}
+
+  emitAirWisp(pos, yaw, onRoad = true, speedNorm = 0.6) {
+    if (!this.wispPool || !this.wispPool.length) return;
+    const w = this.wispPool[this.wispCursor];
+    this.wispCursor = (this.wispCursor + 1) % this.wispPool.length;
+    w.active = true;
+    w.life = 0.21;
+    w.maxLife = 0.21;
+    w.baseOpacity = onRoad ? (0.055 + speedNorm * 0.065) : (0.08 + speedNorm * 0.06);
+    w.mat.color.setHex(onRoad ? 0xddebf7 : 0xbcb6aa);
+    w.mat.opacity = w.baseOpacity;
+    const sideOff = (Math.random() > 0.5 ? 1 : -1) * (0.42 + Math.random() * 0.22);
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
+    w.mesh.visible = true;
+    w.mesh.position.set(pos.x + cosY * sideOff, pos.y + 0.055, pos.z - sinY * sideOff);
+    w.mesh.rotation.y = yaw;
+    w.mesh.scale.set(0.48 + speedNorm * 0.28, 1, 0.72 + speedNorm * 0.65);
+    w.vx = -sinY * (1.2 + speedNorm * 1.4);
+    w.vz = -cosY * (1.2 + speedNorm * 1.4);
+  }
+
+  emitWingVortex(pos, yaw, intensity = 0.5, boosting = false) {
+    if (!this.vortexPool || !this.vortexPool.length) return;
+    const v = this.vortexPool[this.vortexCursor];
+    this.vortexCursor = (this.vortexCursor + 1) % this.vortexPool.length;
+    v.active = true;
+    v.life = boosting ? 0.28 : 0.22;
+    v.maxLife = v.life;
+    v.baseOpacity = Math.min(0.24, 0.09 + intensity * 0.11 + (boosting ? 0.05 : 0));
+    v.mat.color.setHex(boosting ? 0x9fe9ff : 0xe4f3ff);
+    v.mat.opacity = v.baseOpacity;
+    const sinY = Math.sin(yaw);
+    const cosY = Math.cos(yaw);
+    v.mesh.visible = true;
+    v.mesh.position.copy(pos);
+    v.mesh.rotation.set(0, yaw, 0);
+    v.mesh.scale.set(0.85 + (boosting ? 0.35 : 0), 1, 0.78 + intensity * 0.72 + (boosting ? 0.45 : 0));
+    v.vx = -sinY * (2.6 + intensity * 1.8);
+    v.vy = 0.14;
+    v.vz = -cosY * (2.6 + intensity * 1.8);
   }
 
   emitWaterSpray(pos, speed = 8) {
@@ -1678,7 +1853,49 @@ export class ParticleFX {
       w.mesh.scale.set(ws * 0.65, 1, ws * 1.65);
       w.mat.opacity = Math.max(0, w.baseOpacity * Math.pow(1 - prog, 1.35));
     }
+
+    if (this.wispPool) {
+      for (let i = 0; i < this.wispPool.length; i++) {
+        const w = this.wispPool[i];
+        if (!w.active) continue;
+        w.life -= dt;
+        if (w.life <= 0) {
+          w.active = false;
+          w.mesh.visible = false;
+          continue;
+        }
+        const prog = 1 - w.life / w.maxLife;
+        w.mesh.position.x += w.vx * dt;
+        w.mesh.position.z += w.vz * dt;
+        w.mesh.scale.z += dt * 2.4;
+        w.mat.opacity = Math.max(0, w.baseOpacity * (1 - prog));
+      }
+    }
+
+    if (this.vortexPool) {
+      for (let i = 0; i < this.vortexPool.length; i++) {
+        const v = this.vortexPool[i];
+        if (!v.active) continue;
+        v.life -= dt;
+        if (v.life <= 0) {
+          v.active = false;
+          v.mesh.visible = false;
+          continue;
+        }
+        const prog = 1 - v.life / v.maxLife;
+        v.mesh.position.x += v.vx * dt;
+        v.mesh.position.y += v.vy * dt;
+        v.mesh.position.z += v.vz * dt;
+        v.mesh.scale.z += dt * 3.1;
+        v.mesh.scale.x += dt * 0.35;
+        v.mat.opacity = Math.max(0, v.baseOpacity * Math.pow(1 - prog, 1.25));
+      }
+    }
   }
+
+  emitSkidMark() {}
+
+  emitTireSmoke() {}
 }
 
 export class Vehicle {
@@ -1702,6 +1919,7 @@ export class Vehicle {
       bike: [0.36, 1.06],
       auto: [0.68, 1.35],
       car: [0.90, 2.15],
+      f1: [0.98, 2.35],
       suv: [0.96, 2.22],
       police: [0.96, 2.22],
       truck: [1.24, 3.65],
@@ -1723,6 +1941,22 @@ export class Vehicle {
     this.spawnYaw = yaw;
 
     this.speed = 0;
+    this.longVel = 0;
+    this.latVel = 0;
+    this.yawRate = 0;
+    this.steerAngle = 0;
+    this.throttlePedal = 0;
+    this.longAccel = 0;
+    this.latAccel = 0;
+    this.gear = 1;
+    this.rpmNorm = 0.18;
+    this.slipRatio = 0;
+    this.isHandbraking = false;
+    this.shiftCutTimer = 0;
+    this.shiftKickTimer = 0;
+    this.suspCompression = 0;
+    this.suspCompressionVel = 0;
+    this.leanAngle = 0;
     this.prevSpeed = 0;
     this.smoothAccel = 0;
     this.vy = 0;
@@ -1733,15 +1967,39 @@ export class Vehicle {
     this.sirenOn = false;
     this.smokeTimer = 0;
     this.dustTimer = 0;
-    this.audioFlags = { braking: false, turning: false, airborne: false, climbing: false, waterStalled: false };
+    this.skidTimer = 0;
+    this.wispTimer = 0;
+    this.boostMeter = 100;
+    this.isBoosting = false;
+    this.boostIntensity = 0;
+    this.autoPopActiveTimer = 0;
+    this._f1PopTimer = 0;
+    this._prevF1Gear = 1;
+    this._f1UpshiftCooldown = 0;
+    this._f1ThrottleLiftTime = 0;
+    this._f1ThrottlePopCooldown = 0;
+    this._f1PrevThrottle = 0;
+    this._f1WasBoosting = false;
+    this._f1VortexTimer = 0;
+    this.fovKickTimer = 0;
+    this.exhaustFlameGroup = null;
+    this.flameOuterMat = null;
+    this.flameCoreMat = null;
+    this.flameHaloMat = null;
+    this.flameOuterMesh = null;
+    this.flameCoreMesh = null;
+    this.audioFlags = { braking: false, turning: false, airborne: false, climbing: false, waterStalled: false, speedAbs: 0, rpmNorm: 0.18, slipRatio: 0, gear: 1, throttlePedal: 0, airBrake: false, isBoosting: false, popActive: false, steer: 0 };
     this._fwd = new THREE.Vector3();
+    this._right = new THREE.Vector3();
     this._tmp = new THREE.Vector3();
+    this.kickstand = null;
 
     this.driverSeat = new THREE.Vector3(0, 0.55, 0);
     this.passengerSeat = new THREE.Vector3(0.45, 0.55, 0);
     this.driver = null;
     this.passenger = null;
     this.remoteControlled = false;
+    this.remoteState = null;
 
     this.wheels = [];
     this.mainRotor = null;
@@ -1757,9 +2015,11 @@ export class Vehicle {
     this.headlight = null;
     this.headlightLensMat = null;
     this.taillightLensMat = null;
+    this.reverseLensMat = null;
     this.indicatorLensMat = null;
     this.fogLampMat = null;
     this.steeringWheel = null;
+    this.heroHelmet = null;
     this.sirenRed = null;
     this.sirenBlue = null;
 
@@ -1785,52 +2045,30 @@ export class Vehicle {
   }
 
   makePaintMat(color, metalness = 0.68, roughness = 0.14, opts = {}) {
+    const key = `${color}|${metalness.toFixed(2)}|${roughness.toFixed(2)}|${opts.bumpMap ? 1 : 0}|${opts.roughnessMap ? 1 : 0}`;
+    if (PAINT_MAT_CACHE.has(key)) return PAINT_MAT_CACHE.get(key);
     const params = {
       color,
-      metalness,
-      roughness,
-      clearcoat: 1.0,
-      clearcoatRoughness: opts.clearcoatRoughness ?? 0.1,
-      ior: 1.56,
-      reflectivity: 0.96,
-      envMapIntensity: 1.85,
+      metalness: Math.max(0.18, metalness),
+      roughness: Math.max(0.08, roughness),
+      envMapIntensity: opts.envMapIntensity ?? 1.25,
     };
     if (opts.bumpMap) {
       params.bumpMap = opts.bumpMap;
       params.bumpScale = opts.bumpScale ?? 0.02;
     }
     if (opts.roughnessMap) params.roughnessMap = opts.roughnessMap;
-    return new THREE.MeshPhysicalMaterial(params);
+    const mat = new THREE.MeshStandardMaterial(params);
+    PAINT_MAT_CACHE.set(key, mat);
+    return mat;
   }
 
   makeGlassMat() {
-    return new THREE.MeshPhysicalMaterial({
-      color: 0x0a1c2e,
-      metalness: 0.30,
-      roughness: 0.03,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.02,
-      ior: 1.54,
-      reflectivity: 0.98,
-      envMapIntensity: 2.15,
-      transparent: true,
-      opacity: 0.72,
-    });
+    return SHARED_VEHICLE_GLASS_MAT;
   }
 
   makeCockpitGlassMat() {
-    return new THREE.MeshPhysicalMaterial({
-      color: 0x102840,
-      metalness: 0.24,
-      roughness: 0.025,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.02,
-      ior: 1.54,
-      reflectivity: 0.96,
-      envMapIntensity: 2.2,
-      transparent: true,
-      opacity: 0.42,
-    });
+    return SHARED_VEHICLE_COCKPIT_GLASS_MAT;
   }
 
   addBrakeCaliper(x, y, z, rad, discOffset = 0) {
@@ -1842,24 +2080,21 @@ export class Vehicle {
   }
 
   addContactShadow(w, l) {
-    const sh = new THREE.Mesh(
-      new THREE.PlaneGeometry(w, l),
-      new THREE.MeshBasicMaterial({ map: VEHICLE_SHADOW_TEX, transparent: true, depthWrite: false })
-    );
-    sh.rotation.x = -Math.PI / 2;
+    const sh = new THREE.Mesh(VEHICLE_SHADOW_GEO, VEHICLE_SHADOW_MAT);
+    sh.scale.set(w, 1, l);
     sh.position.y = 0.04;
     sh.userData.noSSAO = true;
     this.group.add(sh);
   }
 
-  addTube(p1, p2, r, mat) {
+  addTube(p1, p2, r, mat, parent = this.chassisVisual) {
     const dir = new THREE.Vector3().subVectors(p2, p1);
     const len = dir.length();
-    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 10), mat);
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 6), mat);
     mesh.position.copy(p1).addScaledVector(dir, 0.5);
     mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
     mesh.castShadow = true;
-    this.chassisVisual.add(mesh);
+    parent.add(mesh);
     return mesh;
   }
 
@@ -1871,6 +2106,7 @@ export class Vehicle {
 
     const addWheel = (rad, width, x, y, z, thin = false, wheelStyle = null) => {
       const wg = createWheelMesh(rad, width, thin, wheelStyle);
+      mergeStaticSubtree(wg);
       wg.position.set(x, y, z);
       this.group.add(wg);
       this.wheels.push(wg);
@@ -1881,32 +2117,37 @@ export class Vehicle {
       this.addContactShadow(0.95, 1.8);
       addWheel(0.35, 0.06, 0, 0.35, 0.62, true);
       addWheel(0.35, 0.06, 0, 0.35, -0.62, true);
-      const frameMat = this.makePaintMat(this.paintColor ?? 0x234c78, 0.6, 0.24);
-      // Real diamond bicycle frame tubes
+      const frameMat = this.makePaintMat(this.paintColor ?? 0x234c78, 0.72, 0.16);
+      // Real diamond bicycle frame tubes + chrome stem & handlebar grips
       this.addTube(new THREE.Vector3(0, 0.38, -0.62), new THREE.Vector3(0, 0.84, -0.22), 0.022, frameMat);
       this.addTube(new THREE.Vector3(0, 0.36, -0.04), new THREE.Vector3(0, 0.86, -0.22), 0.024, frameMat);
       this.addTube(new THREE.Vector3(0, 0.84, -0.22), new THREE.Vector3(0, 0.86, 0.42), 0.024, frameMat);
       this.addTube(new THREE.Vector3(0, 0.36, -0.04), new THREE.Vector3(0, 0.82, 0.42), 0.024, frameMat);
       this.addTube(new THREE.Vector3(0, 0.35, 0.62), new THREE.Vector3(0, 0.98, 0.42), 0.022, chromeMat);
-      // Handlebars & grips
-      this.addTube(new THREE.Vector3(-0.28, 0.98, 0.42), new THREE.Vector3(0.28, 0.98, 0.42), 0.018, chromeMat);
+      // Brushed chrome handlebars & matte black rubber grips (fixed rigidly to chassis)
+      this.addTube(new THREE.Vector3(-0.22, 0.98, 0.42), new THREE.Vector3(0.22, 0.98, 0.42), 0.017, chromeMat);
+      this.addTube(new THREE.Vector3(-0.29, 0.98, 0.42), new THREE.Vector3(-0.20, 0.98, 0.42), 0.022, darkRubber);
+      this.addTube(new THREE.Vector3(0.20, 0.98, 0.42), new THREE.Vector3(0.29, 0.98, 0.42), 0.022, darkRubber);
       // Saddle
-      const saddle = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.16, 4, 8), darkRubber);
+      const saddle = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.16, 4, 6), darkRubber);
       saddle.rotation.x = Math.PI / 2;
       saddle.position.set(0, 0.89, -0.24);
       this.chassisVisual.add(saddle);
-      // Curved Steel Fenders, Chainring Sprocket, Pedals, Rear Luggage Carrier & Front Commuter Basket
-      const fenderGeo = new THREE.TorusGeometry(0.38, 0.028, 6, 14, Math.PI * 0.95);
+      // Curved Steel Fenders, Open Chainring Ring, Pedals, Rear Luggage Carrier & Front Commuter Basket
+      const fenderGeo = new THREE.TorusGeometry(0.38, 0.026, 5, 10, Math.PI * 0.95);
       for (const wz of [0.62, -0.62]) {
         const fg = new THREE.Mesh(fenderGeo, frameMat);
         fg.rotation.y = Math.PI / 2;
         fg.position.set(0, 0.36, wz);
         this.chassisVisual.add(fg);
       }
-      const sprocket = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.02, 16), chromeMat);
-      sprocket.rotation.z = Math.PI / 2;
+      const sprocket = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.012, 5, 12), chromeMat);
+      sprocket.rotation.y = Math.PI / 2;
       sprocket.position.set(0.05, 0.36, -0.04);
-      this.chassisVisual.add(sprocket);
+      const chainHub = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.03, 8), SHARED_DARK_TITANIUM_MAT);
+      chainHub.rotation.z = Math.PI / 2;
+      chainHub.position.set(0.05, 0.36, -0.04);
+      this.chassisVisual.add(sprocket, chainHub);
       for (const sx of [-1, 1]) {
         this.addTube(new THREE.Vector3(sx * 0.07, 0.36, -0.04), new THREE.Vector3(sx * 0.07, sx > 0 ? 0.24 : 0.48, -0.04), 0.012, chromeMat);
         const pedal = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.025, 0.06), darkRubber);
@@ -1922,6 +2163,8 @@ export class Vehicle {
       const tailRef = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.045, 0.03), new THREE.MeshStandardMaterial({ color: 0xcc1818, emissive: 0x880808, emissiveIntensity: 0.4 }));
       tailRef.position.set(0, 0.68, -0.80);
       this.chassisVisual.add(rackBar, basket, tailRef);
+      // Subtle parked kickstand (folds/hides while riding)
+      this.kickstand = this.addTube(new THREE.Vector3(-0.04, 0.34, -0.18), new THREE.Vector3(-0.20, 0.03, -0.26), 0.011, chromeMat);
 
       this.driverSeat.set(0, 0.58, -0.22);
       this.passengerSeat.set(0, 0.54, -0.58);
@@ -1949,7 +2192,7 @@ export class Vehicle {
         normalMap: VEHICLE_PBR.tyreNorm,
         normalScale: new THREE.Vector2(0.14, 0.14),
       });
-      const brassBadgeMat = new THREE.MeshPhysicalMaterial({ color: 0xe3b450, metalness: 0.92, roughness: 0.18, clearcoat: 0.8 });
+      const brassBadgeMat = new THREE.MeshStandardMaterial({ color: 0xe3b450, metalness: 0.92, roughness: 0.18, envMapIntensity: 1.65 });
 
       // Brushed Alloy Engine Crankcase + Finned Cylinder Block + Rear Swingarm & Suspension
       const crankcase = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.38, 14), brushedMetalMat);
@@ -1983,7 +2226,7 @@ export class Vehicle {
       yokes.position.set(0, 0.99, 0.48);
       this.chassisVisual.add(yokes);
 
-      // Handlebars + Lever Perches + Rubber Grips
+      // Handlebars + Lever Perches + Rubber Grips (rigidly fixed to fork/chassis)
       this.addTube(new THREE.Vector3(-0.36, 1.05, 0.45), new THREE.Vector3(0.36, 1.05, 0.45), 0.018, brushedMetalMat);
       for (const sx of [-0.30, 0.30]) {
         const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.023, 0.13, 10), darkRubber);
@@ -2063,8 +2306,11 @@ export class Vehicle {
       const frontFender = new THREE.Mesh(new THREE.TorusGeometry(0.385, 0.046, 8, 16, Math.PI * 0.76), fenderMat);
       frontFender.rotation.y = Math.PI / 2;
       frontFender.position.set(0, 0.36, 0.72);
-      const dashVisor = new THREE.Mesh(new THREE.BoxGeometry(isSport ? 0.28 : 0.22, isSport ? 0.22 : 0.15, 0.05), this.makeCockpitGlassMat());
-      dashVisor.position.set(0, isSport ? 1.11 : 1.07, 0.54);
+      const dashVisor = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.14, 0.17, isSport ? 0.22 : 0.15, 14, 1, true, -Math.PI * 0.34, Math.PI * 0.68),
+        this.makeCockpitGlassMat()
+      );
+      dashVisor.position.set(0, isSport ? 1.11 : 1.07, 0.48);
       dashVisor.rotation.x = -0.52;
       const speedoDial = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.03, 12), chromeMat);
       speedoDial.rotation.x = 0.7;
@@ -2084,7 +2330,6 @@ export class Vehicle {
         indicator.position.set(sx * 0.62, 0.94, 0.58);
         this.chassisVisual.add(mirrorHead, mLens, indicator);
       }
-
       // Chrome-Bezel Projector Headlamp + LED DRL Halo + Twin LED Taillight Cluster
       this.headlightLensMat = new THREE.MeshStandardMaterial({ color: 0xfff5dc, emissive: 0xffe9b5, emissiveIntensity: 0.55 });
       const lampShell = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.09, 0.13, 16), isClassic ? chromeMat : frameMat);
@@ -2092,9 +2337,13 @@ export class Vehicle {
       lampShell.position.set(0, 0.94, 0.56);
       const lampBezel = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.016, 8, 18), chromeMat);
       lampBezel.position.set(0, 0.94, 0.62);
+      const lampInnerRing = new THREE.Mesh(new THREE.TorusGeometry(0.072, 0.008, 6, 16), SHARED_DARK_TITANIUM_MAT);
+      lampInnerRing.position.set(0, 0.94, 0.623);
       const lampGlass = new THREE.Mesh(new THREE.CircleGeometry(0.10, 16), this.headlightLensMat);
-      lampGlass.position.set(0, 0.94, 0.625);
-      this.chassisVisual.add(lampShell, lampBezel, lampGlass);
+      lampGlass.position.set(0, 0.94, 0.622);
+      this.chassisVisual.add(lampShell, lampBezel, lampInnerRing, lampGlass);
+      // Subtle parked side stand (folds/hides while riding)
+      this.kickstand = this.addTube(new THREE.Vector3(-0.08, 0.32, -0.14), new THREE.Vector3(-0.24, 0.03, -0.24), 0.014, frameMat);
 
       this.taillightLensMat = new THREE.MeshStandardMaterial({ color: 0x991111, emissive: 0xff1e1e, emissiveIntensity: 0.65 });
       const tl = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.075, 0.06), this.taillightLensMat);
@@ -2112,21 +2361,14 @@ export class Vehicle {
       const isSuv = this.type === 'suv' || isPolice;
       const cg = getCarCabinGeos();
       const bodyColor = isPolice ? 0xf2f0ea : (this.paintColor ?? (this.type === 'suv' ? 0x28333f : 0x566472));
-      const bodyMat = this.makePaintMat(bodyColor, 0.74, 0.12, { clearcoatRoughness: 0.1 });
+      const bodyMat = this.makePaintMat(
+        bodyColor,
+        isPolice ? 0.22 : 0.44,
+        isPolice ? 0.36 : 0.24,
+        { envMapIntensity: isPolice ? 0.85 : 1.15 }
+      );
       const exhaustMat = SHARED_EXHAUST_METAL_MAT;
-      const cabinGlassMat = new THREE.MeshPhysicalMaterial({
-        color: 0x0d2238,
-        metalness: 0.22,
-        roughness: 0.02,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.02,
-        ior: 1.54,
-        reflectivity: 0.98,
-        envMapIntensity: 2.3,
-        transparent: true,
-        opacity: 0.34,
-        depthWrite: false,
-      });
+      const cabinGlassMat = SHARED_VEHICLE_COCKPIT_GLASS_MAT;
 
       // 1. Sculpted Lower Body Shell with Cut-Out Wheel Arches + Merged Recessed Wheel Wells/Trim + Hollow Glazed Roof Canopy
       const bodyMesh = new THREE.Mesh(isSuv ? SHARED_SUV_GEO : SHARED_SEDAN_GEO, bodyMat);
@@ -2217,6 +2459,20 @@ export class Vehicle {
       dialGlow.position.set(-0.42, dashY + 0.07, 0.52);
       this.chassisVisual.add(intMesh, dashScreen, dialGlow);
 
+      // Rotating 3-spoke cabin steering wheel
+      this.steeringWheel = new THREE.Group();
+      this.steeringWheel.position.set(-0.42, dashY + 0.01, 0.46);
+      this.steeringWheel.rotation.x = 0.42;
+      const carSwRim = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.020, 6, 16), darkRubber);
+      this.steeringWheel.add(carSwRim);
+      for (let k = 0; k < 3; k++) {
+        const sp = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.14, 0.015), brushedMetalMat);
+        sp.rotation.z = (k * Math.PI * 2) / 3;
+        sp.position.set(-Math.sin(sp.rotation.z) * 0.075, Math.cos(sp.rotation.z) * 0.075, 0);
+        this.steeringWheel.add(sp);
+      }
+      this.chassisVisual.add(this.steeringWheel);
+
       // Shark-fin roof antenna & Dual Brushed Stainless Exhaust Tips + Plates
       const finAnt = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.16, 4), bodyMat);
       finAnt.position.set(0, isSuv ? 1.76 : 1.56, -1.05);
@@ -2258,14 +2514,20 @@ export class Vehicle {
         this.chassisVisual.add(hlBucket, hlLens, drl);
       }
 
-      this.taillightLensMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, emissive: 0xff2222, emissiveIntensity: 1.15 });
-      const revMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, emissive: 0xdbeafe, emissiveIntensity: 0.4 });
+      this.taillightLensMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, emissive: 0xff2222, emissiveIntensity: 1.05 });
+      const revMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, emissive: 0xdbeafe, emissiveIntensity: 0.10 });
+      this.reverseLensMat = revMat;
+      const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.14, 0.14), SHARED_WHEEL_WELL_MAT);
+      rearBumper.position.set(0, 0.36, -2.18);
+      this.chassisVisual.add(rearBumper);
       for (const sx of [-0.68, 0.68]) {
-        const tl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.085), this.taillightLensMat);
+        const tlBucket = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.19, 0.065), hlBucketMat);
+        tlBucket.position.set(sx, isSuv ? 0.86 : 0.76, -2.155);
+        const tl = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.13, 0.085), this.taillightLensMat);
         tl.position.set(sx, isSuv ? 0.86 : 0.76, -2.165);
         const revBar = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.045, 0.092), revMat);
         revBar.position.set(sx * 0.92, isSuv ? 0.82 : 0.72, -2.17);
-        this.chassisVisual.add(tl, revBar);
+        this.chassisVisual.add(tlBucket, tl, revBar);
       }
 
       if (isPolice) {
@@ -2297,14 +2559,14 @@ export class Vehicle {
 
         this.sirenRed = new THREE.Mesh(
           new THREE.BoxGeometry(0.46, 0.15, 0.24),
-          new THREE.MeshPhysicalMaterial({ color: 0xff2222, emissive: 0xff2222, emissiveIntensity: 0.25, clearcoat: 1.0, roughness: 0.08 })
+          new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: 0xff2222, emissiveIntensity: 0.25, roughness: 0.12 })
         );
         this.sirenRed.position.set(-0.34, 1.79, -0.3);
         this.chassisVisual.add(this.sirenRed);
 
         this.sirenBlue = new THREE.Mesh(
           new THREE.BoxGeometry(0.46, 0.15, 0.24),
-          new THREE.MeshPhysicalMaterial({ color: 0x2266ff, emissive: 0x2266ff, emissiveIntensity: 0.25, clearcoat: 1.0, roughness: 0.08 })
+          new THREE.MeshStandardMaterial({ color: 0x2266ff, emissive: 0x2266ff, emissiveIntensity: 0.25, roughness: 0.12 })
         );
         this.sirenBlue.position.set(0.34, 1.79, -0.3);
         this.chassisVisual.add(this.sirenBlue);
@@ -2313,21 +2575,27 @@ export class Vehicle {
       this.driverSeat.set(-0.42, isSuv ? 0.28 : 0.14, 0.12);
       this.passengerSeat.set(0.42, isSuv ? 0.28 : 0.14, 0.12);
       this.radius = 2.05;
+    } else if (this.type === 'f1') {
+      buildF1HeroCar(this, resolveF1LiveryKey(this.name, this.paintColor), {
+        mirrorGlassMat: SHARED_MIRROR_GLASS_MAT,
+        vehiclePbr: VEHICLE_PBR,
+      });
     } else if (this.type === 'heli') {
       this.addContactShadow(4.6, 7.2);
       const hg = getHeliGeos();
-      const hullMat = this.makePaintMat(0x183049, 0.74, 0.14, { bumpMap: VEHICLE_PBR.aircraftPanelBump, bumpScale: 0.022, roughnessMap: VEHICLE_PBR.aircraftPanelRough, clearcoatRoughness: 0.08 });
-      const upperMat = this.makePaintMat(0xf2f5f9, 0.54, 0.16, { bumpMap: VEHICLE_PBR.aircraftPanelBump, bumpScale: 0.020, roughnessMap: VEHICLE_PBR.aircraftPanelRough, clearcoatRoughness: 0.08 });
+      const hullMat = this.makePaintMat(0x183049, 0.74, 0.14, { roughnessMap: VEHICLE_PBR.aircraftPanelRough });
+      const upperMat = this.makePaintMat(0xf2f5f9, 0.54, 0.16, { roughnessMap: VEHICLE_PBR.aircraftPanelRough });
       const stripeMat = this.makePaintMat(0xdfa742, 0.72, 0.18, { clearcoatRoughness: 0.08 });
       const darkMetal = SHARED_DARK_TITANIUM_MAT;
       const glassMat = this.makeCockpitGlassMat();
 
-      // 1. Sculpted Bell-429 / Airbus H145 Teardrop Aerodynamic Fuselage + Contoured Nose Radome + Belly Fairing
+      // 1. Sculpted Bell-429 / Airbus H145 Teardrop Aerodynamic Fuselage + Sleek Lower Chin Radome
       const hull = new THREE.Mesh(hg.hullGeo, hullMat);
       hull.castShadow = true;
       hull.receiveShadow = true;
       const noseCap = new THREE.Mesh(hg.noseRadomeGeo, hullMat);
-      noseCap.position.set(0, 0.86, 2.36);
+      noseCap.scale.set(0.56, 0.42, 0.62);
+      noseCap.position.set(0, 0.82, 2.38);
       const trimSponsonL = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 2.1, 6, 10), stripeMat);
       trimSponsonL.rotation.x = Math.PI / 2;
       trimSponsonL.position.set(-0.92, 0.92, 0.15);
@@ -2378,7 +2646,7 @@ export class Vehicle {
       wireTop.rotation.x = -0.35;
       const flirBall = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), darkMetal);
       flirBall.position.set(0, 0.56, 2.66);
-      const flirLens = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), new THREE.MeshPhysicalMaterial({ color: 0x164e63, metalness: 0.75, roughness: 0.05, clearcoat: 1.0 }));
+      const flirLens = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), new THREE.MeshStandardMaterial({ color: 0x164e63, metalness: 0.78, roughness: 0.06, envMapIntensity: 1.9 }));
       flirLens.position.set(0, 0.55, 2.79);
       this.headlightLensMat = new THREE.MeshStandardMaterial({ color: 0xfff8e6, emissive: 0xfff0c0, emissiveIntensity: 0.85 });
       const searchLight = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.13, 0.12, 12), this.headlightLensMat);
@@ -2419,9 +2687,9 @@ export class Vehicle {
       fGlass.scale.set(0.88, 1.0, 0.76);
       fGlass.position.set(0, 1.56, 1.36);
       fGlass.rotation.x = -0.56;
-      for (const px of [-0.34, 0, 0.34]) {
-        const pillar = new THREE.Mesh(new THREE.BoxGeometry(px === 0 ? 0.044 : 0.036, 0.58, 0.044), darkMetal);
-        pillar.position.set(px, 1.62, px === 0 ? 1.84 : 1.74);
+      for (const px of [-0.46, 0, 0.46]) {
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(px === 0 ? 0.036 : 0.032, 0.58, 0.036), darkMetal);
+        pillar.position.set(px, 1.62, px === 0 ? 1.84 : 1.72);
         pillar.rotation.x = -0.62;
         pillar.rotation.z = -px * 0.16;
         this.chassisVisual.add(pillar);
@@ -2472,8 +2740,8 @@ export class Vehicle {
 
       // Articulated 4-Blade Swashplate Main Rotor Head + Swept Airfoil Blades + Pitch Links + Flight Crew + Hoist!
       const flightSuitMat = new THREE.MeshStandardMaterial({ color: 0x26382b, roughness: 0.78 });
-      const helmetMat = new THREE.MeshPhysicalMaterial({ color: 0x15181e, metalness: 0.52, roughness: 0.16, clearcoat: 0.92 });
-      const visorMat = new THREE.MeshPhysicalMaterial({ color: 0x0c141d, metalness: 0.75, roughness: 0.06, clearcoat: 1.0 });
+      const helmetMat = new THREE.MeshStandardMaterial({ color: 0x15181e, metalness: 0.56, roughness: 0.16, envMapIntensity: 1.5 });
+      const visorMat = new THREE.MeshStandardMaterial({ color: 0x0c141d, metalness: 0.78, roughness: 0.06, envMapIntensity: 1.9 });
       for (const sx of [-0.38, 0.38]) {
         const torso = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.44, 0.20), flightSuitMat);
         torso.position.set(sx, 1.18, 0.80);
@@ -2538,7 +2806,7 @@ export class Vehicle {
       this.addContactShadow(4.4, 6.2);
       const pg = getPlaneGeos();
       const jg = getJetGeos();
-      const planeMat = this.makePaintMat(0xf1f4f8, 0.45, 0.16, { bumpMap: VEHICLE_PBR.aircraftPanelBump, bumpScale: 0.020, roughnessMap: VEHICLE_PBR.aircraftPanelRough, clearcoatRoughness: 0.08 });
+      const planeMat = this.makePaintMat(0xf1f4f8, 0.45, 0.16, { roughnessMap: VEHICLE_PBR.aircraftPanelRough });
       const stripeMat = this.makePaintMat(0x9a1f24, 0.52, 0.18, { clearcoatRoughness: 0.09 });
       const trimMat = this.makePaintMat(0xd6a44e, 0.72, 0.18, { clearcoatRoughness: 0.1 });
       const glassMat = this.makeCockpitGlassMat();
@@ -2671,8 +2939,8 @@ export class Vehicle {
       // Sleek Seamless Lofted Swept-Wing Twin-Turbofan T-Tail Executive Business Jet (Learjet / Gulfstream Class!)
       this.addContactShadow(5.4, 8.6);
       const jg = getJetGeos();
-      const jetBodyMat = this.makePaintMat(0xf6f8fb, 0.46, 0.12, { bumpMap: VEHICLE_PBR.aircraftPanelBump, bumpScale: 0.022, roughnessMap: VEHICLE_PBR.aircraftPanelRough, clearcoatRoughness: 0.06 });
-      const accentMat = this.makePaintMat(0x16325c, 0.62, 0.14, { bumpMap: VEHICLE_PBR.aircraftPanelBump, bumpScale: 0.018, clearcoatRoughness: 0.07 });
+      const jetBodyMat = this.makePaintMat(0xf6f8fb, 0.46, 0.12, { roughnessMap: VEHICLE_PBR.aircraftPanelRough });
+      const accentMat = this.makePaintMat(0x16325c, 0.62, 0.14, { roughnessMap: VEHICLE_PBR.aircraftPanelRough });
       const goldTrimMat = this.makePaintMat(0xd6a44e, 0.78, 0.15, { clearcoatRoughness: 0.08 });
       const darkMetal = SHARED_DARK_TITANIUM_MAT;
       const glassMat = this.makeCockpitGlassMat();
@@ -2696,19 +2964,7 @@ export class Vehicle {
       liveryGoldL.position.set(0, 1.38, 0.64);
 
       // Flush Curved Wraparound Cockpit Windshield (`cockGlassGeo`) + Dual EFIS Avionics + Uniformed Crew Visible Inside
-      const cockGlassMat = new THREE.MeshPhysicalMaterial({
-        color: 0x0c243a,
-        metalness: 0.20,
-        roughness: 0.02,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.015,
-        ior: 1.54,
-        reflectivity: 0.98,
-        envMapIntensity: 2.35,
-        transparent: true,
-        opacity: 0.34,
-        depthWrite: false,
-      });
+      const cockGlassMat = SHARED_VEHICLE_COCKPIT_GLASS_MAT;
       const cockGlass = new THREE.Mesh(jg.cockGlassGeo, cockGlassMat);
       const efisBar = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.14, 0.06), new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x0ea5e9, emissiveIntensity: 1.65 }));
       efisBar.position.set(0, 1.66, 3.55);
@@ -2847,58 +3103,46 @@ export class Vehicle {
       }
       this.chassisVisual.add(this.jetGearGroup);
 
-      this.driverSeat.set(-0.34, 0.56, 2.35);
-      this.passengerSeat.set(0.34, 0.56, 2.35);
+      this.driverSeat.set(-0.30, 1.12, 2.55);
+      this.passengerSeat.set(0.30, 1.12, 2.55);
       this.radius = 2.9;
     } else if (this.type === 'boat') {
       this.addContactShadow(2.8, 6.2);
-      // High-gloss marine fiberglass gelcoat hull with multi-layer clearcoat reflection & subtle woven micro-normal
-      const hullMat = new THREE.MeshPhysicalMaterial({
+      // High-gloss marine fiberglass gelcoat hull with subtle woven micro-normal
+      const hullMat = new THREE.MeshStandardMaterial({
         vertexColors: true,
         color: 0xffffff,
-        metalness: 0.14,
+        metalness: 0.18,
         roughness: 0.11,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.036,
-        ior: 1.54,
-        reflectivity: 0.94,
         normalMap: BOAT_GELCOAT_NORM,
         normalScale: new THREE.Vector2(0.045, 0.045),
-        envMapIntensity: 1.82,
+        envMapIntensity: 1.78,
         side: THREE.DoubleSide,
       });
-      const teakMat = new THREE.MeshPhysicalMaterial({
+      const teakMat = new THREE.MeshStandardMaterial({
         map: BOAT_TEAK_TEX,
         color: 0xffe8d2,
-        roughness: 0.44,
-        metalness: 0.06,
-        clearcoat: 0.48,
-        clearcoatRoughness: 0.28,
+        roughness: 0.42,
+        metalness: 0.08,
         envMapIntensity: 1.25,
       });
-      const vinylMat = new THREE.MeshPhysicalMaterial({
+      const vinylMat = new THREE.MeshStandardMaterial({
         color: 0xf0ece3,
-        roughness: 0.46,
-        metalness: 0.04,
-        clearcoat: 0.34,
-        clearcoatRoughness: 0.32,
+        roughness: 0.42,
+        metalness: 0.06,
         envMapIntensity: 1.2,
       });
-      const cushionAccentMat = new THREE.MeshPhysicalMaterial({
+      const cushionAccentMat = new THREE.MeshStandardMaterial({
         color: 0x1b4c8a,
-        metalness: 0.18,
-        roughness: 0.32,
-        clearcoat: 0.58,
-        clearcoatRoughness: 0.22,
+        metalness: 0.20,
+        roughness: 0.30,
         envMapIntensity: 1.38,
       });
-      const marineStainlessMat = new THREE.MeshPhysicalMaterial({
+      const marineStainlessMat = new THREE.MeshStandardMaterial({
         color: 0xf1f5f9,
         metalness: 0.96,
         roughness: 0.08,
-        clearcoat: 0.85,
-        clearcoatRoughness: 0.06,
-        envMapIntensity: 1.9,
+        envMapIntensity: 1.85,
       });
       const glassMat = this.makeGlassMat();
 
@@ -2986,22 +3230,18 @@ export class Vehicle {
       anchorLight.position.set(0, 2.08, -1.85);
       this.chassisVisual.add(bowLamp, portRed, stbdGreen, anchorLight);
 
-      // Sculpted V6 Twin-Tone Outboard Marine Engine + Clearcoat Cowl + 3-Blade Brass Propeller
-      const cowlMat = new THREE.MeshPhysicalMaterial({
+      // Sculpted V6 Twin-Tone Outboard Marine Engine + Cowl + 3-Blade Brass Propeller
+      const cowlMat = new THREE.MeshStandardMaterial({
         color: 0x13171e,
-        metalness: 0.45,
+        metalness: 0.48,
         roughness: 0.12,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.04,
-        envMapIntensity: 1.75,
+        envMapIntensity: 1.70,
       });
-      const cowlStripeMat = new THREE.MeshPhysicalMaterial({
+      const cowlStripeMat = new THREE.MeshStandardMaterial({
         color: 0x1e74dd,
         metalness: 0.55,
         roughness: 0.14,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.04,
-        envMapIntensity: 1.75,
+        envMapIntensity: 1.70,
       });
       const cowlBody = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.34, 6, 12), cowlMat);
       cowlBody.scale.set(0.9, 1.0, 1.18);
@@ -3012,12 +3252,10 @@ export class Vehicle {
       lowerLeg.position.set(0, 0.46, -3.30);
       this.chassisVisual.add(cowlBody, cowlAccent, lowerLeg);
 
-      const brassMat = new THREE.MeshPhysicalMaterial({
+      const brassMat = new THREE.MeshStandardMaterial({
         color: 0xdca84c,
         metalness: 0.92,
         roughness: 0.16,
-        clearcoat: 0.6,
-        clearcoatRoughness: 0.12,
         envMapIntensity: 1.7,
       });
       this.propeller = new THREE.Group();
@@ -3098,9 +3336,9 @@ export class Vehicle {
         const rearMudguard = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.052, 8, 16, Math.PI * 0.85), darkRubber);
         rearMudguard.rotation.y = Math.PI / 2;
         rearMudguard.position.set(sx, 0.25, -0.78);
-        const flap = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.22, 0.03), darkRubber);
-        flap.position.set(sx, 0.16, -1.04);
-        flap.rotation.x = 0.22;
+        const flap = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.028), darkRubber);
+        flap.position.set(sx, 0.15, -0.98);
+        flap.rotation.x = 0.14;
         const rBumperCap = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.09, 0.10), darkRubber);
         rBumperCap.position.set(sx * 0.85, 0.30, -1.34);
         this.chassisVisual.add(rearMudguard, flap, rBumperCap);
@@ -3386,12 +3624,20 @@ export class Vehicle {
           this.addTube(new THREE.Vector3(px, 2.66, pz), new THREE.Vector3(px, rackBaseY, pz), 0.024, chromeMat);
         }
       }
+      const rackFloor = new THREE.Mesh(new THREE.BoxGeometry(2.00, 0.04, 1.56), steelFrameMat);
+      rackFloor.position.set(0, rackBaseY - 0.01, 1.96);
       const motifBoard = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.34, 0.08), motifBannerMat);
       motifBoard.position.set(0, rackBaseY + 0.06, 2.75);
       const tarpRoll = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 1.72, 10), new THREE.MeshStandardMaterial({ color: 0x1e40af, roughness: 0.84, normalMap: VEHICLE_PBR.canopyNorm }));
       tarpRoll.rotation.z = Math.PI / 2;
-      tarpRoll.position.set(0, rackBaseY + 0.16, 1.72);
-      this.chassisVisual.add(motifBoard, tarpRoll);
+      tarpRoll.position.set(0, rackBaseY + 0.21, 1.72);
+      for (const sx of [-0.52, 0.52]) {
+        const strap = new THREE.Mesh(new THREE.TorusGeometry(0.225, 0.016, 6, 14), darkRubber);
+        strap.rotation.y = Math.PI / 2;
+        strap.position.set(sx, rackBaseY + 0.21, 1.72);
+        this.chassisVisual.add(strap);
+      }
+      this.chassisVisual.add(rackFloor, motifBoard, tarpRoll);
       for (const lx of [-0.72, 0, 0.72]) {
         const marker = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), this.indicatorLensMat);
         marker.position.set(lx, rackBaseY + 0.26, 2.75);
@@ -3457,14 +3703,17 @@ export class Vehicle {
       this.chassisVisual.add(frontBoard, tailgateBacking, rearArtPanel, rearBumper, rearPlate);
 
       this.taillightLensMat = new THREE.MeshStandardMaterial({ color: 0xa11212, emissive: 0xff1e1e, emissiveIntensity: 0.85 });
+      this.reverseLensMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, emissive: 0xe0f2fe, emissiveIntensity: 0.08 });
       for (const sx of [-0.94, 0.94]) {
         const cage = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.18, 0.09), darkRubber);
         cage.position.set(sx, 0.90, -3.55);
-        const tl = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.13, 0.10), this.taillightLensMat);
-        tl.position.set(sx - Math.sign(sx) * 0.05, 0.90, -3.56);
-        const rInd = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.13, 0.10), this.indicatorLensMat);
+        const tl = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.13, 0.10), this.taillightLensMat);
+        tl.position.set(sx - Math.sign(sx) * 0.06, 0.90, -3.56);
+        const rInd = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.13, 0.10), this.indicatorLensMat);
         rInd.position.set(sx + Math.sign(sx) * 0.11, 0.90, -3.56);
-        this.chassisVisual.add(cage, tl, rInd);
+        const rRev = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.102), this.reverseLensMat);
+        rRev.position.set(sx + Math.sign(sx) * 0.04, 0.86, -3.565);
+        this.chassisVisual.add(cage, tl, rInd, rRev);
       }
 
       // 6. Cab Interior: Dashboard, Rotating 3-Spoke Steering Wheel & Padded Driver/Cleaner Seats
@@ -3501,6 +3750,30 @@ export class Vehicle {
       this.passengerSeat.set(0.54, 1.00, 2.04);
       this.radius = 3.25;
     }
+
+    const dynExclude = new Set([
+      this.mainRotor,
+      this.tailRotor,
+      this.propeller,
+      this.steeringWheel,
+      this.heroHelmet,
+      this.kickstand,
+      this.jetGearGroup,
+      this.heliSearchCone,
+      this.sirenRed,
+      this.sirenBlue,
+      this.heliBeacon,
+      ...(this.heliTurbines || []),
+      ...(this.jetFans || []),
+      ...(this.rotorArms || []),
+    ].filter(Boolean));
+    if (this.tailRotor) mergeStaticSubtree(this.tailRotor);
+    if (this.propeller) mergeStaticSubtree(this.propeller);
+    if (this.steeringWheel) mergeStaticSubtree(this.steeringWheel);
+    if (this.jetGearGroup) mergeStaticSubtree(this.jetGearGroup);
+    if (this.heliTurbines) for (const ht of this.heliTurbines) mergeStaticSubtree(ht);
+    if (this.rotorArms) for (const arm of this.rotorArms) mergeStaticSubtree(arm);
+    mergeStaticSubtree(this.chassisVisual, dynExclude);
   }
 
   addHeadlight() {
@@ -3528,6 +3801,91 @@ export class Vehicle {
     return dst.copy(local).applyMatrix4(this.group.matrixWorld);
   }
 
+  applyRemoteSnapshot(x, y, z, yaw, rx, rz, speed, sirenOn, nowMs = performance.now(), isBoosting = false) {
+    if (!this.remoteState) {
+      this.remoteState = {
+        targetPos: new THREE.Vector3(x, y, z),
+        prevPos: new THREE.Vector3(x, y, z),
+        estVel: new THREE.Vector3(),
+        goalPos: new THREE.Vector3(x, y, z),
+        targetYaw: yaw,
+        targetRx: rx || 0,
+        targetRz: rz || 0,
+        targetSpeed: speed || 0,
+        targetBoost: !!isBoosting,
+        recvAtMs: nowMs,
+      };
+      if (this.group.position.distanceToSquared(this.remoteState.targetPos) > 15 * 15) {
+        this.group.position.set(x, y, z);
+        this.group.rotation.set(rx || 0, yaw, rz || 0);
+      }
+    } else {
+      const rs = this.remoteState;
+      const dtMsg = Math.max(0.016, Math.min(0.25, (nowMs - rs.recvAtMs) * 0.001));
+      rs.prevPos.copy(rs.targetPos);
+      rs.targetPos.set(x, y, z);
+      const vxMeas = (x - rs.prevPos.x) / dtMsg;
+      const vyMeas = (y - rs.prevPos.y) / dtMsg;
+      const vzMeas = (z - rs.prevPos.z) / dtMsg;
+      const fwdX = Math.sin(yaw) * (speed || 0);
+      const fwdZ = Math.cos(yaw) * (speed || 0);
+      rs.estVel.set(
+        THREE.MathUtils.lerp(vxMeas, fwdX, 0.35),
+        THREE.MathUtils.clamp(vyMeas, -35, 35),
+        THREE.MathUtils.lerp(vzMeas, fwdZ, 0.35)
+      );
+      rs.targetYaw = yaw;
+      rs.targetRx = rx || 0;
+      rs.targetRz = rz || 0;
+      rs.targetSpeed = speed || 0;
+      rs.targetBoost = !!isBoosting;
+      rs.recvAtMs = nowMs;
+    }
+    if (this.type === 'police') this.sirenOn = !!sirenOn;
+    if (this.type === 'f1') this.isBoosting = !!isBoosting;
+  }
+
+  stepRemoteInterpolation(dt, nowMs = performance.now()) {
+    const rs = this.remoteState;
+    if (!rs) return;
+    const lead = Math.min(0.13, Math.max(0, (nowMs - rs.recvAtMs) * 0.001));
+    rs.goalPos.copy(rs.targetPos).addScaledVector(rs.estVel, lead);
+    if (this.group.position.distanceToSquared(rs.goalPos) > 15 * 15) {
+      this.group.position.copy(rs.goalPos);
+      this.group.rotation.y = rs.targetYaw;
+    } else {
+      const kPos = 1 - Math.exp(-16 * dt);
+      const kAng = 1 - Math.exp(-16 * dt);
+      this.group.position.lerp(rs.goalPos, kPos);
+      const yDiff = Math.atan2(Math.sin(rs.targetYaw - this.group.rotation.y), Math.cos(rs.targetYaw - this.group.rotation.y));
+      this.group.rotation.y += yDiff * kAng;
+      this.group.rotation.x = THREE.MathUtils.lerp(this.group.rotation.x, rs.targetRx, 1 - Math.exp(-14 * dt));
+      this.group.rotation.z = THREE.MathUtils.lerp(this.group.rotation.z, rs.targetRz, 1 - Math.exp(-14 * dt));
+    }
+    this.speed = THREE.MathUtils.lerp(this.speed, rs.targetSpeed, 1 - Math.exp(-14 * dt));
+    if (this.type === 'f1') this.isBoosting = !!rs.targetBoost;
+  }
+
+  _updateF1ExhaustFlame(dt, targetLevel) {
+    if (!this.exhaustFlameGroup) return;
+    if (targetLevel <= 0.02 && !this.exhaustFlameGroup.visible) return;
+    const t = performance.now() * 0.001;
+    const flicker = 0.84 + Math.sin(t * 46.0) * 0.12 + Math.cos(t * 73.0) * 0.08;
+    const amt = THREE.MathUtils.clamp(targetLevel * flicker, 0, 1.15);
+    if (targetLevel <= 0.02) {
+      this.exhaustFlameGroup.visible = false;
+      return;
+    }
+    this.exhaustFlameGroup.visible = true;
+    const lenZ = 0.52 + amt * 0.92;
+    const radXY = 0.72 + amt * 0.42;
+    this.flameOuterMesh.scale.set(radXY, radXY, lenZ);
+    this.flameCoreMesh.scale.set(radXY * 0.92, radXY * 0.92, lenZ * 1.04);
+    this.flameOuterMat.opacity = Math.min(0.95, amt * 0.88);
+    this.flameCoreMat.opacity = Math.min(0.98, amt * 0.96);
+    this.flameHaloMat.opacity = Math.min(0.75, amt * 0.62);
+  }
+
   applyDamage(amount, particleFx, soundEngine) {
     if (this.destroyed) return;
     this.hp = Math.max(0, this.hp - amount);
@@ -3539,6 +3897,7 @@ export class Vehicle {
     }
     if (this.hp <= 0) {
       this.destroyed = true;
+      this.speed = 0;
       this.respawnTimer = 14;
       this._tmp.copy(this.group.position);
       this._tmp.y += 1.0;
@@ -3548,7 +3907,8 @@ export class Vehicle {
   }
 
   update(dt, input, map, isNight, particleFx, soundEngine, isControlled = false) {
-    if (this.destroyed) {
+    if (this.destroyed || this.hp <= 0) {
+      this.speed = 0;
       this.respawnTimer -= dt;
       this.smokeTimer += dt;
       if (this.smokeTimer > 0.25) {
@@ -3568,20 +3928,20 @@ export class Vehicle {
       return;
     }
 
-    if (this.hp < 40) {
-      this.smokeTimer += dt;
-      if (this.smokeTimer > 0.16) {
-        this.smokeTimer = 0;
-        this._tmp.copy(this.group.position).setY(this.group.position.y + 1.0);
-        particleFx.emit(this._tmp, this.hp < 20 ? 0xff5a1f : 0x55585c, 2, 1.8, 0.65, 1.0, 2.4);
-      }
-    }
-
     const lightsOn = isNight && (this.driver !== null || isControlled);
-    if (this.headlightLensMat) this.headlightLensMat.emissiveIntensity = lightsOn ? 2.6 : (this.type === 'truck' || this.type === 'auto' ? 0.55 : 0.25);
+    if (this.headlightLensMat) this.headlightLensMat.emissiveIntensity = lightsOn ? 2.2 : (this.type === 'truck' || this.type === 'auto' ? 0.55 : 0.25);
     if (this.taillightLensMat) {
-      const brakingOrRev = isControlled && (input.brake || input.backward);
-      this.taillightLensMat.emissiveIntensity = brakingOrRev ? 3.2 : lightsOn ? 1.4 : 0.40;
+      const brakingLightOn = isControlled && (input.brake || (input.backward && this.speed > 0.8));
+      this.taillightLensMat.emissiveIntensity = brakingLightOn ? 2.1 : lightsOn ? 1.1 : 0.35;
+    }
+    if (this.reverseLensMat) {
+      this.reverseLensMat.emissiveIntensity = (isControlled && this.speed < -0.4) ? 1.9 : lightsOn ? 0.28 : 0.08;
+    }
+    if (this.kickstand) {
+      this.kickstand.visible = this.driver === null && !isControlled && Math.abs(this.speed) < 0.25;
+    }
+    if (this.heroHelmet) {
+      this.heroHelmet.visible = this.driver !== null || isControlled || this.remoteControlled;
     }
     if (this.fogLampMat) {
       this.fogLampMat.emissiveIntensity = (lightsOn || isControlled) ? 2.85 : 1.75;
@@ -3632,10 +3992,11 @@ export class Vehicle {
         this.heliBeacon.material.emissiveIntensity = (occupied || this.rotorRpm > 0.2) && pulse ? 3.8 : 0.25;
       }
       if (this.heliSearchCone) {
-        this.heliSearchCone.visible = occupied && (isNight || this.group.position.y > 4);
+        this.heliSearchCone.visible = occupied && isNight;
       }
 
       if (this.remoteControlled && !isControlled) {
+        this.stepRemoteInterpolation(dt);
         this.vy = 0;
         return;
       }
@@ -3697,7 +4058,7 @@ export class Vehicle {
         const preX = this.group.position.x;
         const preZ = this.group.position.z;
         const mtnPre = map.getMountainHeight(this.group.position.x, this.group.position.z);
-        map.resolveHorizontalCollision(this.group.position, this.radius * 0.88, this.group.position.y, hAirborne || mtnPre > 1.5);
+        map.resolveHorizontalCollision(this.group.position, this.radius * 0.88, this.group.position.y, mtnPre > 1.5);
         if (mtnPre < 2.0 && Math.hypot(this.group.position.x - preX, this.group.position.z - preZ) > 0.06) {
           collidedSlope = true;
         }
@@ -3754,6 +4115,7 @@ export class Vehicle {
       }
 
       if (this.remoteControlled && !isControlled) {
+        this.stepRemoteInterpolation(dt);
         this.vy = 0;
         return;
       }
@@ -3810,7 +4172,7 @@ export class Vehicle {
       }
 
       if (this.jetGearGroup) {
-        const gTarget = this.group.position.y > groundH + 2.8 ? 0 : 1;
+        const gTarget = this.group.position.y > groundH + 2.2 ? 0 : 1;
         this.gearDeploy = THREE.MathUtils.lerp(this.gearDeploy, gTarget, 1 - Math.exp(-3.5 * dt));
         this.jetGearGroup.visible = this.gearDeploy > 0.05;
         this.jetGearGroup.scale.y = Math.max(0.05, this.gearDeploy);
@@ -3882,6 +4244,7 @@ export class Vehicle {
       if (this.propeller) this.propeller.rotation.z += dt * (occupied ? 18 + Math.abs(this.speed) * 2.2 : 0);
 
       if (this.remoteControlled && !isControlled) {
+        this.stepRemoteInterpolation(dt);
         this.group.position.y = 14.5 + Math.sin(performance.now() * 0.0028) * 0.07;
         return;
       }
@@ -3944,80 +4307,199 @@ export class Vehicle {
       }
     } else {
       if (this.remoteControlled && !isControlled) {
-        for (const w of this.wheels) w.rotation.x += this.speed * dt * 2.1;
+        this.stepRemoteInterpolation(dt);
+        for (const w of this.wheels) w.rotation.x += (this.speed / 0.38) * dt;
+        if (this.type === 'f1') this._updateF1ExhaustFlame(dt, this.isBoosting ? 0.95 : 0.0);
         return;
       }
-      const specs = {
-        cycle: { maxFwd: 12, maxRev: -4, accel: 11, turn: 2.5, drag: 0.975 },
-        bike: { maxFwd: 28, maxRev: -5, accel: 20, turn: 2.25, drag: 0.985 },
-        auto: { maxFwd: 22, maxRev: -5, accel: 16, turn: 2.45, drag: 0.982 },
-        car: { maxFwd: 34, maxRev: -10, accel: 18, turn: 1.85, drag: 0.988 },
-        suv: { maxFwd: 32, maxRev: -10, accel: 19, turn: 1.8, drag: 0.988 },
-        police: { maxFwd: 36, maxRev: -11, accel: 21, turn: 1.95, drag: 0.988 },
-        truck: { maxFwd: 25, maxRev: -7, accel: 12, turn: 1.42, drag: 0.986 },
-      }[this.type];
 
+      const simDt = Math.min(Math.max(dt, 0.001), 0.05);
+      const specs = {
+        cycle: { maxFwd: 12, maxRev: -4, accel: 11, turn: 2.5, drag: 0.975, gears: [12] },
+        bike: { maxFwd: 30, maxRev: -5, accel: 20, turn: 2.25, drag: 0.985, gears: [9, 15, 21, 26, 30] },
+        auto: { maxFwd: 18, maxRev: -5, accel: 15, turn: 2.45, drag: 0.982, gears: [6.5, 12, 18] },
+        car: { maxFwd: 40, maxRev: -11, accel: 18, turn: 1.95, drag: 0.988, gears: [9, 16, 23, 30, 36, 40] },
+        suv: { maxFwd: 38, maxRev: -10.5, accel: 17, turn: 1.85, drag: 0.988, gears: [8.5, 15, 21.5, 28, 33, 38] },
+        police: { maxFwd: 42, maxRev: -11.5, accel: 20, turn: 2.0, drag: 0.988, gears: [9.5, 17, 24.5, 31, 37, 42] },
+        truck: { maxFwd: 27, maxRev: -7.5, accel: 12, turn: 1.45, drag: 0.986, gears: [5.5, 9, 13, 17, 21, 24, 27] },
+        f1: { maxFwd: 85, maxRev: -14, accel: 34, turn: 2.25, drag: 0.992, gears: [15, 25, 35, 46, 57, 68, 77, 85] },
+      }[this.type] || { maxFwd: 36, maxRev: -10, accel: 18, turn: 1.95, drag: 0.988, gears: [8, 15, 22, 29, 36] };
+
+      const targetSteerAngle = isControlled ? steer * (this.type === 'auto' ? 0.34 : 0.65) : 0;
+      this.steerAngle = THREE.MathUtils.lerp(this.steerAngle, targetSteerAngle, 1 - Math.exp(-10 * simDt));
       if (this.steeringWheel) {
-        const targetSteerAngle = steer * (this.type === 'auto' ? 0.36 : 0.65);
         if (this.type === 'auto') {
-          this.steeringWheel.rotation.y = THREE.MathUtils.lerp(this.steeringWheel.rotation.y, targetSteerAngle, 1 - Math.exp(-10 * dt));
+          this.steeringWheel.rotation.y = this.steerAngle;
         } else {
-          this.steeringWheel.rotation.z = THREE.MathUtils.lerp(this.steeringWheel.rotation.z, targetSteerAngle, 1 - Math.exp(-10 * dt));
+          this.steeringWheel.rotation.z = -this.steerAngle;
         }
       }
 
+      // F1 Event-Driven Virtual 8-Gear Shift Pops, Throttle Re-Apply Bark & Manual [Shift] ERS Boost
+      let f1FlameLevel = 0;
+      if (this.type === 'f1') {
+        const gears = specs.gears;
+        const absSpdPre = Math.abs(this.speed);
+        let nextGear = 1;
+        if (this.speed < -0.4) {
+          nextGear = 'R';
+        } else if (absSpdPre < 0.25 && throttle <= 0) {
+          nextGear = 'N';
+        } else {
+          nextGear = typeof this.gear === 'number' ? this.gear : 1;
+          while (nextGear < gears.length && this.speed > gears[nextGear - 1] * 0.98) nextGear++;
+          while (nextGear > 1 && this.speed < gears[nextGear - 2] * 0.78) nextGear--;
+        }
+        const prevGear = this._prevF1Gear;
+
+        if (this._f1UpshiftCooldown > 0) this._f1UpshiftCooldown = Math.max(0, this._f1UpshiftCooldown - simDt);
+        if (this._f1ThrottlePopCooldown > 0) this._f1ThrottlePopCooldown = Math.max(0, this._f1ThrottlePopCooldown - simDt);
+        if (this._f1PopTimer > 0) this._f1PopTimer = Math.max(0, this._f1PopTimer - simDt);
+        if (this.fovKickTimer > 0) this.fovKickTimer = Math.max(0, this.fovKickTimer - simDt);
+
+        if (isControlled) {
+          // Track throttle lift duration at speed so re-pressing W fires a turbo bark
+          if (throttle <= 0) {
+            if (this.speed >= 11.0) this._f1ThrottleLiftTime += simDt;
+            else this._f1ThrottleLiftTime = 0;
+          }
+
+          // Trigger A: Hard-acceleration upshift exhaust pop (cooldown >= 0.7s, speed >= 40 km/h)
+          if (
+            throttle > 0 &&
+            typeof nextGear === 'number' &&
+            typeof prevGear === 'number' &&
+            nextGear > prevGear &&
+            this.speed >= 11.1 &&
+            this._f1UpshiftCooldown <= 0
+          ) {
+            this._f1PopTimer = Math.max(this._f1PopTimer, 0.16 + Math.min(0.06, nextGear * 0.008));
+            this._f1UpshiftCooldown = 0.72;
+            this.fovKickTimer = 0.18;
+            this.speed = Math.min(specs.maxFwd + 8, this.speed + 1.5);
+            soundEngine?.f1Audio?.triggerUpshiftPop?.(nextGear);
+          }
+
+          // Trigger B: Lifted W >= 0.35s at >= 50 km/h then re-applied W -> immediate punchy pop (cooldown >= 1.8s)
+          if (throttle > 0 && this._f1PrevThrottle <= 0) {
+            if (this._f1ThrottleLiftTime >= 0.35 && this.speed >= 13.9 && this._f1ThrottlePopCooldown <= 0) {
+              this._f1PopTimer = Math.max(this._f1PopTimer, 0.22);
+              this._f1ThrottlePopCooldown = 1.85;
+              this.fovKickTimer = 0.22;
+              this.speed = Math.min(specs.maxFwd + 8, this.speed + 1.7);
+              soundEngine?.f1Audio?.triggerThrottlePop?.();
+            }
+          }
+          if (throttle > 0) this._f1ThrottleLiftTime = 0;
+
+          // Downshift rev-match blip audio when decelerating
+          if (throttle <= 0 && typeof nextGear === 'number' && typeof prevGear === 'number' && nextGear < prevGear && this.speed > 8.0) {
+            soundEngine?.f1Audio?.triggerDownshiftBlip?.();
+          }
+        } else {
+          this._f1ThrottleLiftTime = 0;
+        }
+
+        // Trigger C: Manual [Shift] ERS Boost (needs >= 20% to ignite, drains cleanly, recharges faster coasting/braking)
+        const wantBoost = isControlled && !!(input.boost || input.sprint) && throttle > 0 && this.speed > 4.0;
+        if (wantBoost && (this.isBoosting ? this.boostMeter > 0 : this.boostMeter >= 20)) {
+          if (!this._f1WasBoosting) soundEngine?.f1Audio?.triggerBoostWhoomp?.();
+          this.isBoosting = true;
+          this.boostMeter = Math.max(0, this.boostMeter - 28 * simDt);
+        } else {
+          if (this._f1WasBoosting && isControlled && this.speed > 10.0) {
+            this._f1PopTimer = Math.max(this._f1PopTimer, 0.12);
+            soundEngine?.f1Audio?.triggerBoostCutoffPop?.();
+          }
+          this.isBoosting = false;
+          const rechargeRate = (!isControlled || brake || throttle <= 0) ? 20 : 9;
+          this.boostMeter = Math.min(100, this.boostMeter + rechargeRate * simDt);
+        }
+        this._f1WasBoosting = this.isBoosting;
+        this._prevF1Gear = nextGear;
+        this._f1PrevThrottle = throttle;
+        this.gear = nextGear;
+        this.autoPopActiveTimer = this._f1PopTimer;
+
+        const targetBoostInt = this.isBoosting ? 1.0 : (this._f1PopTimer > 0 ? 0.52 : 0.0);
+        this.boostIntensity = THREE.MathUtils.lerp(this.boostIntensity, targetBoostInt, 1 - Math.exp(-15 * simDt));
+        f1FlameLevel = this.isBoosting ? 1.0 : (this._f1PopTimer > 0 ? 0.85 : 0.0);
+        this._updateF1ExhaustFlame(simDt, f1FlameLevel);
+      }
+
+      const activeMaxFwd = this.type === 'f1' ? (specs.maxFwd + 13 * this.boostIntensity) : specs.maxFwd;
+      const activeAccel = this.type === 'f1' ? (specs.accel * (1 + 0.20 * this.boostIntensity)) : specs.accel;
+
       if (isControlled) {
         if (brake) {
-          this.speed = THREE.MathUtils.lerp(this.speed, 0, 1 - Math.exp(-7.2 * dt));
+          this.speed = THREE.MathUtils.lerp(this.speed, 0, 1 - Math.exp(-8.2 * simDt));
+          if (Math.abs(this.speed) < 0.08) this.speed = 0;
         } else if (throttle > 0) {
           const brakeAssist = this.speed < -0.8 ? 1.85 : 1.0;
-          this.speed = Math.min(specs.maxFwd, this.speed + specs.accel * brakeAssist * dt);
+          if (this.speed <= activeMaxFwd) {
+            this.speed = Math.min(activeMaxFwd, this.speed + activeAccel * brakeAssist * simDt);
+          } else {
+            this.speed = THREE.MathUtils.lerp(this.speed, activeMaxFwd, 1 - Math.exp(-2.8 * simDt));
+          }
         } else if (throttle < 0) {
           const brakeAssist = this.speed > 1.2 ? 1.9 : 1.0;
-          this.speed = Math.max(specs.maxRev, this.speed - specs.accel * brakeAssist * dt);
+          this.speed = Math.max(specs.maxRev, this.speed - specs.accel * brakeAssist * simDt);
         } else {
-          this.speed *= Math.pow(specs.drag, dt * 60);
+          this.speed *= Math.pow(specs.drag, simDt * 60);
           if (Math.abs(this.speed) < 0.06) this.speed = 0;
         }
 
         const speedSign = this.speed >= 0 ? 1 : -1;
         const speedNorm = Math.min(1, Math.abs(this.speed) / specs.maxFwd);
-        const turnFactor = Math.min(1, Math.abs(this.speed) / 4.2) * (1 - speedNorm * 0.36);
-        this.group.rotation.y += steer * specs.turn * turnFactor * speedSign * dt;
+        const turnFactor = Math.min(1, Math.abs(this.speed) / 3.8) * (1 - speedNorm * 0.36);
+        this.group.rotation.y += steer * specs.turn * turnFactor * speedSign * simDt;
         this.audioFlags.braking = !!(brake || (throttle < 0 && this.speed > 4.5)) && Math.abs(this.speed) > 4;
         this.audioFlags.turning = Math.abs(steer) > 0.2 && Math.abs(this.speed) > 12;
-
-        if (this.type === 'cycle' || this.type === 'bike') {
-          const leanDamp = 1 - Math.exp(-8 * dt);
-          this.group.rotation.z = THREE.MathUtils.lerp(this.group.rotation.z, -steer * turnFactor * 0.22, leanDamp);
-        }
       } else {
-        this.speed *= Math.pow(0.92, dt * 60);
+        this.speed *= Math.pow(0.92, simDt * 60);
         if (Math.abs(this.speed) < 0.05) this.speed = 0;
-        if (this.type === 'cycle' || this.type === 'bike') {
-          this.group.rotation.z = THREE.MathUtils.lerp(this.group.rotation.z, 0, 1 - Math.exp(-7 * dt));
-        }
       }
 
-      // Smoothly filtered suspension tilt (zero dt-spike shaking!) + Anti-flip roll clamp
-      const rawAccel = THREE.MathUtils.clamp((this.speed - this.prevSpeed) / Math.max(dt, 0.008), -18, 18);
-      this.prevSpeed = this.speed;
-      this.smoothAccel = THREE.MathUtils.lerp(this.smoothAccel, rawAccel, 1 - Math.exp(-8 * dt));
-      if (this.type === 'car' || this.type === 'police' || this.type === 'suv' || this.type === 'auto' || this.type === 'truck') {
-        const suspDamp = 1 - Math.exp(-9 * dt);
-        const pitchScale = this.type === 'truck' ? 0.0012 : this.type === 'auto' ? 0.0024 : 0.0018;
-        const rollScale = this.type === 'auto' ? 0.056 : this.type === 'truck' ? 0.028 : 0.038;
-        const targetPitch = -this.smoothAccel * pitchScale;
-        const targetRoll = -steer * Math.min(1, Math.abs(this.speed) / 14) * rollScale;
-        this.chassisVisual.rotation.x = THREE.MathUtils.lerp(this.chassisVisual.rotation.x, targetPitch, suspDamp);
-        this.chassisVisual.rotation.z = THREE.MathUtils.lerp(this.chassisVisual.rotation.z, targetRoll, suspDamp);
-        this.group.rotation.z = THREE.MathUtils.clamp(this.group.rotation.z * Math.pow(0.9, dt * 60), -0.32, 0.32);
+      // Keep every chassis and vehicle completely upright & rigidly seated on its wheels (zero tilt/heave/arch gaps)
+      this.chassisVisual.rotation.set(0, 0, 0);
+      this.chassisVisual.position.set(0, 0, 0);
+      this.group.rotation.z = 0;
+      this.leanAngle = 0;
+      this.longVel = this.speed;
+      this.latVel = 0;
+
+      const absSpd = Math.abs(this.speed);
+      const gears = specs.gears;
+      if (this.type !== 'f1') {
+        if (this.speed < -0.4) {
+          this.gear = 'R';
+        } else if (absSpd < 0.25 && throttle <= 0) {
+          this.gear = 'N';
+        } else {
+          let gIdx = 1;
+          while (gIdx < gears.length && this.speed > gears[gIdx - 1] * 0.92) gIdx++;
+          this.gear = gIdx;
+        }
       }
+      const gNum = typeof this.gear === 'number' ? this.gear : 1;
+      const gLow = gNum > 1 ? gears[gNum - 2] * (this.type === 'f1' ? 0.72 : 0.62) : 0;
+      const gHigh = gears[gNum - 1] || specs.maxFwd;
+      this.rpmNorm = THREE.MathUtils.clamp(0.18 + ((absSpd - gLow) / Math.max(1.5, gHigh - gLow)) * 0.79, 0.18, 0.98);
+      this.throttlePedal = isControlled && throttle > 0 ? 1.0 : 0.0;
+      this.audioFlags.speedAbs = absSpd;
+      this.audioFlags.rpmNorm = this.rpmNorm;
+      this.audioFlags.slipRatio = 0;
+      this.audioFlags.gear = this.gear;
+      this.audioFlags.throttlePedal = this.throttlePedal;
+      this.audioFlags.isBoosting = f1FlameLevel > 0.05;
+      this.audioFlags.popActive = this._f1PopTimer > 0;
+      this.audioFlags.steer = isControlled ? steer : 0;
+      this.audioFlags.airBrake = this.type === 'truck' && this.audioFlags.braking && absSpd < 3.5;
 
       const fwd = this._fwd.set(Math.sin(this.group.rotation.y), 0, Math.cos(this.group.rotation.y));
-      const moveDist = Math.abs(this.speed * dt);
-      const steps = Math.max(1, Math.min(6, Math.ceil(moveDist / 0.55)));
-      const stepDelta = (this.speed * dt) / steps;
+      const moveDist = Math.abs(this.speed * simDt);
+      const steps = Math.max(1, Math.min(10, Math.ceil(moveDist / 0.55)));
+      const stepDelta = (this.speed * simDt) / steps;
       let hitWall = false;
 
       for (let s = 0; s < steps; s++) {
@@ -4028,13 +4510,14 @@ export class Vehicle {
         const waterAtCand = map.getWaterLevel ? map.getWaterLevel(candX, candZ, this.group.position.y) : null;
         if (waterAtCand !== null && this.group.position.y <= waterAtCand + 0.35) {
           this.speed = 0;
+          this.longVel = 0;
           this.audioFlags.waterStalled = true;
           soundEngine.playSplash();
           hitWall = true;
           break;
         }
-        this.group.position.x = THREE.MathUtils.clamp(candX, -520, 520);
-        this.group.position.z = THREE.MathUtils.clamp(candZ, -213, 430);
+        this.group.position.x = THREE.MathUtils.clamp(candX, -700, 620);
+        this.group.position.z = THREE.MathUtils.clamp(candZ, -730, 520);
 
         const beforeColX = this.group.position.x;
         const beforeColZ = this.group.position.z;
@@ -4064,18 +4547,16 @@ export class Vehicle {
           hitWall = true;
           break;
         }
-        if (Math.hypot(this.group.position.x - beforeColX, this.group.position.z - beforeColZ) > 0.02) {
-          hitWall = true;
-        }
-      }
-
-      if (isControlled && Math.abs(this.speed) > 9 && (brake || Math.abs(steer) > 0.5)) {
-        this.dustTimer += dt;
-        if (this.dustTimer > 0.08) {
-          this.dustTimer = 0;
-          const rearPos = this.group.position.clone().addScaledVector(fwd, -1.2);
-          rearPos.y += 0.15;
-          particleFx.emitRoadDust(rearPos);
+        const pushDx = this.group.position.x - beforeColX;
+        const pushDz = this.group.position.z - beforeColZ;
+        const pushLen = Math.hypot(pushDx, pushDz);
+        if (pushLen > 0.02) {
+          const headDot = Math.abs((pushDx * fwd.x + pushDz * fwd.z) / pushLen);
+          if (headDot < 0.72 && map.isOnDrivableSurface(this.group.position.x, this.group.position.z)) {
+            this.speed *= 0.96;
+          } else {
+            hitWall = true;
+          }
         }
       }
 
@@ -4086,11 +4567,13 @@ export class Vehicle {
         } else {
           this.speed = 0;
         }
+        this.longVel = this.speed;
       }
 
       const curWater = map.getWaterLevel ? map.getWaterLevel(this.group.position.x, this.group.position.z, this.group.position.y) : null;
       if (curWater !== null && this.group.position.y <= curWater + 0.35) {
         this.speed = 0;
+        this.longVel = 0;
         this.audioFlags.waterStalled = true;
       }
 
@@ -4098,7 +4581,7 @@ export class Vehicle {
       if (targetY >= this.group.position.y - 0.55 && targetY <= this.group.position.y + 0.85) {
         this.group.position.y = targetY;
       } else {
-        this.group.position.y = THREE.MathUtils.lerp(this.group.position.y, targetY, 1 - Math.exp(-16 * dt));
+        this.group.position.y = THREE.MathUtils.lerp(this.group.position.y, targetY, 1 - Math.exp(-16 * simDt));
       }
 
       const aheadY = map.getSurfaceHeight(
@@ -4107,11 +4590,41 @@ export class Vehicle {
         this.group.position.y
       );
       const slope = Math.atan2(targetY - aheadY, 1.5);
-      this.group.rotation.x = THREE.MathUtils.clamp(THREE.MathUtils.lerp(this.group.rotation.x, slope * 0.9, 1 - Math.exp(-10 * dt)), -0.42, 0.42);
+      this.group.rotation.x = THREE.MathUtils.clamp(THREE.MathUtils.lerp(this.group.rotation.x, slope * 0.9, 1 - Math.exp(-10 * simDt)), -0.42, 0.42);
 
-      const wheelRate = this.type === 'auto' ? 3.8 : this.type === 'truck' ? 1.85 : 2.1;
+      // Subtle ground-skimming air wisps at high speed (> 90 km/h, never opaque circles)
+      if (isControlled && absSpd > 25 && (this.type === 'f1' || this.type === 'car' || this.type === 'suv' || this.type === 'police' || this.type === 'bike')) {
+        this.wispTimer += simDt;
+        if (this.wispTimer > 0.065) {
+          this.wispTimer = 0;
+          const onRd = !map.isOnDrivableSurface || map.isOnDrivableSurface(this.group.position.x, this.group.position.z);
+          this._tmp.copy(this.group.position).addScaledVector(fwd, -1.75);
+          this._tmp.y = targetY;
+          particleFx.emitAirWisp(this._tmp, this.group.rotation.y, onRd, Math.min(1, absSpd / specs.maxFwd));
+        }
+      }
+
+      // F1 High-Speed Rear-Wingtip Vortex Vapour Trails (> ~185 km/h = 51.4 m/s, amplified on Boost)
+      if (isControlled && this.type === 'f1' && absSpd > 51.4) {
+        this._f1VortexTimer += simDt;
+        const vInterval = this.isBoosting ? 0.024 : 0.036;
+        if (this._f1VortexTimer >= vInterval) {
+          this._f1VortexTimer = 0;
+          const right = this._right.set(fwd.z, 0, -fwd.x);
+          const vInt = THREE.MathUtils.clamp((absSpd - 51.4) / 36, 0.15, 1.0);
+          for (const sx of [-0.79, 0.79]) {
+            this._tmp.copy(this.group.position)
+              .addScaledVector(right, sx)
+              .addScaledVector(fwd, -2.26);
+            this._tmp.y = targetY + 0.94;
+            particleFx.emitWingVortex(this._tmp, this.group.rotation.y, vInt, this.isBoosting);
+          }
+        }
+      }
+
+      const wheelRate = this.type === 'auto' ? 3.8 : this.type === 'truck' ? 1.85 : this.type === 'f1' ? 2.8 : 2.1;
       for (const w of this.wheels) {
-        w.rotation.x += this.speed * dt * wheelRate;
+        w.rotation.x += this.speed * simDt * wheelRate;
       }
     }
   }

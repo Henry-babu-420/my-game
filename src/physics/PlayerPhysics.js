@@ -149,10 +149,15 @@ export class PlayerPhysics {
 
     if (g.player.vehicle) {
       const v = g.player.vehicle;
+      const vehIdx = g.vehicles.indexOf(v);
+      const wasPass = g.player.isPassenger;
       const groundH = g.map.getSurfaceHeight(v.group.position.x, v.group.position.z, v.group.position.y);
       const altAboveGround = v.group.position.y - groundH;
       if (g.player.isPassenger) v.passenger = null;
       else v.driver = null;
+      if (g.mp?.connected && vehIdx >= 0) {
+        g.mp.send({ type: 'vehicle_exit', vehIdx, isPass: wasPass });
+      }
 
       if (v.type === 'boat') {
         const nearJetty = Math.hypot(v.group.position.x + 138, v.group.position.z + 233) < 24;
@@ -205,6 +210,8 @@ export class PlayerPhysics {
         this._exitCand.set(v.group.position.x + ox, v.group.position.y + 0.25, v.group.position.z + oz);
         const wLv = g.map.getWaterLevel(this._exitCand.x, this._exitCand.z, this._exitCand.y);
         if (wLv !== null) continue;
+        const sH = g.map.getSurfaceHeight(this._exitCand.x, this._exitCand.z, groundH);
+        if (Math.abs(sH - groundH) > 1.2 && !isHeli && !isFixedWing) continue;
         this._exitBefore.copy(this._exitCand);
         g.map.resolveHorizontalCollision(this._exitCand, 0.48, groundH);
         if (this._exitCand.distanceTo(this._exitBefore) < 0.08) {
@@ -213,8 +220,8 @@ export class PlayerPhysics {
         }
       }
       g.player.pos.copy(bestPos || v.group.position.clone().add(new THREE.Vector3(isJet ? -5.55 : isFixedWing ? -4.85 : isTruck ? -2.35 : 2.2, 0.25, isTruck ? 2.0 : 0)));
-      g.player.pos.x = THREE.MathUtils.clamp(g.player.pos.x, -560, 560);
-      g.player.pos.z = THREE.MathUtils.clamp(g.player.pos.z, -715, 460);
+      g.player.pos.x = THREE.MathUtils.clamp(g.player.pos.x, -700, 620);
+      g.player.pos.z = THREE.MathUtils.clamp(g.player.pos.z, -730, 520);
       const exitWaterLv = g.map.getWaterLevel(g.player.pos.x, g.player.pos.z, g.player.pos.y);
       if ((isHeli || isFixedWing) && altAboveGround > 4.2) {
         g.player.vy = -2.2;
@@ -346,16 +353,24 @@ export class PlayerPhysics {
 
     g.sound.playIgnition(best.type);
 
-    const partnerDriving = g.partner.vehicleIdx === g.vehicles.indexOf(best) && !g.partner.isPassenger;
-    if (partnerDriving) {
+    const vehIdx = g.vehicles.indexOf(best);
+    const partnerDriving = g.partner.vehicleIdx === vehIdx && !g.partner.isPassenger;
+    const remoteDriving = Boolean(
+      (best.driver && best.driver !== g.localChar) ||
+      (g._remoteVehDrivers && g._remoteVehDrivers.has(vehIdx))
+    );
+    if (partnerDriving || remoteDriving) {
       g.player.vehicle = best;
       g.player.isPassenger = true;
       best.passenger = g.localChar;
-      g.hud.toast(`Sitting with partner on ${best.name}`);
+      g.hud.toast(`Riding as passenger in ${best.name}`);
     } else {
       g.player.vehicle = best;
       g.player.isPassenger = false;
       best.driver = g.localChar;
+    }
+    if (g.mp?.connected && vehIdx >= 0) {
+      g.mp.send({ type: 'vehicle_enter', vehIdx, isPass: g.player.isPassenger });
     }
   }
 
@@ -378,6 +393,10 @@ export class PlayerPhysics {
     if (g.player.vehicle) {
       const v = g.player.vehicle;
       if (v.destroyed) {
+        const vehIdx = g.vehicles.indexOf(v);
+        if (g.mp?.connected && vehIdx >= 0) {
+          g.mp.send({ type: 'vehicle_wreck', vehIdx });
+        }
         g.particles.emitInjury(g.player.pos);
         g.hud.flashDamage(500);
         g.player.hp = Math.max(10, g.player.hp - 35);
@@ -390,7 +409,7 @@ export class PlayerPhysics {
         g.player.rig.group.position.copy(seatWorld);
         g.player.rig.group.rotation.order = 'YXZ';
         if (v.type === 'bike' || v.type === 'cycle') {
-          g.player.rig.group.rotation.set(v.group.rotation.x * 0.75, v.group.rotation.y, v.group.rotation.z * 0.85);
+          g.player.rig.group.rotation.set(v.group.rotation.x * 0.75, v.group.rotation.y, 0);
         } else {
           g.player.rig.group.rotation.set(0, v.group.rotation.y, 0);
         }
@@ -430,7 +449,7 @@ export class PlayerPhysics {
           g.hud.toast('Pani mein gadi nahi chal sakti! Boat use karein ya swim karein.');
         }
       }
-      const maxSpd = v.type === 'jet' ? 76 : v.type === 'plane' ? 54 : v.type === 'truck' ? 25 : v.type === 'auto' ? 22 : 32;
+      const maxSpd = v.type === 'f1' ? 85 : v.type === 'jet' ? 76 : v.type === 'plane' ? 54 : v.type === 'truck' ? 26.5 : v.type === 'auto' ? 17.5 : v.type === 'bike' ? 32 : 36;
       g.sound.updateVehicleAudio(v.type, Math.min(1.2, Math.abs(v.speed) / maxSpd), sirenGain, dt, v.audioFlags);
       if (g.sky.isNight() && v.type !== 'cycle') {
         const fwdX = Math.sin(v.group.rotation.y);
@@ -896,8 +915,8 @@ export class PlayerPhysics {
       const preX = g.player.pos.x;
       const preZ = g.player.pos.z;
       const preY = g.player.pos.y;
-      g.player.pos.x = THREE.MathUtils.clamp(g.player.pos.x + sDx, -560, 560);
-      g.player.pos.z = THREE.MathUtils.clamp(g.player.pos.z + sDz, -715, 460);
+      g.player.pos.x = THREE.MathUtils.clamp(g.player.pos.x + sDx, -700, 620);
+      g.player.pos.z = THREE.MathUtils.clamp(g.player.pos.z + sDz, -730, 520);
       g.map.resolveHorizontalCollision(g.player.pos, 0.42, g.player.pos.y);
       this.resolveOnFootSolidCollisions();
 
@@ -948,6 +967,11 @@ export class PlayerPhysics {
 
     const surfY = g.map.getSurfaceHeight(g.player.pos.x, g.player.pos.z, g.player.pos.y);
     const waterLevel = g.map.getWaterLevel(g.player.pos.x, g.player.pos.z, g.player.pos.y);
+    const isReservoir = waterLevel !== null && waterLevel > 5.0;
+    const bedFloorY = isReservoir
+      ? Math.max(0.45, g.map.getMountainHeight(g.player.pos.x, g.player.pos.z) + 0.45)
+      : Math.max(0, surfY);
+    const waterDepth = waterLevel !== null ? (waterLevel - bedFloorY) : 0;
     const onJettyOrDam =
       g.player.pos.x >= -152.0 &&
       g.player.pos.x <= -124.0 &&
@@ -955,64 +979,93 @@ export class PlayerPhysics {
       g.player.pos.z <= -210.0 &&
       g.player.pos.y >= 13.0;
 
-    if (waterLevel !== null && !onJettyOrDam && g.player.pos.y <= waterLevel + 0.45) {
+    if (waterLevel !== null && !onJettyOrDam && waterDepth > 0.68 && g.player.pos.y <= waterLevel + 0.35) {
       if (!g.player.inWater) {
         g.player.inWater = true;
+        const impactSpd = Math.abs(g.player.vy);
         this.velX *= 0.45;
         this.velZ *= 0.45;
         g.sound.playSplash();
         g.map.waterPark?.emitWaterRipple?.(g.player.pos.x, g.player.pos.z, 1.65);
-        for (let k = 0; k < 4; k++) g.particles.emitWaterSpray(g.player.pos);
+        const burst = Math.min(10, 4 + Math.round(impactSpd * 0.45));
+        for (let k = 0; k < burst; k++) {
+          g.particles.emitWaterSpray(new THREE.Vector3(g.player.pos.x + (Math.random() - 0.5) * 0.6, waterLevel + 0.05, g.player.pos.z + (Math.random() - 0.5) * 0.6), Math.max(4, impactSpd * 0.6));
+        }
       }
       const bedY = waterLevel > 5.0
         ? Math.max(0.45, g.map.getMountainHeight(g.player.pos.x, g.player.pos.z) + 0.45)
-        : -1.18;
-      if (input.down) g.player.vy = -5.4;
-      else if (input.up) g.player.vy = 5.4;
-      else g.player.vy *= 0.85;
+        : Math.max(-1.18, surfY);
+      if (input.jump && g.player.pos.y >= waterLevel - 1.55) {
+        // Vault cleanly over 0.4m pool curbs or surface/exit at shore
+        g.player.inWater = false;
+        g.player.vy = 7.4;
+        g.player.pos.y = waterLevel + 0.42;
+        g.player.onGround = false;
+        g.player.jumpCooldown = 0.28;
+        if (!g.player.manualScuba) g.player.scubaEnabled = false;
+        g.player.rig.setScubaGear(g.player.scubaEnabled);
+        g.sound.playFootstep(false, true);
+      } else {
+        if (input.down) g.player.vy = -5.4;
+        else if (input.up) g.player.vy = 5.4;
+        else g.player.vy *= 0.85;
 
-      const wpWave = g.map.waterPark?.getWaveHeightAt?.(g.player.pos.x, g.player.pos.z);
-      const effWaterLv = wpWave ? wpWave.y : waterLevel;
-      const swimCap = effWaterLv - 0.36 + (wpWave ? 0 : Math.sin(performance.now() * 0.0028 + g.player.pos.x * 0.1) * 0.06);
-      g.player.pos.y = THREE.MathUtils.clamp(g.player.pos.y + g.player.vy * dt, bedY, swimCap);
-      const underSurf = g.player.pos.y < waterLevel - 0.72;
-      if (wpWave && !underSurf) {
-        g.player.pos.z = Math.max(wpWave.shoreMinZ ?? 66.8, g.player.pos.z + wpWave.shorePushZ * dt);
-      }
-      const lrFlow = g.map.waterPark?.getRiverFlow?.(g.player.pos.x, g.player.pos.z);
-      if (lrFlow) {
-        g.player.pos.x += lrFlow.vx * dt * 0.48;
-        g.player.pos.z += lrFlow.vz * dt * 0.48;
-      }
-      g.player.rig.setScubaGear(g.player.scubaEnabled || underSurf);
-      const swimMoving = Math.hypot(this.velX, this.velZ) > 0.75;
-      g.player.anim = underSurf ? 'dive' : swimMoving ? 'swim' : 'tread';
-      g.player.onGround = false;
-
-      if (!underSurf) {
-        this._wakeTimer = (this._wakeTimer || 0) + dt;
-        const wakeInt = swimMoving ? 0.25 : 0.56;
-        if (this._wakeTimer > wakeInt) {
-          this._wakeTimer = 0;
-          g.map.waterPark?.emitWaterRipple?.(g.player.pos.x, g.player.pos.z, swimMoving ? 0.92 : 0.46);
-          if (swimMoving) g.particles.emitWaterSpray(new THREE.Vector3(g.player.pos.x, waterLevel + 0.04, g.player.pos.z));
+        const swimMoving = Math.hypot(this.velX, this.velZ) > 0.75;
+        const wpWave = g.map.waterPark?.getWaveHeightAt?.(g.player.pos.x, g.player.pos.z);
+        const effWaterLv = wpWave ? wpWave.y : waterLevel;
+        const surfaceDraft = swimMoving ? 1.18 : 1.24;
+        const waveBob = wpWave ? 0 : Math.sin(performance.now() * 0.0024 + g.player.pos.x * 0.12) * 0.045;
+        const swimCap = effWaterLv - surfaceDraft + waveBob;
+        g.player.pos.y = THREE.MathUtils.clamp(g.player.pos.y + g.player.vy * dt, bedY, swimCap);
+        const underSurf = g.player.pos.y < waterLevel - 1.48;
+        if (wpWave && !underSurf) {
+          g.player.pos.z = Math.max(wpWave.shoreMinZ ?? 66.8, g.player.pos.z + wpWave.shorePushZ * dt);
         }
-      }
+        const lrFlow = g.map.waterPark?.getRiverFlow?.(g.player.pos.x, g.player.pos.z);
+        if (lrFlow) {
+          g.player.pos.x += lrFlow.vx * dt * 0.48;
+          g.player.pos.z += lrFlow.vz * dt * 0.48;
+        }
+        g.player.rig.setScubaGear(g.player.scubaEnabled || underSurf);
+        g.player.anim = underSurf ? 'dive' : swimMoving ? 'swim' : 'tread';
+        g.player.onGround = false;
 
-      if (underSurf) {
-        g.player.bubbleTimer += dt;
-        if (g.player.bubbleTimer > 0.16) {
-          g.player.bubbleTimer = 0;
-          g.particles.emitScubaBubbles(g.player.pos.clone().add(new THREE.Vector3(0, 1.1, 0)));
+        if (!underSurf) {
+          this._wakeTimer = (this._wakeTimer || 0) + dt;
+          const wakeInt = swimMoving ? 0.22 : 0.56;
+          if (this._wakeTimer > wakeInt) {
+            this._wakeTimer = 0;
+            g.map.waterPark?.emitWaterRipple?.(g.player.pos.x, g.player.pos.z, swimMoving ? 0.92 : 0.46);
+            if (swimMoving) {
+              g.particles.emitWaterSpray(new THREE.Vector3(g.player.pos.x, waterLevel + 0.04, g.player.pos.z), 5);
+              this._swimSplashCd = (this._swimSplashCd || 0) - wakeInt;
+              if (this._swimSplashCd <= 0) {
+                this._swimSplashCd = 0.9;
+                g.sound.playSplash();
+              }
+            }
+          }
+        }
+
+        if (underSurf) {
+          g.player.bubbleTimer += dt;
+          if (g.player.bubbleTimer > 0.16) {
+            g.player.bubbleTimer = 0;
+            g.particles.emitScubaBubbles(g.player.pos.clone().add(new THREE.Vector3(0, 1.1, 0)));
+          }
         }
       }
     } else {
+      if (g.player.inWater) {
+        g.particles.emitWaterSpray(new THREE.Vector3(g.player.pos.x, (waterLevel ?? g.player.pos.y) + 0.04, g.player.pos.z), 3);
+      }
       if (g.player.inWater && onJettyOrDam && input.up) {
         g.player.pos.y = Math.max(g.player.pos.y, 14.95);
         g.player.vy = 4.2;
         g.player.onGround = false;
       }
       g.player.inWater = false;
+      if (!g.player.manualScuba) g.player.scubaEnabled = false;
       g.player.rig.setScubaGear(g.player.scubaEnabled);
 
       if (input.jump && g.player.onGround && g.player.jumpCooldown <= 0 && g.player.romanceAnimTimer <= 0 && !g.player.sittingSpot) {
@@ -1026,6 +1079,13 @@ export class PlayerPhysics {
         g.player.vy = Math.max(-28, g.player.vy - 19.5 * dt);
         g.player.pos.y += g.player.vy * dt;
         if (g.player.pos.y <= surfY + 0.04 && g.player.vy <= 0) {
+          if (g.player.vy < -15.5) {
+            const fallDmg = Math.min(85, Math.round((Math.abs(g.player.vy) - 14.5) * 4.2));
+            g.player.hp = Math.max(5, g.player.hp - fallDmg);
+            g.hud.flashDamage(420);
+            g.particles.emitInjury(g.player.pos);
+            g.hud.toast(`💥 Hard Landing! -${fallDmg} HP`);
+          }
           if (g.player.vy < -5.8) g.sound.playFootstep(false, true);
           if (g.player.vy < -3.6) g.player.landTimer = 0.16;
           g.player.pos.y = surfY;
@@ -1058,6 +1118,14 @@ export class PlayerPhysics {
     g.player.rig.group.rotation.y = g.player.yaw;
     const runAnimSpd = (this.forwardHoldTime >= 4.5 || (input.sprint && this.forwardHoldTime >= 2.2)) ? 11.8 : (this.forwardHoldTime >= 1.8 || input.sprint) ? 7.8 : 4.8;
     g.player.rig.animate(g.player.anim, dt, g.player.anim === 'jump' ? g.player.vy : runAnimSpd);
+    if (g.map.waterUniforms?.uSwimmers?.value?.[0]) {
+      g.map.waterUniforms.uSwimmers.value[0].set(
+        g.player.pos.x,
+        g.player.pos.z,
+        Math.hypot(this.velX, this.velZ),
+        g.player.inWater ? 1.0 : 0.0
+      );
+    }
     g.hud.updateVehicleHUD(null, { inWater: g.player.inWater, y: g.player.pos.y, waterLevel: waterLevel ?? 14.5 });
   }
 

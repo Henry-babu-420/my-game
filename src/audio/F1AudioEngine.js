@@ -1,0 +1,395 @@
+// Procedural Multi-Harmonic Web Audio Formula 1 Engine, ERS Turbine & Gearbox Choreography
+// Zero external audio files — purely procedural Web Audio API synthesis with smooth anti-click ramps.
+
+function makeF1SatCurve(drive = 22) {
+  const n = 512;
+  const curve = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = (i * 2) / n - 1;
+    // Slight asymmetric saturation enriches even+odd racing exhaust harmonics
+    const bias = x + 0.08 * (x * x);
+    curve[i] = Math.tanh(bias * (1.8 + drive * 0.14));
+  }
+  return curve;
+}
+
+export class F1AudioEngine {
+  constructor() {
+    this.ctx = null;
+    this.output = null;
+    this.noiseBuffer = null;
+    this.muted = false;
+    this.active = false;
+    this._satCurve = makeF1SatCurve(20);
+
+    // Core harmonic oscillator bank
+    this.subOsc = null;
+    this.mainOsc = null;
+    this.harmOsc = null;
+    this.overtoneOsc = null;
+    this.intakeOsc = null;
+
+    // Shaping & dual resonant exhaust formant path
+    this.shaper = null;
+    this.dryLP = null;
+    this.formantLow = null;
+    this.formantHigh = null;
+    this.engGain = null;
+    this.ignitionCutGain = null;
+
+    // Electric MGU-K / ERS turbo whine
+    this.ersOscA = null;
+    this.ersOscB = null;
+    this.ersFilter = null;
+    this.ersGain = null;
+
+    // Continuous aerodynamic wind rush
+    this.windNoise = null;
+    this.windFilter = null;
+    this.windGain = null;
+
+    // Choreography timers & rate-limiters
+    this._cutTimer = 0;
+    this._blipTimer = 0;
+    this._overrunTimer = 0.15;
+    this._lastPopMs = 0;
+  }
+
+  init(ctx, outputNode, noiseBuffer) {
+    if (this.ctx || !ctx || !outputNode) return;
+    this.ctx = ctx;
+    this.output = outputNode;
+    this.noiseBuffer = noiseBuffer;
+    const now = ctx.currentTime;
+
+    this.subOsc = ctx.createOscillator();
+    this.subOsc.type = 'triangle';
+    this.subOsc.frequency.value = 68;
+
+    this.mainOsc = ctx.createOscillator();
+    this.mainOsc.type = 'sawtooth';
+    this.mainOsc.frequency.value = 136;
+
+    this.harmOsc = ctx.createOscillator();
+    this.harmOsc.type = 'sawtooth';
+    this.harmOsc.frequency.value = 204;
+
+    this.overtoneOsc = ctx.createOscillator();
+    this.overtoneOsc.type = 'triangle';
+    this.overtoneOsc.frequency.value = 272;
+
+    this.intakeOsc = ctx.createOscillator();
+    this.intakeOsc.type = 'sine';
+    this.intakeOsc.frequency.value = 102;
+
+    const subMix = ctx.createGain();
+    const mainMix = ctx.createGain();
+    const harmMix = ctx.createGain();
+    const overMix = ctx.createGain();
+    const inMix = ctx.createGain();
+    subMix.gain.value = 0.56;
+    mainMix.gain.value = 0.54;
+    harmMix.gain.value = 0.34;
+    overMix.gain.value = 0.22;
+    inMix.gain.value = 0.20;
+
+    this.shaper = ctx.createWaveShaper();
+    this.shaper.curve = this._satCurve;
+    this.shaper.oversample = '2x';
+
+    // Warm low-end dry throat + two resonant exhaust formant peaks for real F1 metallic scream
+    this.dryLP = ctx.createBiquadFilter();
+    this.dryLP.type = 'lowpass';
+    this.dryLP.frequency.value = 950;
+    this.dryLP.Q.value = 1.1;
+
+    this.formantLow = ctx.createBiquadFilter();
+    this.formantLow.type = 'bandpass';
+    this.formantLow.frequency.value = 540;
+    this.formantLow.Q.value = 2.6;
+
+    this.formantHigh = ctx.createBiquadFilter();
+    this.formantHigh.type = 'bandpass';
+    this.formantHigh.frequency.value = 1750;
+    this.formantHigh.Q.value = 3.2;
+
+    const dryGain = ctx.createGain();
+    const fLowGain = ctx.createGain();
+    const fHighGain = ctx.createGain();
+    dryGain.gain.value = 0.45;
+    fLowGain.gain.value = 0.72;
+    fHighGain.gain.value = 0.65;
+
+    this.engGain = ctx.createGain();
+    this.engGain.gain.setValueAtTime(0, now);
+
+    this.ignitionCutGain = ctx.createGain();
+    this.ignitionCutGain.gain.setValueAtTime(1.0, now);
+
+    this.subOsc.connect(subMix);
+    this.mainOsc.connect(mainMix);
+    this.harmOsc.connect(harmMix);
+    this.overtoneOsc.connect(overMix);
+    this.intakeOsc.connect(inMix);
+
+    subMix.connect(this.shaper);
+    mainMix.connect(this.shaper);
+    harmMix.connect(this.shaper);
+    overMix.connect(this.shaper);
+    inMix.connect(this.shaper);
+
+    this.shaper.connect(this.dryLP);
+    this.shaper.connect(this.formantLow);
+    this.shaper.connect(this.formantHigh);
+    this.dryLP.connect(dryGain);
+    this.formantLow.connect(fLowGain);
+    this.formantHigh.connect(fHighGain);
+
+    dryGain.connect(this.engGain);
+    fLowGain.connect(this.engGain);
+    fHighGain.connect(this.engGain);
+
+    this.engGain.connect(this.ignitionCutGain);
+    this.ignitionCutGain.connect(this.output);
+
+    this.subOsc.start(now);
+    this.mainOsc.start(now);
+    this.harmOsc.start(now);
+    this.overtoneOsc.start(now);
+    this.intakeOsc.start(now);
+
+    // --- Electric MGU-K / ERS Turbo Whine ---
+    this.ersOscA = ctx.createOscillator();
+    this.ersOscA.type = 'sine';
+    this.ersOscA.frequency.value = 1280;
+    this.ersOscB = ctx.createOscillator();
+    this.ersOscB.type = 'triangle';
+    this.ersOscB.frequency.value = 2560;
+    const ersBMix = ctx.createGain();
+    ersBMix.gain.value = 0.25;
+
+    this.ersFilter = ctx.createBiquadFilter();
+    this.ersFilter.type = 'bandpass';
+    this.ersFilter.frequency.value = 1900;
+    this.ersFilter.Q.value = 1.6;
+
+    this.ersGain = ctx.createGain();
+    this.ersGain.gain.setValueAtTime(0, now);
+
+    this.ersOscA.connect(this.ersFilter);
+    this.ersOscB.connect(ersBMix);
+    ersBMix.connect(this.ersFilter);
+    this.ersFilter.connect(this.ersGain);
+    this.ersGain.connect(this.output);
+
+    this.ersOscA.start(now);
+    this.ersOscB.start(now);
+
+    // --- Aerodynamic Speed Wind Rush ---
+    if (this.noiseBuffer) {
+      this.windNoise = ctx.createBufferSource();
+      this.windNoise.buffer = this.noiseBuffer;
+      this.windNoise.loop = true;
+
+      this.windFilter = ctx.createBiquadFilter();
+      this.windFilter.type = 'bandpass';
+      this.windFilter.frequency.value = 540;
+      this.windFilter.Q.value = 0.72;
+
+      this.windGain = ctx.createGain();
+      this.windGain.gain.setValueAtTime(0, now);
+
+      this.windNoise.connect(this.windFilter);
+      this.windFilter.connect(this.windGain);
+      this.windGain.connect(this.output);
+      this.windNoise.start(now);
+    }
+  }
+
+  _playBurst(duration, filterType, startFreq, endFreq, volume, q = 1.4) {
+    if (!this.ctx || !this.noiseBuffer || !this.output || this.muted) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const flt = this.ctx.createBiquadFilter();
+    flt.type = filterType;
+    flt.Q.value = q;
+    flt.frequency.setValueAtTime(startFreq, now);
+    if (endFreq !== startFreq) {
+      flt.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + duration);
+    }
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(Math.max(0.002, volume), now + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    src.connect(flt);
+    flt.connect(g);
+    g.connect(this.output);
+    src.start(now);
+    src.stop(now + duration + 0.02);
+  }
+
+  _playPunchTone(startFreq, endFreq, duration, type, volume) {
+    if (!this.ctx || !this.output || this.muted) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(startFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(24, endFreq), now + duration);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(Math.max(0.002, volume), now + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(g);
+    g.connect(this.output);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
+  setMuted(muted) {
+    this.muted = !!muted;
+    if (this.muted) this.stop();
+  }
+
+  stop() {
+    this.active = false;
+    this._cutTimer = 0;
+    this._blipTimer = 0;
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (this.engGain) this.engGain.gain.setTargetAtTime(0, now, 0.045);
+    if (this.ignitionCutGain) this.ignitionCutGain.gain.setTargetAtTime(1.0, now, 0.03);
+    if (this.ersGain) this.ersGain.gain.setTargetAtTime(0, now, 0.045);
+    if (this.windGain) this.windGain.gain.setTargetAtTime(0, now, 0.05);
+  }
+
+  triggerUpshiftPop(gear = 2) {
+    if (!this.ctx || this.muted) return;
+    const nowMs = performance.now();
+    if (nowMs - this._lastPopMs < 180) return;
+    this._lastPopMs = nowMs;
+    const now = this.ctx.currentTime;
+    // Crisp ~55 ms ignition-cut dip + sharp metallic exhaust bark
+    this._cutTimer = 0.058;
+    if (this.ignitionCutGain) {
+      this.ignitionCutGain.gain.setTargetAtTime(0.24, now, 0.006);
+    }
+    const gScale = Math.min(1.2, 0.82 + gear * 0.05);
+    this._playBurst(0.085, 'bandpass', 620, 290, 0.28 * gScale, 1.8);
+    this._playBurst(0.045, 'highpass', 1800, 1100, 0.14 * gScale, 1.1);
+    this._playPunchTone(125, 52, 0.075, 'triangle', 0.20 * gScale);
+  }
+
+  triggerDownshiftBlip() {
+    if (!this.ctx || this.muted) return;
+    // Crisp ~75 ms rev-match throttle blip flare
+    this._blipTimer = 0.085;
+    this._playBurst(0.065, 'bandpass', 920, 520, 0.13, 1.6);
+  }
+
+  triggerThrottlePop() {
+    if (!this.ctx || this.muted) return;
+    const nowMs = performance.now();
+    if (nowMs - this._lastPopMs < 240) return;
+    this._lastPopMs = nowMs;
+    // Immediate punchy turbo-exhaust crack on W re-application
+    this._blipTimer = Math.max(this._blipTimer, 0.07);
+    this._playBurst(0.11, 'bandpass', 560, 240, 0.30, 1.5);
+    this._playPunchTone(110, 46, 0.095, 'triangle', 0.22);
+  }
+
+  triggerBoostWhoomp() {
+    if (!this.ctx || this.muted) return;
+    // Visceral ignition WHOOMP + rising ERS turbine surge
+    this._playPunchTone(92, 38, 0.19, 'triangle', 0.28);
+    this._playBurst(0.24, 'bandpass', 320, 1150, 0.24, 1.1);
+  }
+
+  triggerBoostCutoffPop() {
+    if (!this.ctx || this.muted) return;
+    this._playBurst(0.085, 'bandpass', 740, 320, 0.19, 1.7);
+    this._playPunchTone(104, 48, 0.065, 'triangle', 0.14);
+  }
+
+  update(dt, state = {}) {
+    if (!this.ctx || !this.engGain) return;
+    if (this.muted) {
+      this.stop();
+      return;
+    }
+    this.active = true;
+    const now = this.ctx.currentTime;
+    const safeDt = Math.min(Math.max(dt || 0.016, 0.001), 0.05);
+
+    const speedAbs = Math.max(0, state.speedAbs ?? 0);
+    const rpmBase = Math.max(0.16, Math.min(1.06, state.rpmNorm ?? 0.22));
+    const throttle = state.throttlePedal ?? 0;
+    const isBoosting = !!state.isBoosting;
+    const popActive = !!state.popActive;
+
+    // Update ignition-cut recovery & downshift rev-match blip flare
+    if (this._cutTimer > 0) {
+      this._cutTimer = Math.max(0, this._cutTimer - safeDt);
+      if (this._cutTimer <= 0 && this.ignitionCutGain) {
+        this.ignitionCutGain.gain.setTargetAtTime(1.0, now, 0.014);
+      }
+    } else if (this.ignitionCutGain) {
+      this.ignitionCutGain.gain.setTargetAtTime(1.0, now, 0.02);
+    }
+
+    let blipAdd = 0;
+    if (this._blipTimer > 0) {
+      this._blipTimer = Math.max(0, this._blipTimer - safeDt);
+      blipAdd = Math.min(0.24, this._blipTimer * 2.8);
+    }
+
+    // Simulated F1 4,000 -> 14,500+ RPM mapped to harmonic firing base
+    const effRpmNorm = Math.min(1.08, rpmBase + blipAdd + (isBoosting ? 0.06 : 0));
+    const simRpm = 4000 + effRpmNorm * 10800; // 4,000 -> ~14,800 RPM
+    const f0 = 64 + (simRpm - 4000) * 0.0145; // 64 Hz idle -> ~220 Hz firing base -> ~440 Hz 2nd, ~660 Hz 3rd
+    const load = 0.60 + throttle * 0.40 + (isBoosting ? 0.14 : 0) + (blipAdd > 0 ? 0.22 : 0);
+
+    this.subOsc.frequency.setTargetAtTime(f0, now, 0.022);
+    this.mainOsc.frequency.setTargetAtTime(f0 * 2.0, now, 0.022);
+    this.harmOsc.frequency.setTargetAtTime(f0 * 3.012, now, 0.022);
+    this.overtoneOsc.frequency.setTargetAtTime(f0 * 4.02, now, 0.022);
+    this.intakeOsc.frequency.setTargetAtTime(f0 * 1.5, now, 0.024);
+
+    this.dryLP.frequency.setTargetAtTime(680 + effRpmNorm * 1550 * load, now, 0.025);
+    this.formantLow.frequency.setTargetAtTime(420 + effRpmNorm * 680, now, 0.025);
+    this.formantHigh.frequency.setTargetAtTime(1180 + effRpmNorm * 2350 + (isBoosting ? 350 : 0), now, 0.025);
+
+    const engLevel = (0.16 + effRpmNorm * 0.22) * Math.min(1.25, load);
+    this.engGain.gain.setTargetAtTime(engLevel, now, 0.028);
+
+    // MGU-K / ERS Electric Turbo Whine (surges noticeably with load and Boost)
+    const speedNorm = Math.min(1.2, speedAbs / 85);
+    const ersFreq = 1080 + effRpmNorm * 1750 + speedNorm * 420 + (isBoosting ? 460 : 0);
+    const ersLevel = (speedAbs > 4 || throttle > 0 || isBoosting)
+      ? (0.014 + speedNorm * 0.032 + (throttle > 0 ? 0.014 : 0) + (isBoosting ? 0.065 : 0))
+      : 0;
+    this.ersOscA.frequency.setTargetAtTime(ersFreq, now, 0.04);
+    this.ersOscB.frequency.setTargetAtTime(ersFreq * 1.98, now, 0.04);
+    this.ersFilter.frequency.setTargetAtTime(ersFreq * 1.05, now, 0.04);
+    this.ersGain.gain.setTargetAtTime(ersLevel, now, 0.04);
+
+    // Speed-mapped Aerodynamic Wind Rush (quiet stopped, thrilling above 240-320 km/h)
+    if (this.windGain && this.windFilter) {
+      const windCurve = Math.pow(Math.max(0, Math.min(1.25, (speedAbs - 12) / 76)), 1.45);
+      this.windFilter.frequency.setTargetAtTime(380 + windCurve * 1250 + (isBoosting ? 380 : 0), now, 0.06);
+      this.windGain.gain.setTargetAtTime(windCurve * 0.20 + (isBoosting ? 0.05 : 0), now, 0.06);
+    }
+
+    // Throttle lift-off overrun crackles & burbles when coasting down from high RPM
+    if (throttle <= 0 && !isBoosting && !popActive && rpmBase > 0.48 && speedAbs > 18) {
+      this._overrunTimer -= safeDt;
+      if (this._overrunTimer <= 0) {
+        this._overrunTimer = 0.13 + Math.random() * 0.20;
+        const crackVol = 0.05 + (rpmBase - 0.48) * 0.12;
+        this._playBurst(0.038, 'bandpass', 540 + Math.random() * 480, 260, crackVol, 2.2);
+      }
+    } else {
+      this._overrunTimer = 0.12;
+    }
+  }
+}

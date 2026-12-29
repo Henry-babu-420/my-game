@@ -18,6 +18,7 @@ function seededRand(seed) {
 function isZoneClearForNature(map, x, z, minWaterDist = 17, allowCityCore = false) {
   if (!allowCityCore && isCityUrbanCore(x, z)) return false;
   if (map.isRoadCorridor(x, z)) return false;
+  if (map.f1Loop?.isOnF1Corridor(x, z, 20.0)) return false;
   if (Math.abs(x - RIVER_X) < minWaterDist && z > -205 && z < 520) return false;
   // Dam stilling basin & reservoir lake
   if (z < -138 && x > -165 && x < 145) return false;
@@ -75,7 +76,7 @@ function isZoneClearForNature(map, x, z, minWaterDist = 17, allowCityCore = fals
  * Builds an irregular multi-bough botanical leaf cluster geometry using angled
  * crisscrossing leaf-sprig cards so tree canopies look organic (no spheres/cones).
  */
-export function createBotanicalClusterGeometry(numPlanes = 14, radius = 1.0, flattenY = 0.78, seedStart = 17) {
+export function createBotanicalClusterGeometry(numPlanes = 6, radius = 1.0, flattenY = 0.78, seedStart = 17) {
   const rand = seededRand(seedStart);
   const parts = [];
   for (let i = 0; i < numPlanes; i++) {
@@ -212,8 +213,8 @@ function isPavedRoadSurface(map, x, z, pad = 1.0) {
   if (x >= 184 && x <= 276 && z >= 143 && z <= 336) return true;
   if (x >= -276 && x <= -208 && z >= 146 && z <= 165) return true;
   if (x >= -290 && x <= -194 && z >= 12 && z <= 128) return true;
-  if (isNearGhatSegs(map.westGhatSegs, x, z, 11 + pad)) return true;
-  if (isNearGhatSegs(map.eastGhatSegs, x, z, 11 + pad)) return true;
+  if (isNearGhatSegs(map.westGhatSegs, x, z, 17.5 + pad)) return true;
+  if (isNearGhatSegs(map.eastGhatSegs, x, z, 17.5 + pad)) return true;
   return false;
 }
 
@@ -306,16 +307,16 @@ function createPalmFrondTexture() {
 function createPalmCrownGeometry() {
   const parts = [];
   const tiers = [
-    { count: 6, pitchBase: 0.72, archHeight: 0.95, dropEnd: 0.75, bladeLen: 2.55, bladeW: 1.10, tint: 1.06, yOff: 0.16, rotOff: 0.10 },
-    { count: 7, pitchBase: 0.46, archHeight: 0.78, dropEnd: 1.28, bladeLen: 3.35, bladeW: 1.28, tint: 0.96, yOff: 0.04, rotOff: 0.36 },
-    { count: 5, pitchBase: 0.18, archHeight: 0.48, dropEnd: 1.65, bladeLen: 3.60, bladeW: 1.32, tint: 0.84, yOff: -0.08, rotOff: 0.62 },
+    { count: 5, pitchBase: 0.72, archHeight: 0.95, dropEnd: 0.75, bladeLen: 2.55, bladeW: 1.12, tint: 1.06, yOff: 0.16, rotOff: 0.10 },
+    { count: 6, pitchBase: 0.46, archHeight: 0.78, dropEnd: 1.28, bladeLen: 3.35, bladeW: 1.30, tint: 0.96, yOff: 0.04, rotOff: 0.36 },
+    { count: 4, pitchBase: 0.18, archHeight: 0.48, dropEnd: 1.65, bladeLen: 3.60, bladeW: 1.34, tint: 0.84, yOff: -0.08, rotOff: 0.62 },
   ];
 
   for (const tier of tiers) {
     for (let i = 0; i < tier.count; i++) {
       const yaw = (i / tier.count) * Math.PI * 2 + tier.rotOff;
       const bladeLen = tier.bladeLen + (i % 2) * 0.25;
-      const card = new THREE.PlaneGeometry(tier.bladeW, bladeLen, 2, 4);
+      const card = new THREE.PlaneGeometry(tier.bladeW, bladeLen, 1, 2);
       card.rotateX(-Math.PI / 2);
       card.translate(0, 0, bladeLen * 0.5);
       const pos = card.attributes.position;
@@ -347,7 +348,7 @@ function createPalmCrownGeometry() {
 }
 
 function createSculptedRockGeometry() {
-  const geo = new THREE.DodecahedronGeometry(1.0, 1);
+  const geo = new THREE.DodecahedronGeometry(1.0, 0);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const vx = pos.getX(i);
@@ -438,18 +439,45 @@ export function buildEnvironmentProps(map) {
     treeCoords.push([tx, tz]);
   }
 
-  const trunkGeo = new THREE.CylinderGeometry(0.18, 0.56, 4.4, 8);
-  const branchGeo = new THREE.CylinderGeometry(0.08, 0.20, 2.5, 6);
-  const canopyGeo = createBotanicalClusterGeometry(9, 1.58, 0.78, 17);
+  const trunkGeo = new THREE.CylinderGeometry(0.18, 0.56, 4.4, 6);
+  const branchGeo = new THREE.CylinderGeometry(0.08, 0.20, 2.5, 4, 1, true);
+  const canopyGeo = createBotanicalClusterGeometry(6, 1.58, 0.78, 17);
 
-  const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCoords.length);
-  const branchInst = new THREE.InstancedMesh(branchGeo, trunkMat, treeCoords.length * 4);
-  const crownInst = new THREE.InstancedMesh(canopyGeo, leafMat, treeCoords.length * 5);
-  trunkInst.castShadow = true;
-  trunkInst.receiveShadow = true;
-  branchInst.castShadow = false;
-  crownInst.castShadow = true;
-  crownInst.receiveShadow = true;
+  const addSpatialInstanced = (geo, mat, matrices, colors = null, { castShadow = false, receiveShadow = true, cellSize = 360 } = {}) => {
+    const cells = new Map();
+    for (let i = 0; i < matrices.length; i++) {
+      const m = matrices[i];
+      const e = m.elements;
+      const key = `${Math.floor(e[12] / cellSize)},${Math.floor(e[14] / cellSize)}`;
+      let bucket = cells.get(key);
+      if (!bucket) { bucket = { mats: [], cols: colors ? [] : null }; cells.set(key, bucket); }
+      bucket.mats.push(m);
+      if (colors) bucket.cols.push(colors[i]);
+    }
+    let first = null;
+    for (const bucket of cells.values()) {
+      const inst = new THREE.InstancedMesh(geo, mat, bucket.mats.length);
+      inst.castShadow = castShadow;
+      inst.receiveShadow = receiveShadow;
+      for (let i = 0; i < bucket.mats.length; i++) {
+        inst.setMatrixAt(i, bucket.mats[i]);
+        if (bucket.cols) inst.setColorAt(i, bucket.cols[i]);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+      inst.computeBoundingBox();
+      inst.computeBoundingSphere();
+      inst.frustumCulled = true;
+      scene.add(inst);
+      if (!first) first = inst;
+    }
+    return first;
+  };
+
+  const trunkMats = [];
+  const branchMats = [];
+  const crownMats = [];
+  const crownCols = [];
 
   const dummy = new THREE.Object3D();
   const foliagePalette = [
@@ -459,8 +487,8 @@ export function buildEnvironmentProps(map) {
     new THREE.Color(0x70ba52),
     new THREE.Color(0xc2e276),
   ];
-  let bi = 0;
-  let ci = 0;
+  let _unusedBi = 0;
+  let _unusedCi = 0;
   treeCoords.forEach(([tx, tz], idx) => {
     const baseY = Math.max(0, map.getMountainHeight ? map.getMountainHeight(tx, tz) : 0) - 0.08;
     const rotY = rand() * Math.PI * 2;
@@ -472,7 +500,7 @@ export function buildEnvironmentProps(map) {
     dummy.rotation.set(leanX, rotY, (rand() - 0.5) * 0.06);
     dummy.scale.set(sc * (species === 0 ? 1.15 : 0.95), sc * (species === 1 ? 1.24 : 1.0), sc * (species === 0 ? 1.15 : 0.95));
     dummy.updateMatrix();
-    trunkInst.setMatrixAt(idx, dummy.matrix);
+    trunkMats.push(dummy.matrix.clone());
 
     const branchSpecs = species === 1
       ? [[0.65, 0.25, -0.45], [-0.60, -0.25, 0.42], [0.22, -0.62, -0.38], [-0.25, 0.58, 0.40]]
@@ -483,7 +511,7 @@ export function buildEnvironmentProps(map) {
       dummy.rotation.set(b >= 2 ? tilt * 0.7 : 0, rotY + b * 0.4, b < 2 ? tilt : 0);
       dummy.scale.set(sc, sc, sc);
       dummy.updateMatrix();
-      branchInst.setMatrixAt(bi++, dummy.matrix);
+      branchMats.push(dummy.matrix.clone());
     }
 
     const tierClusters = species === 1
@@ -520,14 +548,14 @@ export function buildEnvironmentProps(map) {
       dummy.rotation.set((rand() - 0.5) * 0.18, rotY + k * 1.1, (rand() - 0.5) * 0.18);
       dummy.scale.set(radW * sc, radH * sc, radW * sc);
       dummy.updateMatrix();
-      crownInst.setMatrixAt(ci, dummy.matrix);
-      crownInst.setColorAt(ci, col);
-      ci++;
+      crownMats.push(dummy.matrix.clone());
+      crownCols.push(col);
     }
     map.addCollider(tx, tz, 1.05 * sc, 1.05 * sc, baseY, baseY + 5.2 * sc, 'tree');
   });
-  if (crownInst.instanceColor) crownInst.instanceColor.needsUpdate = true;
-  scene.add(trunkInst, branchInst, crownInst);
+  const trunkInst = addSpatialInstanced(trunkGeo, trunkMat, trunkMats, null, { castShadow: false, receiveShadow: true });
+  const branchInst = addSpatialInstanced(branchGeo, trunkMat, branchMats, null, { castShadow: false, receiveShadow: true });
+  const crownInst = addSpatialInstanced(canopyGeo, leafMat, crownMats, crownCols, { castShadow: false, receiveShadow: true });
 
   // 2. Repeating PBR Boulders & Foothill / Riverbank Rocks via THREE.InstancedMesh (High FPS!)
   const rockGeo = createSculptedRockGeometry();
@@ -541,10 +569,9 @@ export function buildEnvironmentProps(map) {
     metalness: 0.06,
   });
 
-  const rockCountMax = 96;
-  const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, rockCountMax);
-  rockInst.castShadow = true;
-  rockInst.receiveShadow = true;
+  const rockCountMax = 72;
+  const rockMats = [];
+  const rockCols = [];
 
   const rockColors = [
     new THREE.Color(0xd2cfc7),
@@ -578,17 +605,15 @@ export function buildEnvironmentProps(map) {
     dummy.rotation.set((rand() - 0.5) * 0.28, rand() * Math.PI * 2, (rand() - 0.5) * 0.28);
     dummy.scale.set(sx, sy, sz);
     dummy.updateMatrix();
-    rockInst.setMatrixAt(rockCount, dummy.matrix);
-    rockInst.setColorAt(rockCount, rockColors[rockCount % rockColors.length]);
+    rockMats.push(dummy.matrix.clone());
+    rockCols.push(rockColors[rockCount % rockColors.length]);
 
     if (Math.max(sx, sz) >= 1.15 && ry < 14) {
       map.addCollider(rx, rz, sx * 1.45, sz * 1.45, ry, ry + sy * 1.3, 'rock');
     }
     rockCount++;
   }
-  rockInst.count = rockCount;
-  if (rockInst.instanceColor) rockInst.instanceColor.needsUpdate = true;
-  scene.add(rockInst);
+  const rockInst = addSpatialInstanced(rockGeo, rockMat, rockMats, rockCols, { castShadow: false, receiveShadow: true, cellSize: 480 });
 
   // 3. Natural Outer Foothill Grass Tufts & Bushes (strictly OUTSIDE city urban blocks!)
   const grassGeo = createGrassClumpGeometry();
@@ -600,9 +625,8 @@ export function buildEnvironmentProps(map) {
     side: THREE.DoubleSide,
   });
   const grassAnchors = [...treeCoords];
-  const grassMax = 420;
-  const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, grassMax);
-  grassInst.receiveShadow = true;
+  const grassMax = 140;
+  const grassMats = [];
   let placedGrass = 0;
   for (let i = 0; i < 2200 && placedGrass < grassMax; i++) {
     let gx;
@@ -625,18 +649,16 @@ export function buildEnvironmentProps(map) {
     const sh = 1.05 + rand() * 1.15;
     dummy.scale.set(sw, sh, sw);
     dummy.updateMatrix();
-    grassInst.setMatrixAt(placedGrass, dummy.matrix);
+    grassMats.push(dummy.matrix.clone());
     placedGrass++;
   }
-  grassInst.count = placedGrass;
-  scene.add(grassInst);
+  const grassInst = addSpatialInstanced(grassGeo, grassMat, grassMats, null, { castShadow: false, receiveShadow: true, cellSize: 480 });
 
   // 4. Instanced Foothill Multi-Leaf Bushes (outside urban city blocks)
-  const bushGeo = createBotanicalClusterGeometry(6, 0.98, 0.68, 97);
-  const bushMax = 96;
-  const bushInst = new THREE.InstancedMesh(bushGeo, leafMat, bushMax);
-  bushInst.castShadow = false;
-  bushInst.receiveShadow = true;
+  const bushGeo = createBotanicalClusterGeometry(4, 0.98, 0.68, 97);
+  const bushMax = 72;
+  const bushMats = [];
+  const bushCols = [];
   const bushColors = [
     new THREE.Color(0xa6d288),
     new THREE.Color(0x8bb96d),
@@ -664,13 +686,11 @@ export function buildEnvironmentProps(map) {
     dummy.rotation.set((rand() - 0.5) * 0.2, rand() * Math.PI * 2, (rand() - 0.5) * 0.2);
     dummy.scale.set(bs * 1.18, bs * 0.78, bs * 1.18);
     dummy.updateMatrix();
-    bushInst.setMatrixAt(placedBushes, dummy.matrix);
-    bushInst.setColorAt(placedBushes, bushColors[placedBushes % bushColors.length]);
+    bushMats.push(dummy.matrix.clone());
+    bushCols.push(bushColors[placedBushes % bushColors.length]);
     placedBushes++;
   }
-  bushInst.count = placedBushes;
-  if (bushInst.instanceColor) bushInst.instanceColor.needsUpdate = true;
-  scene.add(bushInst);
+  const bushInst = addSpatialInstanced(bushGeo, leafMat, bushMats, bushCols, { castShadow: false, receiveShadow: true, cellSize: 480 });
 
   // 5. GTA 5/6 Coastal Palms along Avenues, South Town Blvd & Waterfront Promenades (3 GPU Draw Calls!)
   const rawPalmSpots = [
@@ -696,7 +716,7 @@ export function buildEnvironmentProps(map) {
   ];
   const palmSpots = rawPalmSpots.filter(([px, pz]) => isSpotClearOfColliders(map, px, pz, 1.05));
 
-  const palmTrunkGeo = new THREE.CylinderGeometry(0.15, 0.34, 10.2, 8, 6);
+  const palmTrunkGeo = new THREE.CylinderGeometry(0.15, 0.34, 10.2, 5, 3);
   const ptPos = palmTrunkGeo.attributes.position;
   for (let i = 0; i < ptPos.count; i++) {
     const py = ptPos.getY(i);
@@ -729,14 +749,9 @@ export function buildEnvironmentProps(map) {
     roughness: 0.88,
   });
 
-  const palmTrunkInst = new THREE.InstancedMesh(palmTrunkGeo, palmTrunkMat, palmSpots.length);
-  const palmCrownInst = new THREE.InstancedMesh(palmCrownGeo, palmLeafMat, palmSpots.length);
-  const palmPlanterInst = new THREE.InstancedMesh(palmPlanterGeo, palmPlanterMat, palmSpots.length);
-  palmTrunkInst.castShadow = true;
-  palmTrunkInst.receiveShadow = true;
-  palmCrownInst.castShadow = false;
-  palmCrownInst.receiveShadow = true;
-  palmPlanterInst.receiveShadow = true;
+  const palmPlanterMats = [];
+  const palmTrunkMats = [];
+  const palmCrownMats = [];
 
   palmSpots.forEach(([px, pz], idx) => {
     const sc = 0.92 + (idx % 5) * 0.08;
@@ -748,22 +763,24 @@ export function buildEnvironmentProps(map) {
     dummy.rotation.set(0, ry, 0);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
-    palmPlanterInst.setMatrixAt(idx, dummy.matrix);
+    palmPlanterMats.push(dummy.matrix.clone());
 
     dummy.position.set(px, 5.1 * sc, pz);
     dummy.rotation.set(0, ry, 0);
     dummy.scale.set(sc, sc, sc);
     dummy.updateMatrix();
-    palmTrunkInst.setMatrixAt(idx, dummy.matrix);
+    palmTrunkMats.push(dummy.matrix.clone());
 
     dummy.position.set(px + topBendX * 0.96, 10.12 * sc, pz + topBendZ * 0.96);
     dummy.rotation.set(0, ry + 0.35, 0);
     dummy.scale.set(sc, sc, sc);
     dummy.updateMatrix();
-    palmCrownInst.setMatrixAt(idx, dummy.matrix);
+    palmCrownMats.push(dummy.matrix.clone());
     map.addCollider(px, pz, 0.72, 0.72, 0, 5.2, 'palm');
   });
-  scene.add(palmPlanterInst, palmTrunkInst, palmCrownInst);
+  const palmPlanterInst = addSpatialInstanced(palmPlanterGeo, palmPlanterMat, palmPlanterMats, null, { castShadow: false, receiveShadow: true, cellSize: 300 });
+  const palmTrunkInst = addSpatialInstanced(palmTrunkGeo, palmTrunkMat, palmTrunkMats, null, { castShadow: false, receiveShadow: true, cellSize: 300 });
+  const palmCrownInst = addSpatialInstanced(palmCrownGeo, palmLeafMat, palmCrownMats, null, { castShadow: false, receiveShadow: true, cellSize: 300 });
 
   return {
     trunkInst,

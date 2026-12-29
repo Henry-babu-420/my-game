@@ -11,6 +11,7 @@ import {
 } from './HumanMeshBuilder.js';
 const SHARED_CONTACT_GEO = new THREE.PlaneGeometry(0.64, 0.52);
 SHARED_CONTACT_GEO.rotateX(-Math.PI / 2);
+const SHARED_EARRING_GEO = new THREE.SphereGeometry(0.0055, 6, 5);
 const EARRING_MAT = new THREE.MeshStandardMaterial({ color: 0xeec45c, roughness: 0.22, metalness: 0.88 });
 const SHARED_ACC_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.16, envMapIntensity: 0.85 });
 const SHARED_SCUBA_TANK_MAT = new THREE.MeshStandardMaterial({ color: 0xe6b82e, roughness: 0.35, metalness: 0.55 });
@@ -162,8 +163,8 @@ export const CHARACTER_PRESETS = {
   didi: {
     skin: 0xcf9b76,
     hair: 0x1a1514,
-    shirt: 0x355d52,
-    pants: '#282d34',
+    shirt: 0x2a6f68,
+    pants: '#d8d0c0',
     shoes: 0x28211f,
     gender: 'female',
     scale: 0.96,
@@ -171,11 +172,11 @@ export const CHARACTER_PRESETS = {
   badi_didi: {
     skin: 0xcc9772,
     hair: 0x1c1715,
-    shirt: 0x5c4268,
+    shirt: 0x6d3d7a,
     pants: '#2b2734',
     shoes: 0x26201e,
     gender: 'female',
-    scale: 0.97,
+    scale: 0.98,
   },
   student: {
     skin: 0xc08b65,
@@ -523,8 +524,10 @@ export class CharacterRig {
     const isClubCrowd = presetKey.startsWith('club_') || presetKey.startsWith('swimmer_');
     const isHero = true;
     const isFemale = p.gender === 'female';
+    const isKid = presetKey === 'chota_bhai';
     const fullSleeves = !p.swimwear && !!(p.tie || p.aartiPlate || presetKey === 'bouncer' || presetKey === 'dj_pro' || presetKey === 'maa' || presetKey === 'badi_didi' || presetKey === 'bhakt_f');
-    const shoulderX = isFemale ? 0.152 : 0.178;
+    const withKurti = isFemale && (presetKey === 'maa' || presetKey === 'didi' || presetKey === 'badi_didi' || presetKey === 'bhakt_f');
+    const shoulderX = isKid ? 0.148 : isFemale ? 0.152 : 0.178;
     const hipX = isFemale ? 0.094 : 0.098;
 
     // Grounded Dual-Sole Contact Shadow
@@ -543,7 +546,8 @@ export class CharacterRig {
     this.bodyPivot.add(this.torso);
 
     this.headGroup = new THREE.Bone();
-    this.headGroup.position.set(0, 0.440, 0.010);
+    this.headGroup.position.set(0, 0.398, 0.010);
+    if (isKid) this.headGroup.scale.setScalar(1.14);
     this.torso.add(this.headGroup);
 
     this.leftArmPivot = new THREE.Bone();
@@ -579,7 +583,7 @@ export class CharacterRig {
     this.rightLegPivot.add(this.rightKneePivot);
 
     // 2. Single Seamless Watertight Anatomical SkinnedMesh Body (Torso + Neck + Arms + Hands + Legs + Footwear!)
-    const bodyGeo = getSkinnedHumanBodyGeo(isFemale, fullSleeves);
+    const bodyGeo = getSkinnedHumanBodyGeo(isFemale, fullSleeves, withKurti);
     const bodyMat = getHumanBodyMaterial(p, presetKey);
     const bodyMesh = new THREE.SkinnedMesh(bodyGeo, bodyMat);
     const bones = [
@@ -635,7 +639,7 @@ export class CharacterRig {
     }
     if (isFemale && !p.hat) {
       for (const sx of [-1, 1]) {
-        const earStud = new THREE.Mesh(new THREE.SphereGeometry(0.0055, 6, 5), EARRING_MAT);
+        const earStud = new THREE.Mesh(SHARED_EARRING_GEO, EARRING_MAT);
         earStud.position.set(sx * 0.079, -0.020, -0.007);
         this.headGroup.add(earStud);
       }
@@ -1090,39 +1094,44 @@ export class CharacterRig {
       hx = -0.18;
       tx = 0.12;
     } else if (state === 'swim' || state === 'dive') {
-      const kick = Math.sin(this.animTime * 1.4);
-      const stroke = Math.sin(this.animTime * 0.75);
-      by = state === 'dive' ? 0.42 : 0.32;
-      brx = state === 'dive' ? Math.PI * 0.48 : Math.PI * 0.42;
-      hx = -0.45;
-      llx = kick * 0.55;
-      rlx = -kick * 0.55;
-      lkx = Math.max(0.05, -kick * 0.35);
-      rkx = Math.max(0.05, kick * 0.35);
-      lax = -2.2 + stroke * 0.9;
-      rax = -2.2 - stroke * 0.9;
-      laz = -0.25;
-      raz = 0.25;
+      const kick = Math.sin(this.animTime * 1.35);
+      const stroke = Math.sin(this.animTime * 0.72);
+      const recL = Math.max(0, Math.cos(this.animTime * 0.72));
+      const recR = Math.max(0, -Math.cos(this.animTime * 0.72));
+      by = state === 'dive' ? 0.96 : 0.94 + Math.sin(t * 2.2) * 0.025;
+      brx = state === 'dive' ? Math.PI * 0.50 : Math.PI * 0.44;
+      tz = state === 'swim' ? Math.cos(this.animTime * 0.72) * 0.16 : 0;
+      hx = state === 'dive' ? -0.35 : -0.62;
+      llx = kick * 0.52;
+      rlx = -kick * 0.52;
+      lkx = Math.max(0.06, -kick * 0.34);
+      rkx = Math.max(0.06, kick * 0.34);
+      lax = -2.25 + stroke * 1.10;
+      rax = -2.25 - stroke * 1.10;
+      lex = -0.20 - recL * 0.65;
+      rex = -0.20 - recR * 0.65;
+      laz = -0.26;
+      raz = 0.26;
     } else if (state === 'tread') {
-      // Natural upright treading-water posture in wave pool: sculling arms & underwater frog/flutter kick
-      const scull = Math.sin(t * 3.8 + this.dancePhase);
-      const kick = Math.sin(t * 5.2 + this.dancePhase);
-      by = Math.sin(t * 2.6 + this.dancePhase) * 0.05;
-      tx = 0.14 + Math.sin(t * 1.8) * 0.04;
-      hx = -0.10 + Math.sin(t * 1.3 + this.dancePhase) * 0.05;
-      hy = Math.sin(t * 0.65 + this.dancePhase) * 0.22;
-      llx = -0.25 + kick * 0.32;
-      rlx = -0.25 - kick * 0.32;
-      lkx = 0.48 + Math.max(0, -kick) * 0.45;
-      rkx = 0.48 + Math.max(0, kick) * 0.45;
+      // Natural upright treading-water posture: sculling figure-8 arms & underwater flutter kick
+      const scull = Math.sin(t * 3.6 + this.dancePhase);
+      const kick = Math.sin(t * 5.0 + this.dancePhase);
+      by = Math.sin(t * 2.4 + this.dancePhase) * 0.04;
+      tx = 0.10 + Math.sin(t * 1.8) * 0.03;
+      hx = -0.08 + Math.sin(t * 1.3 + this.dancePhase) * 0.04;
+      hy = Math.sin(t * 0.65 + this.dancePhase) * 0.20;
+      llx = -0.24 + kick * 0.34;
+      rlx = -0.24 - kick * 0.34;
+      lkx = 0.46 + Math.max(0, -kick) * 0.44;
+      rkx = 0.46 + Math.max(0, kick) * 0.44;
       llz = -0.10;
       rlz = 0.10;
-      lax = -0.78 + scull * 0.26;
-      rax = -0.78 - scull * 0.26;
-      laz = -0.44 - Math.cos(t * 3.8 + this.dancePhase) * 0.22;
-      raz = 0.44 + Math.cos(t * 3.8 + this.dancePhase) * 0.22;
-      lex = -0.72 + Math.abs(scull) * 0.22;
-      rex = -0.72 + Math.abs(scull) * 0.22;
+      lax = -0.78 + scull * 0.28;
+      rax = -0.78 - scull * 0.28;
+      laz = -0.46 - Math.cos(t * 3.6 + this.dancePhase) * 0.24;
+      raz = 0.46 + Math.cos(t * 3.6 + this.dancePhase) * 0.24;
+      lex = -0.72 + Math.abs(scull) * 0.24;
+      rex = -0.72 + Math.abs(scull) * 0.24;
     } else if (state === 'tube_relax') {
       // Relaxed reclining posture seated inside an inflatable Lazy River float tube with gentle ankle kick!
       const bob = Math.sin(t * 2.1 + this.dancePhase);

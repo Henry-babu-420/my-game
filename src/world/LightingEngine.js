@@ -4,13 +4,16 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { SkyWeather } from './SkyWeather.js';
 
-const FXAA_CLEAN_SHADER = {
+const FXAA_GRADE_COMBINED_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
     resolution: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
+    uSaturation: { value: 1.09 },
+    uContrast: { value: 1.04 },
+    uWarmth: { value: 1.02 },
+    uVignette: { value: 0.10 },
   },
   vertexShader: /* glsl */`
     varying vec2 vUv;
@@ -22,10 +25,25 @@ const FXAA_CLEAN_SHADER = {
   fragmentShader: /* glsl */`
     uniform sampler2D tDiffuse;
     uniform vec2 resolution;
+    uniform float uSaturation;
+    uniform float uContrast;
+    uniform float uWarmth;
+    uniform float uVignette;
     varying vec2 vUv;
 
     float luma(vec3 c) {
       return dot(c, vec3(0.299, 0.587, 0.114));
+    }
+
+    vec3 applyGrade(vec3 c) {
+      float lm = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(lm), c, uSaturation);
+      c = (c - 0.5) * uContrast + 0.5;
+      c.r *= uWarmth;
+      c.b *= mix(1.0, 0.96, clamp(uWarmth - 1.0, 0.0, 1.0) * 10.0);
+      vec2 d = vUv - 0.5;
+      c *= clamp(1.0 - dot(d, d) * uVignette, 0.78, 1.0);
+      return clamp(c, 0.0, 1.0);
     }
 
     void main() {
@@ -45,69 +63,31 @@ const FXAA_CLEAN_SHADER = {
       float lumaMax = max(lumaM, max(max(lumaNW, lumaNE), max(lumaSW, lumaSE)));
       float range = lumaMax - lumaMin;
 
-      if (range < max(0.04, lumaMax * 0.125)) {
-        gl_FragColor = vec4(rgbM, 1.0);
-        return;
+      vec3 finalRgb = rgbM;
+      if (range >= max(0.04, lumaMax * 0.125)) {
+        vec2 dir = vec2(
+          -((lumaNW + lumaNE) - (lumaSW + lumaSE)),
+          ((lumaNW + lumaSW) - (lumaNE + lumaSE))
+        );
+        float dirReduce = max((lumaNW + lumaNE + lumaSW + lumaSE) * 0.03125, 1.0 / 128.0);
+        float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+        dir = clamp(dir * rcpDirMin, vec2(-6.0), vec2(6.0)) * resolution;
+
+        vec3 rgbA = 0.5 * (
+          texture2D(tDiffuse, vUv + dir * (1.0 / 3.0 - 0.5)).rgb +
+          texture2D(tDiffuse, vUv + dir * (2.0 / 3.0 - 0.5)).rgb
+        );
+        vec3 rgbB = rgbA * 0.5 + 0.25 * (
+          texture2D(tDiffuse, vUv + dir * -0.5).rgb +
+          texture2D(tDiffuse, vUv + dir * 0.5).rgb
+        );
+        float lumaB = luma(rgbB);
+        finalRgb = (lumaB < lumaMin || lumaB > lumaMax) ? rgbA : rgbB;
       }
-
-      vec2 dir = vec2(
-        -((lumaNW + lumaNE) - (lumaSW + lumaSE)),
-        ((lumaNW + lumaSW) - (lumaNE + lumaSE))
-      );
-      float dirReduce = max((lumaNW + lumaNE + lumaSW + lumaSE) * 0.03125, 1.0 / 128.0);
-      float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
-      dir = clamp(dir * rcpDirMin, vec2(-6.0), vec2(6.0)) * resolution;
-
-      vec3 rgbA = 0.5 * (
-        texture2D(tDiffuse, vUv + dir * (1.0 / 3.0 - 0.5)).rgb +
-        texture2D(tDiffuse, vUv + dir * (2.0 / 3.0 - 0.5)).rgb
-      );
-      vec3 rgbB = rgbA * 0.5 + 0.25 * (
-        texture2D(tDiffuse, vUv + dir * -0.5).rgb +
-        texture2D(tDiffuse, vUv + dir * 0.5).rgb
-      );
-      float lumaB = luma(rgbB);
-      vec3 finalRgb = (lumaB < lumaMin || lumaB > lumaMax) ? rgbA : rgbB;
-      gl_FragColor = vec4(finalRgb, 1.0);
-    }
-  `,
-};
-
-const GTA_GRADE_SHADER = {
-  uniforms: {
-    tDiffuse: { value: null },
-    uSaturation: { value: 1.14 },
-    uContrast: { value: 1.07 },
-    uWarmth: { value: 1.03 },
-    uVignette: { value: 0.14 },
-  },
-  vertexShader: /* glsl */`
-    varying vec2 vUv;
-    void main() {
-      vUv = uv;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `,
-  fragmentShader: /* glsl */`
-    uniform sampler2D tDiffuse;
-    uniform float uSaturation;
-    uniform float uContrast;
-    uniform float uWarmth;
-    uniform float uVignette;
-    varying vec2 vUv;
-
-    void main() {
-      vec4 texel = texture2D(tDiffuse, vUv);
-      vec3 col = texel.rgb;
-      float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      col = mix(vec3(lum), col, uSaturation);
-      col = (col - 0.5) * uContrast + 0.5;
-      col.r *= uWarmth;
-      col.b *= mix(1.0, 0.96, clamp(uWarmth - 1.0, 0.0, 1.0) * 10.0);
-      vec2 d = vUv - 0.5;
-      float vig = 1.0 - dot(d, d) * uVignette;
-      col *= clamp(vig, 0.72, 1.0);
-      gl_FragColor = vec4(clamp(col, 0.0, 1.0), texel.a);
+      if (!(finalRgb.r >= 0.0 && finalRgb.r <= 65000.0)) finalRgb.r = 0.0;
+      if (!(finalRgb.g >= 0.0 && finalRgb.g <= 65000.0)) finalRgb.g = 0.0;
+      if (!(finalRgb.b >= 0.0 && finalRgb.b <= 65000.0)) finalRgb.b = 0.0;
+      gl_FragColor = vec4(applyGrade(finalRgb), 1.0);
     }
   `,
 };
@@ -217,7 +197,7 @@ export class LightingEngine {
     this.scene = scene;
     this.renderer = renderer;
     this.sky = new SkyWeather(scene);
-    this.graphicsMode = options.graphicsMode || 'smooth';
+    this.graphicsMode = options.graphicsMode === 'smooth' ? 'smooth' : 'unified';
     this.hdriDayRT = null;
     this.hdriNightRT = null;
     this.hdriDayTex = null;
@@ -225,35 +205,57 @@ export class LightingEngine {
     this.lastHDRINight = null;
 
     this.composer = null;
-    this.aoPass = null;
-    this.ssaoPass = null;
     this.bloomPass = null;
     this.gradePass = null;
     this.fxaaPass = null;
-    this._shadowAccum = 0;
     this._wasInsideClub = false;
     this._lastSceneStats = { calls: 0, triangles: 0 };
     this._camera = null;
-    this._shadowInited = false;
-    this._lastShadowFocus = new THREE.Vector3(1e9, 1e9, 1e9);
     this._lastSunState = -1;
-    this._shadowIdleAccum = 0;
     this._perfFrameAccum = 0;
     this._perfFrameCount = 0;
     this._lowFpsFallback = false;
+    this._dprFastClamp = false;
+    this._movingCooldown = 0;
+    this._activeDpr = 1;
     this._emaFrameMs = 16.7;
     this._lastRenderMs = 0;
-    this._slowFrames = 0;
     this._verySlowFrames = 0;
-    this._fastFrames = 0;
-    this._autoDegradedAO = false;
     this._autoDegradedBloom = false;
+    this._precompiled = false;
 
     if (this.renderer) {
       this.configureRenderer();
       this.initHDRIEnvironment();
     }
     this.configureSoftSunShadows();
+  }
+
+  _getTargetPixelRatio() {
+    const raw = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1;
+    const cap = (this._dprFastClamp || this._lowFpsFallback) ? 1.0 : 1.25;
+    return Math.min(raw, cap);
+  }
+
+  _applyPixelRatioIfChanged() {
+    if (!this.renderer) return;
+    const dpr = this._getTargetPixelRatio();
+    if (Math.abs(dpr - this._activeDpr) <= 0.01) return;
+    this._activeDpr = dpr;
+    this.renderer.setPixelRatio(dpr);
+    const w = (typeof window !== 'undefined' && window.innerWidth) || 1280;
+    const h = (typeof window !== 'undefined' && window.innerHeight) || 720;
+    this.renderer.setSize(w, h);
+    if (this.composer) {
+      this.composer.setPixelRatio(dpr);
+      this.composer.setSize(w, h);
+    }
+    if (this.bloomPass) {
+      this.bloomPass.resolution.set(Math.max(256, Math.floor(w * 0.5)), Math.max(144, Math.floor(h * 0.5)));
+    }
+    if (this.fxaaPass) {
+      this.fxaaPass.material.uniforms.resolution.value.set(1 / (w * dpr), 1 / (h * dpr));
+    }
   }
 
   configureRenderer() {
@@ -263,19 +265,17 @@ export class LightingEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.autoUpdate = true;
     this.renderer.shadowMap.needsUpdate = true;
-    const dprCap = (this.graphicsMode === 'high' && !this._lowFpsFallback) ? 1.25 : 1.0;
-    this.renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, dprCap)
-    );
+    this._activeDpr = this._getTargetPixelRatio();
+    this.renderer.setPixelRatio(this._activeDpr);
   }
 
   configureSoftSunShadows() {
     const sun = this.sky.sunLight;
     if (!sun) return;
     sun.castShadow = true;
-    const targetRes = this.graphicsMode === 'high' ? 1536 : 1024;
+    const targetRes = this._lowFpsFallback ? 1024 : 2048;
     if (sun.shadow.mapSize.x !== targetRes || sun.shadow.mapSize.y !== targetRes) {
       sun.shadow.mapSize.set(targetRes, targetRes);
       if (sun.shadow.map) {
@@ -283,19 +283,19 @@ export class LightingEngine {
         sun.shadow.map = null;
       }
     }
-    sun.shadow.camera.near = 26;
-    sun.shadow.camera.far = 148;
-    const d = this.graphicsMode === 'high' ? 28 : 24;
+    sun.shadow.camera.near = 16;
+    sun.shadow.camera.far = 220;
+    const d = 75;
     sun.shadow.camera.left = -d;
     sun.shadow.camera.right = d;
     sun.shadow.camera.top = d;
     sun.shadow.camera.bottom = -d;
     sun.shadow.camera.updateProjectionMatrix();
-    sun.shadow.bias = -0.00018;
-    sun.shadow.normalBias = 0.013;
-    sun.shadow.radius = 1.45;
+    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.055;
+    sun.shadow.radius = 1.6;
     if (this.renderer?.shadowMap) {
-      this.renderer.shadowMap.autoUpdate = false;
+      this.renderer.shadowMap.autoUpdate = true;
       this.renderer.shadowMap.needsUpdate = true;
     }
   }
@@ -329,20 +329,16 @@ export class LightingEngine {
   setupPostProcessing(camera) {
     if (!this.renderer || !camera || typeof this.renderer.getContext !== 'function') return;
     this._camera = camera;
-    if (this.graphicsMode !== 'high') return;
+    if (this.graphicsMode === 'smooth') return;
     if (this.composer) return;
     const w = window.innerWidth || 1280;
     const h = window.innerHeight || 720;
-    const high = this.graphicsMode === 'high';
-    const dpr = (high && !this._lowFpsFallback) ? Math.min(window.devicePixelRatio || 1, 1.25) : 1;
-
-    const depthTexture = new THREE.DepthTexture(Math.floor(w * dpr), Math.floor(h * dpr), THREE.UnsignedInt248Type);
-    depthTexture.format = THREE.DepthStencilFormat;
+    const dpr = this._getTargetPixelRatio();
+    this._activeDpr = dpr;
 
     const rt = new THREE.WebGLRenderTarget(Math.floor(w * dpr), Math.floor(h * dpr), {
       type: THREE.HalfFloatType,
       depthBuffer: true,
-      depthTexture,
     });
     this.composer = new EffectComposer(this.renderer, rt);
     this.composer.setPixelRatio(dpr);
@@ -356,38 +352,11 @@ export class LightingEngine {
     };
     this.composer.addPass(mainRenderPass);
 
-    // Reuse main RenderPass depthTexture in GTAOPass at balanced 0.42x res + 4 samples for smooth low-end PC FPS!
-    const aoW = Math.max(256, Math.floor(w * 0.42));
-    const aoH = Math.max(144, Math.floor(h * 0.42));
-    this.aoPass = new GTAOPass(this.scene, camera, aoW, aoH);
-    this.aoPass.setGBuffer(depthTexture);
-    this.aoPass.updateGtaoMaterial({
-      radius: 0.72,
-      distanceExponent: 1.85,
-      thickness: 0.68,
-      distanceFallOff: 1.0,
-      scale: 1.25,
-      samples: 4,
-      screenSpaceRadius: false,
-    });
-    this.aoPass.updatePdMaterial({
-      lumaPhi: 10.0,
-      depthPhi: 2.2,
-      normalPhi: 3.6,
-      radius: 4.0,
-      radiusExponent: 2.0,
-      rings: 1,
-      samples: 4,
-    });
-    this.aoPass.blendIntensity = 0.54;
-    this.aoPass.enabled = high;
-    this.ssaoPass = this.aoPass;
-    this.composer.addPass(this.aoPass);
-    this.aoPass.setSize(aoW, aoH);
-
-    // Selective HDR Bloom: targets emissive lamps/neon/beacons without washing out daylight
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.22, 0.42, 1.66);
-    this.bloomPass.highPassUniforms.smoothWidth.value = 0.30;
+    // Unified fast Half-Res Selective HDR Bloom (threshold >= 0.90 isolates emissive lamps/neon/diyas/lasers only)
+    const bw = Math.max(256, Math.floor(w * 0.5));
+    const bh = Math.max(144, Math.floor(h * 0.5));
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(bw, bh), 0.18, 0.36, 1.65);
+    this.bloomPass.highPassUniforms.smoothWidth.value = 0.24;
     this.bloomPass.materialHighPassFilter.fragmentShader = /* glsl */`
       uniform sampler2D tDiffuse;
       uniform vec3 defaultColor;
@@ -397,6 +366,10 @@ export class LightingEngine {
       varying vec2 vUv;
       void main() {
         vec4 texel = texture2D(tDiffuse, vUv);
+        if (!(texel.r >= 0.0 && texel.r <= 65000.0)) texel.r = 0.0;
+        if (!(texel.g >= 0.0 && texel.g <= 65000.0)) texel.g = 0.0;
+        if (!(texel.b >= 0.0 && texel.b <= 65000.0)) texel.b = 0.0;
+        texel.rgb = clamp(texel.rgb, vec3(0.0), vec3(12.0));
         float lum = dot(texel.rgb, vec3(0.2126, 0.7152, 0.0722));
         float peak = max(texel.r, max(texel.g, texel.b)) * 0.72;
         float v = max(lum, peak);
@@ -405,66 +378,66 @@ export class LightingEngine {
       }
     `;
     this.bloomPass.materialHighPassFilter.needsUpdate = true;
-    this.bloomPass.enabled = high;
+    this.bloomPass.enabled = true;
     this.composer.addPass(this.bloomPass);
 
     this.composer.addPass(new OutputPass());
 
-    this.gradePass = new ShaderPass(GTA_GRADE_SHADER);
-    this.gradePass.material.uniforms.uSaturation.value = 1.12;
-    this.gradePass.material.uniforms.uContrast.value = 1.06;
-    this.gradePass.material.uniforms.uWarmth.value = 1.02;
-    this.gradePass.material.uniforms.uVignette.value = 0.12;
-    this.gradePass.enabled = high;
-    this.composer.addPass(this.gradePass);
-
-    this.fxaaPass = new ShaderPass(FXAA_CLEAN_SHADER);
-    this.fxaaPass.enabled = high;
+    this.fxaaPass = new ShaderPass(FXAA_GRADE_COMBINED_SHADER);
+    this.fxaaPass.enabled = true;
     this.fxaaPass.material.uniforms.resolution.value.set(1 / (w * dpr), 1 / (h * dpr));
+    this.gradePass = this.fxaaPass;
     this.composer.addPass(this.fxaaPass);
   }
 
+  precompile(camera = this._camera) {
+    if (!this.renderer || !camera || this._precompiled) return;
+    if (typeof this.renderer.compile !== 'function') return;
+    this._precompiled = true;
+    // Compile against the composer target when post-processing is active so Three.js
+    // compiles srgb-linear shaders instead of duplicating unused srgb canvas programs.
+    const useComposerTarget = this.graphicsMode !== 'smooth' && this.composer?.renderTarget1;
+    const prevRT = useComposerTarget && this.renderer.getRenderTarget ? this.renderer.getRenderTarget() : null;
+    if (useComposerTarget && this.renderer.setRenderTarget) {
+      this.renderer.setRenderTarget(this.composer.renderTarget1);
+    }
+    try { this.renderer.compile(this.scene, camera); } catch {}
+    if (useComposerTarget && this.renderer.setRenderTarget) {
+      this.renderer.setRenderTarget(prevRT);
+    }
+  }
+
   setGraphicsMode(mode) {
-    this.graphicsMode = mode === 'high' ? 'high' : 'smooth';
+    this.graphicsMode = mode === 'smooth' ? 'smooth' : 'unified';
     this._emaFrameMs = 16.7;
-    this._slowFrames = 0;
     this._verySlowFrames = 0;
-    this._fastFrames = 0;
-    this._autoDegradedAO = false;
     this._autoDegradedBloom = false;
     if (!this.renderer) return;
-    const high = this.graphicsMode === 'high';
-    if (high && !this.composer && this._camera) {
+    const postActive = this.graphicsMode !== 'smooth';
+    if (postActive && !this.composer && this._camera) {
       this.setupPostProcessing(this._camera);
     }
-    this.configureSoftSunShadows();
-    const dpr = (high && !this._lowFpsFallback) ? Math.min(window.devicePixelRatio || 1, 1.25) : 1;
-    this.renderer.setPixelRatio(dpr);
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.shadowMap.autoUpdate = false;
-    this.renderer.shadowMap.needsUpdate = true;
-    if (this.aoPass) this.aoPass.enabled = high;
-    if (this.bloomPass) this.bloomPass.enabled = high;
-    if (this.gradePass) this.gradePass.enabled = high;
-    if (this.fxaaPass) this.fxaaPass.enabled = high;
-    this.resize(window.innerWidth || 1280, window.innerHeight || 720);
+    this._activeDpr = this._getTargetPixelRatio();
+    this.renderer.setPixelRatio(this._activeDpr);
+    if (this.bloomPass) this.bloomPass.enabled = postActive;
+    if (this.fxaaPass) this.fxaaPass.enabled = postActive;
   }
 
   resize(width, height) {
     if (!this.renderer) return;
-    const pr = this.graphicsMode === 'high' ? Math.min(window.devicePixelRatio || 1, 1.25) : 1;
+    const pr = this._getTargetPixelRatio();
+    this._activeDpr = pr;
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(width, height);
     if (this.composer) {
       this.composer.setPixelRatio(pr);
       this.composer.setSize(width, height);
     }
-    if (this.aoPass) {
-      this.aoPass.setSize(Math.max(256, Math.floor(width * 0.42)), Math.max(144, Math.floor(height * 0.42)));
-    }
     if (this.bloomPass) {
-      this.bloomPass.resolution.set(width, height);
+      const bw = Math.max(256, Math.floor(width * 0.5));
+      const bh = Math.max(144, Math.floor(height * 0.5));
+      this.bloomPass.resolution.set(bw, bh);
+      if (typeof this.bloomPass.setSize === 'function') this.bloomPass.setSize(bw, bh);
     }
     if (this.fxaaPass) {
       this.fxaaPass.material.uniforms.resolution.value.set(1 / (width * pr), 1 / (height * pr));
@@ -475,7 +448,7 @@ export class LightingEngine {
     if (!this.renderer) {
       return { calls: 0, triangles: 0, programs: 0, geometries: 0, textures: 0 };
     }
-    const useCaptured = this.graphicsMode === 'high' && this.composer && this._lastSceneStats.calls > 0;
+    const useCaptured = this.graphicsMode !== 'smooth' && this.composer && this._lastSceneStats.calls > 0;
     return {
       calls: useCaptured ? this._lastSceneStats.calls : this.renderer.info.render.calls,
       triangles: useCaptured ? this._lastSceneStats.triangles : this.renderer.info.render.triangles,
@@ -486,42 +459,41 @@ export class LightingEngine {
   }
 
   getPostFXDebugState() {
+    const postActive = this.graphicsMode !== 'smooth' && Boolean(this.composer);
     return {
       graphicsMode: this.graphicsMode,
       composerReady: Boolean(this.composer),
-      pixelRatioCap: (this.graphicsMode === 'high' && !this._lowFpsFallback) ? Math.min(window.devicePixelRatio || 1, 1.25) : 1,
-      aaActive: this.graphicsMode === 'high'
+      pixelRatioCap: this._getTargetPixelRatio(),
+      aaActive: postActive
         ? Boolean(this.fxaaPass?.enabled)
         : Boolean(this.renderer?.getContextAttributes?.()?.antialias ?? true),
-      aoEnabled: Boolean(this.aoPass?.enabled),
-      aoType: 'GTAO',
-      aoBlendIntensity: this.aoPass ? Number(this.aoPass.blendIntensity.toFixed(2)) : 0,
-      bloomEnabled: Boolean(this.bloomPass?.enabled),
+      aoEnabled: false,
+      aoType: 'BakedContactAO',
+      aoBlendIntensity: 0,
+      bloomEnabled: Boolean(postActive && this.bloomPass?.enabled),
+      bloomHalfRes: Boolean(this.bloomPass),
       bloomThreshold: this.bloomPass ? Number(this.bloomPass.threshold.toFixed(2)) : 0,
       bloomStrength: this.bloomPass ? Number(this.bloomPass.strength.toFixed(2)) : 0,
-      fxaaEnabled: Boolean(this.fxaaPass?.enabled),
-      gradeEnabled: Boolean(this.gradePass?.enabled),
-      autoDegradedAO: this._autoDegradedAO,
+      fxaaEnabled: Boolean(postActive && this.fxaaPass?.enabled),
+      gradeEnabled: Boolean(postActive && this.fxaaPass?.enabled),
+      shadowMapSize: this.sky?.sunLight?.shadow?.mapSize?.x ?? 1024,
       autoDegradedBloom: this._autoDegradedBloom,
     };
   }
 
   _syncPostFXForLighting(isNight, underwater = false) {
-    if (this.aoPass) {
-      this.aoPass.blendIntensity = underwater ? 0.28 : isNight ? 0.44 : 0.54;
-    }
     if (this.bloomPass) {
-      this.bloomPass.threshold = underwater ? 1.85 : isNight ? 0.88 : 1.66;
-      this.bloomPass.strength = underwater ? 0.14 : isNight ? 0.52 : 0.22;
-      this.bloomPass.radius = isNight ? 0.55 : 0.42;
-      this.bloomPass.highPassUniforms.smoothWidth.value = isNight ? 0.22 : 0.30;
+      this.bloomPass.threshold = underwater ? 1.95 : isNight ? 1.18 : 1.65;
+      this.bloomPass.strength = underwater ? 0.12 : isNight ? 0.42 : 0.18;
+      this.bloomPass.radius = isNight ? 0.42 : 0.34;
+      this.bloomPass.highPassUniforms.smoothWidth.value = isNight ? 0.18 : 0.24;
     }
-    if (this.gradePass) {
-      const u = this.gradePass.material.uniforms;
-      u.uSaturation.value = underwater ? 1.08 : isNight ? 1.15 : 1.12;
-      u.uContrast.value = underwater ? 1.04 : isNight ? 1.02 : 1.06;
+    if (this.fxaaPass) {
+      const u = this.fxaaPass.material.uniforms;
+      u.uSaturation.value = underwater ? 1.06 : isNight ? 1.12 : 1.09;
+      u.uContrast.value = underwater ? 1.02 : isNight ? 1.02 : 1.04;
       u.uWarmth.value = isNight ? 1.00 : 1.02;
-      u.uVignette.value = isNight ? 0.13 : 0.12;
+      u.uVignette.value = isNight ? 0.11 : 0.10;
     }
   }
 
@@ -548,8 +520,20 @@ export class LightingEngine {
     this.sky.setAutoCycle(enabled);
   }
 
-  update(dt, playerPos, underwater = false, shadowOffset = null) {
+  update(dt, playerPos, underwater = false, shadowOffset = null, movingFast = false) {
     this.sky.update(dt, playerPos, underwater, shadowOffset);
+
+    if (movingFast) {
+      this._dprFastClamp = true;
+      this._movingCooldown = 2.5;
+      this._applyPixelRatioIfChanged();
+    } else if (this._movingCooldown > 0) {
+      this._movingCooldown -= dt;
+      if (this._movingCooldown <= 0) {
+        this._dprFastClamp = false;
+        this._applyPixelRatioIfChanged();
+      }
+    }
 
     const isNight = this.sky.isNight();
     if (this.hdriDayTex && this.hdriNightTex) {
@@ -575,39 +559,21 @@ export class LightingEngine {
             const avgDt = this._perfFrameAccum / this._perfFrameCount;
             this._perfFrameAccum = 0;
             this._perfFrameCount = 0;
-            if (!this._lowFpsFallback && avgDt > 0.036 && this.renderer?.setPixelRatio) {
+            if (!this._lowFpsFallback && avgDt > 0.036) {
               this._lowFpsFallback = true;
-              this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.0));
+              this._applyPixelRatioIfChanged();
+              this.configureSoftSunShadows();
             }
           }
         }
-        const px = playerPos ? playerPos.x : 0;
-        const py = playerPos ? playerPos.y : 0;
-        const pz = playerPos ? playerPos.z : 0;
-        const dx = px - this._lastShadowFocus.x;
-        const dy = py - this._lastShadowFocus.y;
-        const dz = pz - this._lastShadowFocus.z;
-        const movedEnough = (dx * dx + dz * dz) >= 1.2 * 1.2 || Math.abs(dy) >= 0.7;
-        const sunState = this.sky?.isNight?.() ? 1 : 0;
-        const sunChanged = sunState !== this._lastSunState;
-
-        if (!this._shadowInited || dt === 0 || (this._wasInsideClub && !insideClub) || sunChanged) {
+        const sun = this.sky?.sunLight;
+        this.renderer.shadowMap.autoUpdate = true;
+        if (sun) {
+          sun.castShadow = !insideClub && sunActive;
+        }
+        if ((this._wasInsideClub && !insideClub) || this.sky?.isNight?.() !== Boolean(this._lastSunState === 1)) {
+          this._lastSunState = this.sky?.isNight?.() ? 1 : 0;
           this.renderer.shadowMap.needsUpdate = true;
-          this._shadowInited = true;
-          this._shadowAccum = 0;
-          this._shadowIdleAccum = 0;
-          this._lastShadowFocus.set(px, py, pz);
-          this._lastSunState = sunState;
-        } else if (!insideClub && sunActive) {
-          const shadowInterval = this.graphicsMode === 'high' ? 0.08 : 0.16;
-          this._shadowAccum += dt;
-          this._shadowIdleAccum += dt;
-          if ((movedEnough && this._shadowAccum >= shadowInterval) || this._shadowIdleAccum >= 2.4) {
-            this._shadowAccum = 0;
-            this._shadowIdleAccum = 0;
-            this._lastShadowFocus.set(px, py, pz);
-            this.renderer.shadowMap.needsUpdate = true;
-          }
         }
         this._wasInsideClub = insideClub;
       }
@@ -621,22 +587,7 @@ export class LightingEngine {
       const frameMs = now - this._lastRenderMs;
       if (frameMs > 0 && frameMs < 250) {
         this._emaFrameMs = this._emaFrameMs * 0.9 + frameMs * 0.1;
-        if (this.graphicsMode === 'high' && this.composer) {
-          if (this._emaFrameMs > 42) {
-            this._slowFrames++;
-            this._fastFrames = 0;
-            if (this._slowFrames >= 36 && this.aoPass && this.aoPass.enabled) {
-              this.aoPass.enabled = false;
-              this._autoDegradedAO = true;
-            }
-          } else if (this._emaFrameMs < 24) {
-            this._slowFrames = 0;
-            this._fastFrames++;
-            if (this._fastFrames >= 90 && this._autoDegradedAO && this.aoPass) {
-              this.aoPass.enabled = true;
-              this._autoDegradedAO = false;
-            }
-          }
+        if (this.graphicsMode !== 'smooth' && this.composer) {
           if (this._emaFrameMs > 68) {
             this._verySlowFrames++;
             if (this._verySlowFrames >= 48 && this.bloomPass && this.bloomPass.enabled) {
@@ -653,7 +604,7 @@ export class LightingEngine {
     }
     this._lastRenderMs = now;
 
-    if (this.graphicsMode === 'high' && this.composer) {
+    if (this.graphicsMode !== 'smooth' && this.composer) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, camera);
