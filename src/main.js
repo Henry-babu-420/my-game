@@ -191,6 +191,7 @@ class ChandilGame {
     this.physics = new PlayerPhysics(this);
     this.f1Race = new F1RaceManager(this);
     this.voice = new VoiceChatManager(this);
+    this.mp.onIncomingMediaCall = (call) => this.voice?.handleIncomingPeerCall?.(call);
     this.voice.onStateChange = (st) => {
       this.hud.updateVoiceHUD(st);
       this._refreshRoomRosterUI();
@@ -552,9 +553,21 @@ class ChandilGame {
 
   _syncVoicePeers() {
     if (!this.voice) return;
-    if (this.playMode === 'solo' || !this.mp?.connected) {
+    if (this.playMode === 'solo') {
       this.voice.closeAllPeers();
-      this.hud.updateVoiceHUD({ visible: false, micEnabled: false, speakerEnabled: this.voice.speakerEnabled, localSpeaking: false });
+      this.hud.updateVoiceHUD({ visible: false, micEnabled: false, micBlocked: false, speakerEnabled: this.voice.speakerEnabled, localSpeaking: false });
+      this._refreshRoomRosterUI();
+      return;
+    }
+    if (!this.mp?.connected) {
+      this.voice.closeAllPeers();
+      this.hud.updateVoiceHUD({
+        visible: true,
+        micEnabled: !!this.voice.micEnabled,
+        micBlocked: !!this.voice.micBlocked,
+        speakerEnabled: !!this.voice.speakerEnabled,
+        localSpeaking: !!this.voice.localSpeaking,
+      });
       this._refreshRoomRosterUI();
       return;
     }
@@ -667,6 +680,7 @@ class ChandilGame {
     if (this.started) return;
     this.sound.init();
     this.sound.warmUpSpeech();
+    this.voice?.unlockFromGesture?.();
     this.sound.setDJTrackChangeListener((track, idx) => {
       this.map.djClub?.setDJTrackTitle(track.number, track.title);
       if (this._activeDJVenue === 'club') this.hud.updateDJMenuActive(idx, this.sound.djPlaylist);
@@ -3474,7 +3488,7 @@ class ChandilGame {
 
     const speedFovGain = (this.player.vehicle && vehType !== 'plane' && vehType !== 'jet' && vehType !== 'heli')
       ? (isF1Veh
-          ? (THREE.MathUtils.clamp((vehSpd - 14) / 72, 0, 1) * (f1Mode === 'tcam' ? 9.0 : 11.0) + vehBoost * (f1Mode === 'tcam' ? 3.2 : 4.2) + ((this.player.vehicle.fovKickTimer > 0) ? 1.4 : 0))
+          ? (THREE.MathUtils.clamp((vehSpd - 14) / 122, 0, 1) * (f1Mode === 'tcam' ? 12.0 : 15.0) + vehBoost * (f1Mode === 'tcam' ? 3.2 : 4.2) + ((this.player.vehicle.fovKickTimer > 0) ? 1.8 : 0))
           : (THREE.MathUtils.clamp((vehSpd - 14) / 76, 0, 1) * 9.5 + vehBoost * 5.0))
       : 0;
     const baseVehFov = isF1Veh ? (f1Mode === 'tcam' ? 64 : f1Mode === 'wide' ? 60 : 58) : 62;
@@ -3501,10 +3515,10 @@ class ChandilGame {
     if (this.player.vehicle && vehType !== 'plane' && vehType !== 'jet' && vehType !== 'heli') {
       const offRd = this.map?.isOnDrivableSurface && !this.map.isOnDrivableSurface(this.player.vehicle.group.position.x, this.player.vehicle.group.position.z);
       if (vehSpd > 44.4 || (offRd && vehSpd > 16)) {
-        const spdVibScale = isF1Veh ? THREE.MathUtils.clamp((vehSpd - 44.4) / 42, 0.25, 1.0) : 1.0;
-        const vibAmp = (offRd ? 0.013 : (isF1Veh ? 0.0075 : 0.009)) * spdVibScale;
-        const vt = performance.now() * 0.058;
-        this._camTarget.x += Math.sin(vt * 1.13) * vibAmp * 0.55;
+        const spdVibScale = isF1Veh ? THREE.MathUtils.clamp((vehSpd - 44.4) / 86, 0.25, 1.85) : 1.0;
+        const vibAmp = (offRd ? 0.013 : (isF1Veh ? 0.011 : 0.009)) * spdVibScale;
+        const vt = performance.now() * 0.062;
+        this._camTarget.x += Math.sin(vt * 1.13) * vibAmp * 0.65;
         this._camTarget.y += Math.cos(vt) * vibAmp;
       }
     }
@@ -3750,7 +3764,7 @@ class ChandilGame {
       vrz: vehIdx >= 0 ? Number(this.player.vehicle.group.rotation.z.toFixed(3)) : 0,
       vspd: vehIdx >= 0 ? Number(this.player.vehicle.speed.toFixed(1)) : 0,
       vsiren: vehIdx >= 0 ? !!this.player.vehicle.sirenOn : false,
-      vboost: vehIdx >= 0 ? !!(this.player.vehicle.isBoosting || this.player.vehicle.autoPopActiveTimer > 0) : false,
+      vboost: vehIdx >= 0 ? !!(this.player.vehicle.isBoosting || this.player.vehicle.padBoostTimer > 0 || this.player.vehicle.autoPopActiveTimer > 0) : false,
       vsteer: vehIdx >= 0 ? Number((this.player.vehicle.audioFlags?.steer || 0).toFixed(2)) : 0,
       vbrk: vehIdx >= 0 ? !!this.player.vehicle.audioFlags?.braking : false,
       vhp: vehIdx >= 0 ? Math.round(this.player.vehicle.hp) : 0,

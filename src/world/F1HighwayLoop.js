@@ -158,6 +158,68 @@ export function createSeamlessHighwayMaterialSet(isF1 = false) {
   });
 }
 
+function makeBoostPadChevronTex() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 128, 256);
+    const bg = ctx.createLinearGradient(0, 256, 0, 0);
+    bg.addColorStop(0.0, 'rgba(6, 182, 212, 0.16)');
+    bg.addColorStop(0.5, 'rgba(14, 165, 233, 0.34)');
+    bg.addColorStop(1.0, 'rgba(249, 115, 22, 0.22)');
+    ctx.fillStyle = bg;
+    ctx.fillRect(8, 6, 112, 244);
+
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.85)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(10, 8, 108, 240);
+
+    // 3 sharp directional chevrons pointing forward (+Z / +Y canvas inverted -> draw tip at top!)
+    const cols = ['#38bdf8', '#7dd3fc', '#fb923c'];
+    for (let k = 0; k < 3; k++) {
+      const cy = 196 - k * 66;
+      ctx.strokeStyle = cols[k];
+      ctx.lineWidth = 14;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(26, cy + 28);
+      ctx.lineTo(64, cy - 12);
+      ctx.lineTo(102, cy + 28);
+      ctx.stroke();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeDRSMarkerTex() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 128, 128);
+    ctx.strokeStyle = '#f97316';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(8, 8, 112, 112);
+    ctx.fillStyle = '#fef08a';
+    ctx.font = 'bold 34px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('DRS', 64, 52);
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = 'bold 18px Arial, sans-serif';
+    ctx.fillText('500 KM/H', 64, 90);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function buildRibbonGeo(pts, width, texRepeatPerMeter = 1 / 20, closed = false, yOff = 0.03) {
   const n = pts.length;
   const positions = new Float32Array(n * 2 * 3);
@@ -1200,6 +1262,92 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     return { x: gx, y: gy, z: gz, yaw: Math.atan2(tang.x, tang.z), u };
   };
 
+  // Straight-Road Glowing Boost Pads & High-Risk DRS Dare Zones (2 low-draw-call InstancedMeshes!)
+  const boostPadSpecs = [
+    { name: 'East Straight S/F', x: 520, z: -105, lateral: 0.0, isDare: false },
+    { name: 'East Trap DRS Dare', x: 520, z: -30, lateral: 4.2, isDare: true },
+    { name: 'East Tunnel Exit', x: 520, z: 230, lateral: -3.6, isDare: false },
+    { name: 'South Valley Straight', x: 200, z: 465, lateral: 0.0, isDare: false },
+    { name: 'South Ridge DRS Dare', x: -230, z: 465, lateral: -4.2, isDare: true },
+    { name: 'West Canyon Straight', x: -635, z: 205, lateral: 3.4, isDare: false },
+    { name: 'West Dam Straight', x: -635, z: -35, lateral: 0.0, isDare: false },
+    { name: 'NW Hairpin DRS Dare', x: -635, z: -435, lateral: -4.2, isDare: true },
+    { name: 'North Dam Straight', x: -95, z: -675, lateral: 0.0, isDare: false },
+    { name: 'NE Chicane DRS Dare', x: 335, z: -675, lateral: 4.2, isDare: true },
+  ];
+  const boostPads = boostPadSpecs.map((spec, idx) => {
+    const u = findClosestLoopU(spec.x, spec.z);
+    const pose = getPoseAtU(u, spec.lateral);
+    return {
+      idx,
+      name: spec.name,
+      isDare: spec.isDare,
+      x: pose.x,
+      y: pose.y,
+      z: pose.z,
+      yaw: pose.yaw,
+      u: pose.u,
+      radius: 4.2,
+    };
+  });
+
+  const padTex = makeBoostPadChevronTex();
+  const padGeo = new THREE.PlaneGeometry(4.4, 9.2);
+  padGeo.rotateX(-Math.PI / 2);
+  const padMat = new THREE.MeshBasicMaterial({
+    map: padTex,
+    transparent: true,
+    opacity: 0.92,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const padInst = new THREE.InstancedMesh(padGeo, padMat, boostPads.length);
+  padInst.userData.noSSAO = true;
+  const darePads = boostPads.filter((p) => p.isDare);
+  const padDummy = new THREE.Object3D();
+  for (let i = 0; i < boostPads.length; i++) {
+    const bp = boostPads[i];
+    padDummy.position.set(bp.x, bp.y + 0.038, bp.z);
+    padDummy.rotation.set(0, bp.yaw + Math.PI, 0);
+    padDummy.scale.set(1, 1, 1);
+    padDummy.updateMatrix();
+    padInst.setMatrixAt(i, padDummy.matrix);
+  }
+  padInst.instanceMatrix.needsUpdate = true;
+  padInst.computeBoundingSphere();
+  scene.add(padInst);
+
+  if (darePads.length) {
+    const drsTex = makeDRSMarkerTex();
+    const drsGeo = new THREE.PlaneGeometry(4.6, 4.6);
+    drsGeo.rotateX(-Math.PI / 2);
+    const drsMat = new THREE.MeshBasicMaterial({
+      map: drsTex,
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const drsInst = new THREE.InstancedMesh(drsGeo, drsMat, darePads.length);
+    drsInst.userData.noSSAO = true;
+    for (let i = 0; i < darePads.length; i++) {
+      const dp = darePads[i];
+      const backPose = getPoseAtU(dp.u - 16.0 / loopLen, dp.isDare ? (dp.idx === 1 || dp.idx === 9 ? 4.2 : -4.2) : 0);
+      padDummy.position.set(backPose.x, backPose.y + 0.036, backPose.z);
+      padDummy.rotation.set(0, backPose.yaw + Math.PI, 0);
+      padDummy.updateMatrix();
+      drsInst.setMatrixAt(i, padDummy.matrix);
+    }
+    drsInst.instanceMatrix.needsUpdate = true;
+    drsInst.computeBoundingSphere();
+    scene.add(drsInst);
+  }
+
   return {
     loopSegs,
     westConnSegs,
@@ -1208,8 +1356,39 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     placementObstacles,
     checkpoints,
     speedTrap,
+    boostPads,
     loopLength: loopLen,
     sfU,
+    updateBoostPadGlow(nowSec = performance.now() * 0.001) {
+      padMat.opacity = 0.78 + Math.sin(nowSec * 6.0) * 0.16;
+    },
+    checkBoostPadHit(veh, nowMs = performance.now(), catchUpExtraSec = 0, hud = null, sound = null) {
+      if (!veh || veh.type !== 'f1' || veh.destroyed) return null;
+      if (!veh._padCooldowns) veh._padCooldowns = new Float64Array(boostPads.length);
+      const px = veh.group.position.x;
+      const py = veh.group.position.y;
+      const pz = veh.group.position.z;
+      for (let i = 0; i < boostPads.length; i++) {
+        if (nowMs < veh._padCooldowns[i]) continue;
+        const bp = boostPads[i];
+        if (Math.abs(py - bp.y) > 2.4) continue;
+        if (Math.hypot(px - bp.x, pz - bp.z) <= bp.radius) {
+          veh._padCooldowns[i] = nowMs + 4000; // 4.0s per-pad cooldown per car
+          const baseDur = bp.isDare ? 3.2 : 2.6;
+          veh.padBoostTimer = Math.max(veh.padBoostTimer || 0, baseDur + catchUpExtraSec);
+          veh.boostMeter = Math.min(100, (veh.boostMeter || 0) + 35);
+          veh.fovKickTimer = Math.max(veh.fovKickTimer || 0, 0.35);
+          sound?.f1Audio?.triggerBoostWhoomp?.();
+          if (hud) {
+            hud.toast(bp.isDare
+              ? `🔥 DRS DARE ZONE (${bp.name})! +35% Nitro • 500 km/h Surge!`
+              : `⚡ BOOST PAD (${bp.name})! +35% Nitro`, 2100);
+          }
+          return bp;
+        }
+      }
+      return null;
+    },
     getGridPose(slotIndex = 0) {
       const row = Math.floor(slotIndex / 2);
       const isRight = slotIndex % 2 === 1;
@@ -1316,6 +1495,8 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
         elapsedMs: nowMs - lapState.lapStartMs,
         bestMs: bestLapMs,
         topKmh: lapState.lastTrapKmh || lapState.topKmh,
+        pos: vehicle?.f1LoopRank || 0,
+        total: vehicle?.f1LoopCount || 0,
       } : null);
     },
     getCorridorClearance(x, z) {

@@ -52,6 +52,7 @@ export class MultiplayerManager {
     this.connected = false;
     this.onStatusChange = null;
     this.onMessage = null;
+    this.onIncomingMediaCall = null;
     this.sendTimer = 0;
     this.relayTimer = 0;
     this.sendSeq = 0;
@@ -196,6 +197,14 @@ export class MultiplayerManager {
         this._attachHostReliableChannel(conn);
       });
 
+      this.peer.on('call', (call) => {
+        if (this.onIncomingMediaCall) {
+          this.onIncomingMediaCall(call);
+        } else {
+          try { call.answer(); } catch (_) {}
+        }
+      });
+
       this.peer.on('disconnected', () => {
         if (this._destroyed) return;
         this.emitStatus('waiting', 'Signaling reconnecting...');
@@ -216,6 +225,14 @@ export class MultiplayerManager {
 
       this.peer.on('open', () => {
         this._dialHost(hostId);
+      });
+
+      this.peer.on('call', (call) => {
+        if (this.onIncomingMediaCall) {
+          this.onIncomingMediaCall(call);
+        } else {
+          try { call.answer(); } catch (_) {}
+        }
       });
 
       this.peer.on('disconnected', () => {

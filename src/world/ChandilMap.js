@@ -5271,6 +5271,9 @@ export class ChandilMap {
     if (this.amusementPark) {
       this.amusementPark.update(dt, playerPos, sound, hud, particles, syncedTimeSec);
     }
+    if (this.f1Loop) {
+      this.f1Loop.updateBoostPadGlow?.(t);
+    }
     if (this.skyWeather && typeof this.skyWeather.setZoneLights === 'function') {
       const zoneLights = this.djClub?.getZoneLights?.(playerPos) || this.ramMandir?.getZoneLights?.(playerPos) || this.waterPark?.getZoneLights?.(playerPos) || this.amusementPark?.getZoneLights?.(playerPos) || null;
       this.skyWeather.setZoneLights(zoneLights);

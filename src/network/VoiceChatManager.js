@@ -4,11 +4,13 @@ export class VoiceChatManager {
   constructor(game) {
     this.game = game;
     this.micEnabled = false;
+    this.micBlocked = false;
     this.speakerEnabled = true;
     this.localSpeaking = false;
+    this.anyRemoteSpeaking = false;
 
     this.localStream = null;
-    this.peers = new Map(); // remotePeerId -> { pc, audioEl, stream, polite, makingOffer, ignoreOffer, remoteMicOn, remoteSpeaking }
+    this.peers = new Map(); // remotePeerId -> { peerId, pc, audioTransceiver, mediaCall, audioEl, stream, polite, makingOffer, needsOffer, ignoreOffer, remoteMicOn, remoteSpeaking, rAnalyser, rSource, rData }
     this._pendingAutoplayEls = new Set();
     this._autoplayBound = false;
 
@@ -30,61 +32,107 @@ export class VoiceChatManager {
     return this.game?.mp?.roomCode || '';
   }
 
+  // Visible whenever user is hosting or joining a multiplayer room (even while waiting for teammates)
   isRoomActive() {
     const mp = this.game?.mp;
-    return !!(mp && mp.mode !== 'solo' && (mp.connected || mp.getPeerCount() >= 2));
+    return !!(mp && mp.mode !== 'solo');
   }
 
   _emitState() {
     if (!this.onStateChange) return;
     const peerStates = {};
+    let remoteTalking = false;
     for (const [pid, entry] of this.peers.entries()) {
+      const spk = !!entry.remoteSpeaking;
+      if (spk) remoteTalking = true;
       peerStates[pid] = {
         micOn: !!entry.remoteMicOn,
-        speaking: !!entry.remoteSpeaking,
+        speaking: spk,
       };
     }
+    this.anyRemoteSpeaking = remoteTalking;
+    this.game?.sound?.setVoiceDucking?.(this.localSpeaking || remoteTalking);
+
     this.onStateChange({
       visible: this.isRoomActive(),
       micEnabled: this.micEnabled,
+      micBlocked: this.micBlocked,
       speakerEnabled: this.speakerEnabled,
       localSpeaking: this.localSpeaking,
+      anyRemoteSpeaking: remoteTalking,
       peerStates,
     });
   }
 
+  // Must be called inside direct user click gestures (ENTER CHANDIL, Mic, Speaker) to satisfy browser autoplay policies
+  unlockFromGesture() {
+    try {
+      this.game?.sound?.init?.();
+      this.game?.sound?.resumeIfNeeded?.();
+    } catch { /* ignore */ }
+    if (this._meterCtx && this._meterCtx.state === 'suspended') {
+      this._meterCtx.resume().catch(() => {});
+    }
+    for (const entry of this.peers.values()) {
+      if (entry.audioEl) {
+        entry.audioEl.muted = !this.speakerEnabled;
+        entry.audioEl.volume = 1.0;
+        const p = entry.audioEl.play?.();
+        if (p && typeof p.catch === 'function') {
+          p.catch(() => {
+            this._pendingAutoplayEls.add(entry.audioEl);
+            this._bindAutoplayRetry();
+          });
+        }
+      }
+    }
+  }
+
   async toggleMic() {
+    this.unlockFromGesture();
     if (!this.isRoomActive()) {
       this.game?.hud?.toast('Join or host a room to use voice chat.');
       return;
     }
     if (!this.micEnabled) {
       const ok = await this._ensureLocalMic();
-      if (!ok) return;
+      if (!ok) {
+        this._emitState();
+        return;
+      }
+      this.micBlocked = false;
       this.micEnabled = true;
       this._setLocalTracksEnabled(true);
       this._attachLocalTracksToAllPeers();
-      this.game?.hud?.toast('🎤 Mic On', 1600);
+      this.game?.hud?.toast('🎤 Mic ON', 1600);
     } else {
       this.micEnabled = false;
       this.localSpeaking = false;
       this._setLocalTracksEnabled(false);
-      this.game?.hud?.toast('🎤 Mic Muted', 1600);
+      this.game?.hud?.toast('🎤 Mic OFF', 1600);
     }
     this._broadcastMuteState();
     this._emitState();
   }
 
   toggleSpeaker() {
+    this.unlockFromGesture();
     if (!this.isRoomActive()) {
       this.game?.hud?.toast('Join or host a room to use voice chat.');
       return;
     }
     this.speakerEnabled = !this.speakerEnabled;
     for (const entry of this.peers.values()) {
-      if (entry.audioEl) entry.audioEl.muted = !this.speakerEnabled;
+      if (entry.audioEl) {
+        entry.audioEl.muted = !this.speakerEnabled;
+        entry.audioEl.volume = 1.0;
+        if (this.speakerEnabled) {
+          const p = entry.audioEl.play?.();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        }
+      }
     }
-    this.game?.hud?.toast(this.speakerEnabled ? '🔊 Voice Speaker On' : '🔇 Voice Speaker Muted', 1600);
+    this.game?.hud?.toast(this.speakerEnabled ? '🔊 Speaker ON' : '🔇 Speaker Muted', 1600);
     this._emitState();
   }
 
@@ -93,12 +141,14 @@ export class VoiceChatManager {
     const host = typeof window !== 'undefined' ? window.location?.hostname : '';
     const isLocal = host === 'localhost' || host === '127.0.0.1';
     if (typeof window !== 'undefined' && !window.isSecureContext && !isLocal) {
-      this.game?.hud?.toast('Voice needs HTTPS (secure origin).', 3200);
+      this.micBlocked = true;
+      this.game?.hud?.toast('Mic blocked — allow Microphone or use HTTPS/localhost.', 3600);
       return false;
     }
     const md = typeof navigator !== 'undefined' ? navigator.mediaDevices : null;
     if (!md?.getUserMedia) {
-      this.game?.hud?.toast('Microphone not supported in this browser.', 3000);
+      this.micBlocked = true;
+      this.game?.hud?.toast('Mic blocked — Microphone API unavailable in this browser.', 3400);
       return false;
     }
     try {
@@ -111,31 +161,64 @@ export class VoiceChatManager {
         video: false,
       });
       this.localStream = stream;
+      this.micBlocked = false;
       this._setupLocalMeter(stream);
       return true;
     } catch (err) {
+      this.micBlocked = true;
       const name = err?.name || '';
       if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
-        this.game?.hud?.toast('Mic permission blocked — allow mic access to talk.', 3400);
+        this.game?.hud?.toast('Mic blocked — allow Microphone or use HTTPS/localhost.', 3600);
       } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-        this.game?.hud?.toast('No microphone device found.', 3000);
+        this.game?.hud?.toast('Mic blocked — no microphone device found.', 3200);
       } else {
-        this.game?.hud?.toast(`Could not open mic (${name || 'error'}).`, 3000);
+        this.game?.hud?.toast(`Mic blocked (${name || 'permission error'}).`, 3200);
       }
       return false;
     }
   }
 
+  _ensureMeterCtx() {
+    if (this._meterCtx) {
+      if (this._meterCtx.state === 'suspended') {
+        this._meterCtx.resume().catch(() => {});
+      }
+      return this._meterCtx;
+    }
+    try {
+      const AudioCtx = typeof window !== 'undefined' ? (window.AudioContext || window.webkitAudioContext) : null;
+      if (!AudioCtx) return null;
+      this._meterCtx = new AudioCtx();
+      return this._meterCtx;
+    } catch {
+      return null;
+    }
+  }
+
   _setupLocalMeter(stream) {
     try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-      this._meterCtx = new AudioCtx();
-      this._meterAnalyser = this._meterCtx.createAnalyser();
+      const ctx = this._ensureMeterCtx();
+      if (!ctx) return;
+      this._meterAnalyser = ctx.createAnalyser();
       this._meterAnalyser.fftSize = 256;
-      this._meterSource = this._meterCtx.createMediaStreamSource(stream);
+      this._meterSource = ctx.createMediaStreamSource(stream);
       this._meterSource.connect(this._meterAnalyser);
       this._meterData = new Uint8Array(this._meterAnalyser.frequencyBinCount);
+    } catch { /* meter optional */ }
+  }
+
+  _setupRemoteMeter(entry, stream) {
+    try {
+      if (!stream || entry.rAnalyser) return;
+      const ctx = this._ensureMeterCtx();
+      if (!ctx) return;
+      const src = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 128;
+      src.connect(analyser);
+      entry.rSource = src;
+      entry.rAnalyser = analyser;
+      entry.rData = new Uint8Array(analyser.frequencyBinCount);
     } catch { /* meter optional */ }
   }
 
@@ -149,22 +232,97 @@ export class VoiceChatManager {
 
   _attachLocalTracksToAllPeers() {
     if (!this.localStream) return;
-    const tracks = this.localStream.getAudioTracks();
+    const track = this.localStream.getAudioTracks()[0];
+    if (!track) return;
     for (const entry of this.peers.values()) {
       const pc = entry.pc;
       if (!pc) continue;
-      const senders = pc.getSenders();
-      let added = false;
-      for (const track of tracks) {
+      if (entry.audioTransceiver?.sender?.replaceTrack) {
+        entry.audioTransceiver.sender.replaceTrack(track).then(() => {
+          if (entry.audioTransceiver.direction !== 'sendrecv') {
+            entry.audioTransceiver.direction = 'sendrecv';
+          }
+          if (pc.signalingState === 'stable') this._triggerOffer(entry).catch(() => {});
+          else entry.needsOffer = true;
+        }).catch(() => {});
+      } else {
+        const senders = pc.getSenders();
         if (!senders.some((s) => s.track === track)) {
           try {
             pc.addTrack(track, this.localStream);
-            added = true;
+            if (pc.signalingState === 'stable') this._triggerOffer(entry).catch(() => {});
+            else entry.needsOffer = true;
           } catch { /* ignore */ }
         }
       }
-      if (added) {
-        this._triggerOffer(entry).catch(() => {});
+      // Also push stream via PeerJS MediaConnection if peer has a direct PeerJS ID (non-'host' or hostPeerId)
+      this._tryStartPeerJSMediaCall(entry);
+    }
+  }
+
+  _resolvePeerJSId(remotePeerId) {
+    if (remotePeerId === 'host') return this.game?.mp?.hostPeerId || null;
+    return remotePeerId;
+  }
+
+  _tryStartPeerJSMediaCall(entry) {
+    const mp = this.game?.mp;
+    if (!mp?.peer || mp.peer.destroyed || !this.localStream || !entry || entry.mediaCall) return;
+    const targetPeerJSId = this._resolvePeerJSId(entry.peerId);
+    if (!targetPeerJSId || targetPeerJSId === mp.peer.id) return;
+    // Impolite side initiates PeerJS media call when mic is live so no duplicate calls happen
+    if (entry.polite) return;
+    try {
+      const call = mp.peer.call(targetPeerJSId, this.localStream, {
+        metadata: { fromPeerId: this.getMyPeerId(), roomId: this.getRoomId() },
+      });
+      if (call) this._bindMediaCall(entry, call);
+    } catch { /* WebRTC DataChannel signaling path remains active */ }
+  }
+
+  // Always answer incoming PeerJS media calls — even when local mic is OFF/blocked — so player hears everyone!
+  handleIncomingPeerCall(call) {
+    if (!call || this._destroyed) return;
+    try {
+      if (this.localStream) call.answer(this.localStream);
+      else call.answer();
+    } catch { /* ignore */ }
+    const fromPid = call.metadata?.fromPeerId || (call.peer === this.game?.mp?.hostPeerId ? 'host' : call.peer);
+    if (!fromPid) return;
+    const entry = this.peers.get(fromPid) || this.connectPeer(fromPid);
+    if (entry) this._bindMediaCall(entry, call);
+  }
+
+  _bindMediaCall(entry, call) {
+    if (entry.mediaCall && entry.mediaCall !== call) {
+      try { entry.mediaCall.close(); } catch { /* ignore */ }
+    }
+    entry.mediaCall = call;
+    call.on('stream', (remoteStream) => {
+      this._attachRemoteStream(entry, remoteStream);
+    });
+    call.on('close', () => {
+      if (entry.mediaCall === call) entry.mediaCall = null;
+    });
+    call.on('error', () => {
+      if (entry.mediaCall === call) entry.mediaCall = null;
+    });
+  }
+
+  _attachRemoteStream(entry, stream) {
+    if (!entry || !stream) return;
+    entry.stream = stream;
+    this._setupRemoteMeter(entry, stream);
+    if (entry.audioEl) {
+      entry.audioEl.srcObject = stream;
+      entry.audioEl.muted = !this.speakerEnabled;
+      entry.audioEl.volume = 1.0;
+      const playRes = entry.audioEl.play?.();
+      if (playRes && typeof playRes.catch === 'function') {
+        playRes.catch(() => {
+          this._pendingAutoplayEls.add(entry.audioEl);
+          this._bindAutoplayRetry();
+        });
       }
     }
   }
@@ -196,7 +354,12 @@ export class VoiceChatManager {
 
   syncPeers(remotePeerIds = []) {
     const mp = this.game?.mp;
-    if (!mp || mp.mode === 'solo' || !mp.connected) {
+    if (!mp || mp.mode === 'solo') {
+      if (this.peers.size > 0) this.closeAllPeers();
+      this._emitState();
+      return;
+    }
+    if (!mp.connected) {
       if (this.peers.size > 0) this.closeAllPeers();
       this._emitState();
       return;
@@ -217,7 +380,6 @@ export class VoiceChatManager {
     if (typeof RTCPeerConnection === 'undefined') return null;
 
     const myId = this.getMyPeerId();
-    // Deterministic glare-safe polite/impolite rule based on lexicographic peer ID
     const polite = myId > remotePeerId;
     const pc = new RTCPeerConnection({ iceServers: getSharedIceServers() });
 
@@ -226,33 +388,42 @@ export class VoiceChatManager {
       audioEl.autoplay = true;
       audioEl.playsInline = true;
       audioEl.muted = !this.speakerEnabled;
+      audioEl.volume = 1.0;
       audioEl.style.display = 'none';
       document.body?.appendChild(audioEl);
+    }
+
+    let audioTransceiver = null;
+    const localTrack = this.localStream?.getAudioTracks?.()?.[0] || null;
+    try {
+      audioTransceiver = pc.addTransceiver(localTrack || 'audio', {
+        direction: 'sendrecv',
+        streams: this.localStream ? [this.localStream] : undefined,
+      });
+    } catch {
+      if (localTrack && this.localStream) {
+        try { pc.addTrack(localTrack, this.localStream); } catch { /* ignore */ }
+      }
     }
 
     const entry = {
       peerId: remotePeerId,
       pc,
+      audioTransceiver,
+      mediaCall: null,
       audioEl,
       stream: null,
       polite,
       makingOffer: false,
+      needsOffer: false,
       ignoreOffer: false,
       remoteMicOn: false,
       remoteSpeaking: false,
+      rAnalyser: null,
+      rSource: null,
+      rData: null,
     };
     this.peers.set(remotePeerId, entry);
-
-    // Ensure transceiver exists so two-way audio negotiation works even before mic is enabled
-    try {
-      pc.addTransceiver('audio', { direction: 'sendrecv' });
-    } catch { /* fallback if unsupported */ }
-
-    if (this.localStream) {
-      for (const track of this.localStream.getAudioTracks()) {
-        try { pc.addTrack(track, this.localStream); } catch { /* ignore */ }
-      }
-    }
 
     pc.onicecandidate = (ev) => {
       if (ev.candidate) {
@@ -263,8 +434,14 @@ export class VoiceChatManager {
       }
     };
 
+    pc.onsignalingstatechange = () => {
+      if (pc.signalingState === 'stable' && entry.needsOffer) {
+        entry.needsOffer = false;
+        this._triggerOffer(entry).catch(() => {});
+      }
+    };
+
     pc.onnegotiationneeded = () => {
-      // Only impolite peer (smaller ID) initiates proactive offer unless actively attaching mic track
       if (!entry.polite || this.localStream) {
         this._triggerOffer(entry).catch(() => {});
       }
@@ -272,32 +449,20 @@ export class VoiceChatManager {
 
     pc.ontrack = (ev) => {
       const stream = ev.streams?.[0] || new MediaStream([ev.track]);
-      entry.stream = stream;
-      if (entry.audioEl) {
-        entry.audioEl.srcObject = stream;
-        entry.audioEl.muted = !this.speakerEnabled;
-        const playRes = entry.audioEl.play?.();
-        if (playRes && typeof playRes.catch === 'function') {
-          playRes.catch(() => {
-            this._pendingAutoplayEls.add(entry.audioEl);
-            this._bindAutoplayRetry();
-          });
-        }
-      }
+      this._attachRemoteStream(entry, stream);
     };
 
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed') {
-        if (!entry.polite) {
-          this._triggerOffer(entry, { iceRestart: true }).catch(() => {});
-        }
+      if (pc.connectionState === 'failed' && !entry.polite) {
+        this._triggerOffer(entry, { iceRestart: true }).catch(() => {});
       }
     };
 
     if (!polite) {
       this._triggerOffer(entry).catch(() => {});
     }
-    if (this.micEnabled) {
+    if (this.micEnabled && this.localStream) {
+      this._tryStartPeerJSMediaCall(entry);
       this._sendVoiceSignal(remotePeerId, {
         type: 'VOICE_MUTE_STATE',
         micOn: true,
@@ -308,11 +473,19 @@ export class VoiceChatManager {
   }
 
   async _triggerOffer(entry, opts = {}) {
-    if (!entry?.pc || entry.makingOffer) return;
+    if (!entry?.pc) return;
+    if (entry.makingOffer || entry.pc.signalingState !== 'stable') {
+      entry.needsOffer = true;
+      return;
+    }
     try {
       entry.makingOffer = true;
+      entry.needsOffer = false;
       const offer = await entry.pc.createOffer(opts);
-      if (entry.pc.signalingState !== 'stable') return;
+      if (entry.pc.signalingState !== 'stable') {
+        entry.needsOffer = true;
+        return;
+      }
       await entry.pc.setLocalDescription(offer);
       this._sendVoiceSignal(entry.peerId, {
         type: 'VOICE_OFFER',
@@ -330,6 +503,7 @@ export class VoiceChatManager {
     const retry = () => {
       for (const el of [...this._pendingAutoplayEls]) {
         el.muted = !this.speakerEnabled;
+        el.volume = 1.0;
         const p = el.play?.();
         if (p && typeof p.then === 'function') {
           p.then(() => this._pendingAutoplayEls.delete(el)).catch(() => {});
@@ -376,9 +550,14 @@ export class VoiceChatManager {
         if (entry.ignoreOffer) return true;
         await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
         if (this.localStream) {
-          const senders = pc.getSenders();
-          for (const t of this.localStream.getAudioTracks()) {
-            if (!senders.some((s) => s.track === t)) pc.addTrack(t, this.localStream);
+          const track = this.localStream.getAudioTracks()[0];
+          if (track) {
+            if (entry.audioTransceiver?.sender?.replaceTrack) {
+              await entry.audioTransceiver.sender.replaceTrack(track);
+            } else {
+              const senders = pc.getSenders();
+              if (!senders.some((s) => s.track === track)) pc.addTrack(track, this.localStream);
+            }
           }
         }
         const answer = await pc.createAnswer();
@@ -411,7 +590,14 @@ export class VoiceChatManager {
     const entry = this.peers.get(remotePeerId);
     if (!entry) return;
     this.peers.delete(remotePeerId);
-    try { entry.pc.onicecandidate = null; entry.pc.ontrack = null; entry.pc.close(); } catch { /* ignore */ }
+    try { entry.mediaCall?.close(); } catch { /* ignore */ }
+    try { entry.rSource?.disconnect(); } catch { /* ignore */ }
+    try {
+      entry.pc.onicecandidate = null;
+      entry.pc.ontrack = null;
+      entry.pc.onsignalingstatechange = null;
+      entry.pc.close();
+    } catch { /* ignore */ }
     if (entry.audioEl) {
       this._pendingAutoplayEls.delete(entry.audioEl);
       try { entry.audioEl.pause(); entry.audioEl.srcObject = null; entry.audioEl.remove(); } catch { /* ignore */ }
@@ -425,28 +611,62 @@ export class VoiceChatManager {
     }
   }
 
-  update(dt) {
-    if (!this.micEnabled || !this._meterAnalyser || !this._meterData) return;
-    this._meterTimer += dt;
-    if (this._meterTimer < 0.1) return; // 10 Hz lightweight meter
-    this._meterTimer = 0;
-
-    if (this._meterCtx?.state === 'suspended') {
-      this._meterCtx.resume().catch(() => {});
-    }
-    this._meterAnalyser.getByteTimeDomainData(this._meterData);
+  _calcRms(analyser, buf) {
+    if (!analyser || !buf) return 0;
+    analyser.getByteTimeDomainData(buf);
     let sumSq = 0;
-    for (let i = 0; i < this._meterData.length; i++) {
-      const v = (this._meterData[i] - 128) / 128;
+    for (let i = 0; i < buf.length; i++) {
+      const v = (buf[i] - 128) / 128;
       sumSq += v * v;
     }
-    const rms = Math.sqrt(sumSq / this._meterData.length);
-    const speakingNow = rms > 0.028;
-    if (speakingNow !== this.localSpeaking) {
-      this.localSpeaking = speakingNow;
-      this._broadcastMuteState();
-      this._emitState();
+    return Math.sqrt(sumSq / buf.length);
+  }
+
+  update(dt) {
+    if (!this.isRoomActive()) return;
+    this._meterTimer += dt;
+    if (this._meterTimer < 0.1) return; // 10 Hz lightweight check
+    this._meterTimer = 0;
+
+    let changed = false;
+    if (this.micEnabled && this._meterAnalyser && this._meterData) {
+      if (this._meterCtx?.state === 'suspended') {
+        this._meterCtx.resume().catch(() => {});
+      }
+      const rms = this._calcRms(this._meterAnalyser, this._meterData);
+      const speakingNow = rms > 0.024;
+      if (speakingNow !== this.localSpeaking) {
+        this.localSpeaking = speakingNow;
+        this._broadcastMuteState();
+        changed = true;
+      }
+    } else if (this.localSpeaking) {
+      this.localSpeaking = false;
+      changed = true;
     }
+
+    if (this.speakerEnabled) {
+      for (const entry of this.peers.values()) {
+        if (entry.rAnalyser && entry.rData) {
+          const rRms = this._calcRms(entry.rAnalyser, entry.rData);
+          const rSpk = rRms > 0.022;
+          if (rSpk !== entry.remoteSpeaking) {
+            entry.remoteSpeaking = rSpk;
+            if (rSpk) entry.remoteMicOn = true;
+            changed = true;
+          }
+        }
+      }
+    } else {
+      for (const entry of this.peers.values()) {
+        if (entry.remoteSpeaking) {
+          entry.remoteSpeaking = false;
+          changed = true;
+        }
+      }
+    }
+
+    if (changed) this._emitState();
   }
 
   destroy() {
@@ -465,7 +685,10 @@ export class VoiceChatManager {
     this._meterSource = null;
     this._meterData = null;
     this.micEnabled = false;
+    this.micBlocked = false;
     this.localSpeaking = false;
+    this.anyRemoteSpeaking = false;
+    this.game?.sound?.setVoiceDucking?.(false);
     this._emitState();
   }
 }

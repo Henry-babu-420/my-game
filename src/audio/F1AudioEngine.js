@@ -53,6 +53,11 @@ export class F1AudioEngine {
     this._blipTimer = 0;
     this._overrunTimer = 0.15;
     this._lastPopMs = 0;
+    this._voiceDuckScale = 1.0;
+  }
+
+  setVoiceDucking(scale = 1.0) {
+    this._voiceDuckScale = Math.max(0.25, Math.min(1.0, scale));
   }
 
   init(ctx, outputNode, noiseBuffer) {
@@ -322,10 +327,12 @@ export class F1AudioEngine {
     const safeDt = Math.min(Math.max(dt || 0.016, 0.001), 0.05);
 
     const speedAbs = Math.max(0, state.speedAbs ?? 0);
-    const rpmBase = Math.max(0.16, Math.min(1.06, state.rpmNorm ?? 0.22));
+    const rpmBase = Math.max(0.16, Math.min(1.08, state.rpmNorm ?? 0.22));
     const throttle = state.throttlePedal ?? 0;
     const isBoosting = !!state.isBoosting;
     const popActive = !!state.popActive;
+    const overdriveNorm = Math.max(0, Math.min(1.0, (speedAbs - 82) / 57)); // 0 below ~295 km/h -> 1.0 at ~500 km/h
+    const duck = this._voiceDuckScale ?? 1.0;
 
     // Update ignition-cut recovery & downshift rev-match blip flare
     if (this._cutTimer > 0) {
@@ -343,11 +350,11 @@ export class F1AudioEngine {
       blipAdd = Math.min(0.24, this._blipTimer * 2.8);
     }
 
-    // Simulated F1 4,000 -> 14,500+ RPM mapped to harmonic firing base
-    const effRpmNorm = Math.min(1.08, rpmBase + blipAdd + (isBoosting ? 0.06 : 0));
-    const simRpm = 4000 + effRpmNorm * 10800; // 4,000 -> ~14,800 RPM
-    const f0 = 64 + (simRpm - 4000) * 0.0145; // 64 Hz idle -> ~220 Hz firing base -> ~440 Hz 2nd, ~660 Hz 3rd
-    const load = 0.60 + throttle * 0.40 + (isBoosting ? 0.14 : 0) + (blipAdd > 0 ? 0.22 : 0);
+    // Simulated F1 4,000 -> 16,500 RPM (screams higher through 500 km/h Overdrive!)
+    const effRpmNorm = Math.min(1.16, rpmBase + blipAdd + (isBoosting ? 0.08 : 0) + overdriveNorm * 0.08);
+    const simRpm = 4000 + effRpmNorm * 10800; // 4,000 -> ~16,500 RPM
+    const f0 = 64 + (simRpm - 4000) * 0.0145;
+    const load = 0.60 + throttle * 0.40 + (isBoosting ? 0.18 : 0) + overdriveNorm * 0.15 + (blipAdd > 0 ? 0.22 : 0);
 
     this.subOsc.frequency.setTargetAtTime(f0, now, 0.022);
     this.mainOsc.frequency.setTargetAtTime(f0 * 2.0, now, 0.022);
@@ -355,29 +362,30 @@ export class F1AudioEngine {
     this.overtoneOsc.frequency.setTargetAtTime(f0 * 4.02, now, 0.022);
     this.intakeOsc.frequency.setTargetAtTime(f0 * 1.5, now, 0.024);
 
-    this.dryLP.frequency.setTargetAtTime(680 + effRpmNorm * 1550 * load, now, 0.025);
-    this.formantLow.frequency.setTargetAtTime(420 + effRpmNorm * 680, now, 0.025);
-    this.formantHigh.frequency.setTargetAtTime(1180 + effRpmNorm * 2350 + (isBoosting ? 350 : 0), now, 0.025);
+    this.dryLP.frequency.setTargetAtTime(680 + effRpmNorm * 1650 * load, now, 0.025);
+    this.formantLow.frequency.setTargetAtTime(420 + effRpmNorm * 720, now, 0.025);
+    this.formantHigh.frequency.setTargetAtTime(1180 + effRpmNorm * 2450 + (isBoosting ? 420 : 0) + overdriveNorm * 400, now, 0.025);
 
-    const engLevel = (0.16 + effRpmNorm * 0.22) * Math.min(1.25, load);
+    const engLevel = (0.16 + effRpmNorm * 0.22) * Math.min(1.32, load) * duck;
     this.engGain.gain.setTargetAtTime(engLevel, now, 0.028);
 
-    // MGU-K / ERS Electric Turbo Whine (surges noticeably with load and Boost)
-    const speedNorm = Math.min(1.2, speedAbs / 85);
-    const ersFreq = 1080 + effRpmNorm * 1750 + speedNorm * 420 + (isBoosting ? 460 : 0);
+    // MGU-K / ERS + Afterburner Turbine Whine (surges intensely toward 500 km/h)
+    const speedNorm = Math.min(1.65, speedAbs / 85);
+    const ersFreq = 1080 + effRpmNorm * 1750 + speedNorm * 460 + (isBoosting ? 540 : 0) + overdriveNorm * 580;
     const ersLevel = (speedAbs > 4 || throttle > 0 || isBoosting)
-      ? (0.014 + speedNorm * 0.032 + (throttle > 0 ? 0.014 : 0) + (isBoosting ? 0.065 : 0))
+      ? (0.014 + speedNorm * 0.034 + (throttle > 0 ? 0.014 : 0) + (isBoosting ? 0.075 : 0) + overdriveNorm * 0.045) * duck
       : 0;
     this.ersOscA.frequency.setTargetAtTime(ersFreq, now, 0.04);
     this.ersOscB.frequency.setTargetAtTime(ersFreq * 1.98, now, 0.04);
     this.ersFilter.frequency.setTargetAtTime(ersFreq * 1.05, now, 0.04);
     this.ersGain.gain.setTargetAtTime(ersLevel, now, 0.04);
 
-    // Speed-mapped Aerodynamic Wind Rush (quiet stopped, thrilling above 240-320 km/h)
+    // Speed-mapped Aerodynamic Wind & Slipstream / Afterburner Roar (escalates toward 500 km/h)
     if (this.windGain && this.windFilter) {
-      const windCurve = Math.pow(Math.max(0, Math.min(1.25, (speedAbs - 12) / 76)), 1.45);
-      this.windFilter.frequency.setTargetAtTime(380 + windCurve * 1250 + (isBoosting ? 380 : 0), now, 0.06);
-      this.windGain.gain.setTargetAtTime(windCurve * 0.20 + (isBoosting ? 0.05 : 0), now, 0.06);
+      const windCurve = Math.pow(Math.max(0, Math.min(1.65, (speedAbs - 12) / 76)), 1.38);
+      const slipBonus = state.slipstreaming ? 0.065 : 0;
+      this.windFilter.frequency.setTargetAtTime(380 + windCurve * 1180 + (isBoosting ? 420 : 0) + (state.slipstreaming ? 260 : 0), now, 0.06);
+      this.windGain.gain.setTargetAtTime((windCurve * 0.20 + (isBoosting ? 0.065 : 0) + overdriveNorm * 0.08 + slipBonus) * duck, now, 0.06);
     }
 
     // Throttle lift-off overrun crackles & burbles when coasting down from high RPM

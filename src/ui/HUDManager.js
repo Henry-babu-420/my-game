@@ -292,7 +292,7 @@ export class HUDManager {
     const kmh = Math.round(Math.abs(vehicle.speed) * 3.6);
     this.vehSpeed.textContent = kmh;
     if (this.vehSpeedBar) {
-      const topKmh = vehicle.type === 'f1' ? 340 : (vehicle.type === 'plane' || vehicle.type === 'jet') ? 240 : vehicle.type === 'heli' ? 140 : vehicle.type === 'truck' ? 105 : vehicle.type === 'auto' ? 68 : vehicle.type === 'cycle' ? 35 : 160;
+      const topKmh = vehicle.type === 'f1' ? 510 : (vehicle.type === 'plane' || vehicle.type === 'jet') ? 240 : vehicle.type === 'heli' ? 140 : vehicle.type === 'truck' ? 105 : vehicle.type === 'auto' ? 68 : vehicle.type === 'cycle' ? 35 : 160;
       this.vehSpeedBar.style.width = `${Math.min(100, Math.round((kmh / topKmh) * 100))}%`;
     }
     if (this.vehBoostWrap) {
@@ -302,9 +302,20 @@ export class HUDManager {
         const pct = Math.max(0, Math.min(100, Math.round(vehicle.boostMeter ?? 100)));
         if (this.vehBoostBar) {
           this.vehBoostBar.style.width = `${pct}%`;
-          this.vehBoostBar.classList.toggle('active', !!(vehicle.isBoosting || vehicle.autoPopActiveTimer > 0));
+          this.vehBoostBar.classList.toggle('active', !!(vehicle.isBoosting || vehicle.padBoostTimer > 0 || vehicle.autoPopActiveTimer > 0));
         }
         if (this.vehBoostPct) this.vehBoostPct.textContent = `${pct}%`;
+        const odWrap = document.getElementById('veh-od-chips');
+        const slipEl = document.getElementById('veh-chip-slip');
+        const odEl = document.getElementById('veh-chip-od');
+        const showSlip = !!vehicle.slipstreaming;
+        const showOd = kmh >= 340 || !!vehicle.isBoosting || (vehicle.padBoostTimer || 0) > 0;
+        if (odWrap) odWrap.classList.toggle('hidden', !showSlip && !showOd);
+        if (slipEl) slipEl.classList.toggle('hidden', !showSlip);
+        if (odEl) {
+          odEl.classList.toggle('hidden', !showOd);
+          odEl.textContent = kmh >= 460 ? '⚡ 500 KM/H PEAK!' : '500 KM/H OVERDRIVE';
+        }
       }
     }
     const isAir = vehicle.type === 'heli' || vehicle.type === 'plane' || vehicle.type === 'jet' || vehicle.type === 'flight';
@@ -334,7 +345,7 @@ export class HUDManager {
     } else if (vehicle.type === 'auto') {
       this.vehicleHint.textContent = 'AUTO RICKSHAW: [WASD] Drive  •  [SPACE] Brake  •  [H] Klaxon Horn  •  [F] Exit';
     } else if (vehicle.type === 'f1') {
-      this.vehicleHint.textContent = '[WASD] Drive  •  [SHIFT] Boost  •  [C] Chase / Wide / T-Cam  •  [SPACE] Brake  •  [H] Horn  •  [F] Exit';
+      this.vehicleHint.textContent = '[WASD] Drive  •  [SHIFT / B] 500km/h Overdrive  •  [C] Chase / Wide / T-Cam  •  [SPACE] Brake  •  [F] Exit';
     } else {
       this.vehicleHint.textContent = '[WASD] Drive  •  [SPACE] Brake  •  [H] Horn / Siren  •  [F] Exit';
     }
@@ -348,8 +359,8 @@ export class HUDManager {
 
   updateSpeedStreaks(dt, kmh, isBoosting = false, show = false, steer = 0) {
     if (!this.speedLinesCanvas || !this.slCtx) return;
-    // Invisible < 65 km/h, alive 110-220 km/h, fierce radial tunnel rush 240-320+ km/h
-    const speedRatio = kmh < 65 ? 0 : Math.min(1, Math.pow((kmh - 65) / 245, 0.92));
+    // Invisible < 65 km/h, alive 110-300 km/h, fierce radial tunnel rush 340-500 km/h
+    const speedRatio = kmh < 65 ? 0 : Math.min(1, Math.pow((kmh - 65) / 415, 0.90));
     const intensity = Math.min(1, speedRatio + (isBoosting && kmh > 45 ? 0.24 : 0));
     if (!show || intensity <= 0.015) {
       if (this._slVisible) {
@@ -1506,7 +1517,8 @@ export class HUDManager {
       return `${String(m).padStart(2, '0')}:${rem}`;
     };
     el.classList.remove('hidden');
-    el.textContent = `🏎️ LAP ${data.lap} • ${data.sector} • ${fmt(data.elapsedMs)} • BEST ${fmt(data.bestMs)} • ${data.topKmh || 0} km/h`;
+    const posPrefix = (data.pos >= 1 && data.total >= 2) ? `P${data.pos}/${data.total} • ` : '';
+    el.textContent = `🏎️ ${posPrefix}LAP ${data.lap} • ${data.sector} • ${fmt(data.elapsedMs)} • BEST ${fmt(data.bestMs)} • ${data.topKmh || 0} km/h`;
   }
 
   bindF1RaceCallbacks({ onTrigger, onAccept, onDecline, onStartNow, onCancel, onFreeDrive, onRaceAgain }) {
@@ -1680,33 +1692,40 @@ export class HUDManager {
     if (leaveBtn) leaveBtn.onclick = () => onLeaveRoom?.();
   }
 
-  updateVoiceHUD({ visible = false, micEnabled = false, speakerEnabled = true, localSpeaking = false } = {}) {
+  updateVoiceHUD({ visible = false, micEnabled = false, micBlocked = false, speakerEnabled = true, localSpeaking = false } = {}) {
     const dock = document.getElementById('voice-dock');
     const micBtn = document.getElementById('btn-voice-mic');
     const spkBtn = document.getElementById('btn-voice-speaker');
     const iconMicOn = document.getElementById('icon-mic-on');
     const iconMicOff = document.getElementById('icon-mic-off');
     const micDot = document.getElementById('voice-mic-dot');
+    const micLbl = document.getElementById('voice-mic-label');
     const iconSpkOn = document.getElementById('icon-spk-on');
     const iconSpkOff = document.getElementById('icon-spk-off');
+    const spkLbl = document.getElementById('voice-spk-label');
 
     if (dock) dock.classList.toggle('hidden', !visible);
     if (micBtn) {
-      micBtn.classList.toggle('active', !!micEnabled);
-      micBtn.classList.toggle('muted', !micEnabled);
+      micBtn.classList.toggle('active', !!micEnabled && !micBlocked);
+      micBtn.classList.toggle('muted', !micEnabled && !micBlocked);
+      micBtn.classList.toggle('blocked', !!micBlocked);
       micBtn.classList.toggle('speaking', !!(micEnabled && localSpeaking));
-      micBtn.title = micEnabled ? 'Mic On (Click to Mute)' : 'Mic Off (Click to Talk)';
-      micBtn.setAttribute('aria-label', micEnabled ? 'Mic On' : 'Mic Off');
+      const mText = micBlocked ? 'Mic Blocked' : (micEnabled ? 'Mic ON' : 'Mic OFF');
+      micBtn.title = micBlocked ? 'Mic blocked — allow Microphone or use HTTPS/localhost' : (micEnabled ? 'Mic ON (Click to Mute)' : 'Mic OFF (Click to Talk)');
+      micBtn.setAttribute('aria-label', mText);
+      if (micLbl) micLbl.textContent = mText;
     }
-    if (iconMicOn) iconMicOn.classList.toggle('hidden', !micEnabled);
-    if (iconMicOff) iconMicOff.classList.toggle('hidden', !!micEnabled);
-    if (micDot) micDot.classList.toggle('hidden', !micEnabled);
+    if (iconMicOn) iconMicOn.classList.toggle('hidden', !micEnabled || !!micBlocked);
+    if (iconMicOff) iconMicOff.classList.toggle('hidden', !!micEnabled && !micBlocked);
+    if (micDot) micDot.classList.toggle('hidden', !micEnabled || !!micBlocked);
 
     if (spkBtn) {
       spkBtn.classList.toggle('active', !!speakerEnabled);
       spkBtn.classList.toggle('muted', !speakerEnabled);
-      spkBtn.title = speakerEnabled ? 'Speaker On (Click to Mute Voices)' : 'Speaker Off (Voices Muted)';
-      spkBtn.setAttribute('aria-label', speakerEnabled ? 'Speaker On' : 'Speaker Off');
+      const sText = speakerEnabled ? 'Speaker ON' : 'Muted';
+      spkBtn.title = speakerEnabled ? 'Speaker ON (Click to Mute Voices)' : 'Speaker Muted (Click to Hear Voices)';
+      spkBtn.setAttribute('aria-label', sText);
+      if (spkLbl) spkLbl.textContent = sText;
     }
     if (iconSpkOn) iconSpkOn.classList.toggle('hidden', !speakerEnabled);
     if (iconSpkOff) iconSpkOff.classList.toggle('hidden', !!speakerEnabled);

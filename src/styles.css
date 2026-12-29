@@ -2016,18 +2016,23 @@ input[type="text"], input[type="password"] {
   transform: translateY(-50%);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  align-items: flex-end;
+  gap: 7px;
   z-index: 25;
 }
 
 .voice-btn {
   position: relative;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
   background: rgba(12, 16, 22, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.18);
   color: #cbd5e1;
@@ -2049,8 +2054,14 @@ input[type="text"], input[type="password"] {
 }
 
 .voice-btn.muted {
-  color: #f87171;
-  border-color: rgba(248, 113, 113, 0.35);
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.38);
+}
+
+.voice-btn.blocked {
+  color: #fdba74;
+  border-color: rgba(249, 115, 22, 0.55);
+  background: rgba(58, 24, 12, 0.9);
 }
 
 .voice-btn.speaking {
@@ -2060,14 +2071,39 @@ input[type="text"], input[type="password"] {
 }
 
 .voice-dot {
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: #4ade80;
   box-shadow: 0 0 6px #4ade80;
+}
+
+.veh-od-chips {
+  display: flex;
+  justify-content: flex-end;
+  gap: 5px;
+  margin-bottom: 4px;
+}
+
+.veh-chip {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  padding: 2px 6px;
+  border-radius: 3px;
+}
+
+.veh-chip.slip {
+  background: rgba(14, 165, 233, 0.25);
+  border: 1px solid rgba(56, 189, 248, 0.65);
+  color: #bae6fd;
+}
+
+.veh-chip.od {
+  background: linear-gradient(135deg, rgba(234, 88, 12, 0.88), rgba(220, 38, 38, 0.88));
+  border: 1px solid rgba(254, 215, 170, 0.8);
+  color: #fff7ed;
+  box-shadow: 0 0 10px rgba(249, 115, 22, 0.55);
 }
 
 .veh-hp-fill.hit-flash {

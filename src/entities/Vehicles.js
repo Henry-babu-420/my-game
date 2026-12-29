@@ -2082,6 +2082,15 @@ export class Vehicle {
     this.boostMeter = 100;
     this.isBoosting = false;
     this.boostIntensity = 0;
+    this.padBoostTimer = 0;
+    this.slipstreaming = false;
+    this.catchUpRechargeMul = 1.0;
+    this.catchUpPadBonusSec = 0.0;
+    this.f1LoopRank = 0;
+    this.f1LoopCount = 0;
+    this._f1WeavePhase = Math.random() * Math.PI * 2;
+    this._f1KerbSparkTimer = 0;
+    this._hudRef = null;
     this.autoPopActiveTimer = 0;
     this._f1PopTimer = 0;
     this._prevF1Gear = 1;
@@ -4073,21 +4082,21 @@ export class Vehicle {
     }
   }
 
-  _updateF1ExhaustFlame(dt, targetLevel) {
+  _updateF1ExhaustFlame(dt, targetLevel, overdriveNorm = 0) {
     if (!this.exhaustFlameGroup) return;
     if (targetLevel <= 0.02 && !this.exhaustFlameGroup.visible) return;
     const t = performance.now() * 0.001;
     const flicker = 0.84 + Math.sin(t * 46.0) * 0.12 + Math.cos(t * 73.0) * 0.08;
-    const amt = THREE.MathUtils.clamp(targetLevel * flicker, 0, 1.15);
+    const amt = THREE.MathUtils.clamp((targetLevel + overdriveNorm * 0.25) * flicker, 0, 1.35);
     if (targetLevel <= 0.02) {
       this.exhaustFlameGroup.visible = false;
       return;
     }
     this.exhaustFlameGroup.visible = true;
-    const lenZ = 0.52 + amt * 0.92;
-    const radXY = 0.72 + amt * 0.42;
+    const lenZ = 0.56 + amt * (1.05 + overdriveNorm * 0.45);
+    const radXY = 0.74 + amt * (0.44 + overdriveNorm * 0.16);
     this.flameOuterMesh.scale.set(radXY, radXY, lenZ);
-    this.flameCoreMesh.scale.set(radXY * 0.92, radXY * 0.92, lenZ * 1.04);
+    this.flameCoreMesh.scale.set(radXY * 0.92, radXY * 0.92, lenZ * 1.06);
     this.flameOuterMat.opacity = Math.min(0.95, amt * 0.88);
     this.flameCoreMat.opacity = Math.min(0.98, amt * 0.96);
     this.flameHaloMat.opacity = Math.min(0.75, amt * 0.62);
@@ -4111,6 +4120,10 @@ export class Vehicle {
     this.respawnTimer = 0;
     this.isBoosting = false;
     this.boostIntensity = 0;
+    this.padBoostTimer = 0;
+    this.slipstreaming = false;
+    this.catchUpRechargeMul = 1.0;
+    this.catchUpPadBonusSec = 0;
     this.boostMeter = boost;
     this.steerAngle = 0;
     this.gear = 'N';
@@ -4604,7 +4617,7 @@ export class Vehicle {
         suv: { maxFwd: 38, maxRev: -10.5, accel: 17, turn: 1.85, drag: 0.988, gears: [8.5, 15, 21.5, 28, 33, 38] },
         police: { maxFwd: 42, maxRev: -11.5, accel: 20, turn: 2.0, drag: 0.988, gears: [9.5, 17, 24.5, 31, 37, 42] },
         truck: { maxFwd: 27, maxRev: -7.5, accel: 12, turn: 1.45, drag: 0.986, gears: [5.5, 9, 13, 17, 21, 24, 27] },
-        f1: { maxFwd: 85, maxRev: -14, accel: 34, turn: 2.25, drag: 0.992, gears: [15, 25, 35, 46, 57, 68, 77, 85] },
+        f1: { maxFwd: 84, maxRev: -14, accel: 35, turn: 2.25, drag: 0.992, gears: [16, 28, 40, 54, 68, 84, 110, 140] },
       }[this.type] || { maxFwd: 36, maxRev: -10, accel: 18, turn: 1.95, drag: 0.988, gears: [8, 15, 22, 29, 36] };
 
       const targetSteerAngle = isControlled ? steer * (this.type === 'auto' ? 0.34 : 0.65) : 0;
@@ -4682,36 +4695,50 @@ export class Vehicle {
           this._f1ThrottleLiftTime = 0;
         }
 
-        // Trigger C: Manual [Shift] ERS Boost (needs >= 20% to ignite, drains cleanly, recharges faster coasting/braking)
-        const wantBoost = isControlled && !!(input.boost || input.sprint) && throttle > 0 && this.speed > 4.0;
-        if (wantBoost && (this.isBoosting ? this.boostMeter > 0 : this.boostMeter >= 20)) {
+        // Trigger C: Manual [Shift / B] Overdrive + Straight-Road Free Pad Boost Surge (up to 500 km/h!)
+        if (this.padBoostTimer > 0) this.padBoostTimer = Math.max(0, this.padBoostTimer - simDt);
+        const manualWantBoost = isControlled && !!(input.boost || input.sprint) && throttle > 0 && this.speed > 4.0;
+        const padBoostOn = isControlled && this.padBoostTimer > 0 && throttle > 0;
+        let manualIgnited = false;
+
+        if (manualWantBoost && (this.isBoosting ? this.boostMeter > 0 : this.boostMeter >= 15)) {
           if (!this._f1WasBoosting) soundEngine?.f1Audio?.triggerBoostWhoomp?.();
-          this.isBoosting = true;
-          this.boostMeter = Math.max(0, this.boostMeter - 28 * simDt);
+          manualIgnited = true;
+          const drainRate = this.slipstreaming ? 17 : 24;
+          this.boostMeter = Math.max(0, this.boostMeter - drainRate * simDt);
         } else {
-          if (this._f1WasBoosting && isControlled && this.speed > 10.0) {
+          if (this._f1WasBoosting && !padBoostOn && isControlled && this.speed > 10.0) {
             this._f1PopTimer = Math.max(this._f1PopTimer, 0.12);
             soundEngine?.f1Audio?.triggerBoostCutoffPop?.();
           }
-          this.isBoosting = false;
-          const rechargeRate = (!isControlled || brake || throttle <= 0) ? 20 : 9;
-          this.boostMeter = Math.min(100, this.boostMeter + rechargeRate * simDt);
+          const baseRecharge = (!isControlled || brake || throttle <= 0) ? 19 : 9;
+          const slipMul = this.slipstreaming ? 2.0 : 1.0;
+          const catchMul = this.catchUpRechargeMul || 1.0;
+          this.boostMeter = Math.min(100, this.boostMeter + baseRecharge * slipMul * catchMul * simDt);
         }
+        this.isBoosting = manualIgnited || padBoostOn;
         this._f1WasBoosting = this.isBoosting;
         this._prevF1Gear = nextGear;
         this._f1PrevThrottle = throttle;
         this.gear = nextGear;
         this.autoPopActiveTimer = this._f1PopTimer;
 
-        const targetBoostInt = this.isBoosting ? 1.0 : (this._f1PopTimer > 0 ? 0.52 : 0.0);
+        const targetBoostInt = this.isBoosting ? 1.0 : (this._f1PopTimer > 0 ? 0.45 : 0.0);
         this.boostIntensity = THREE.MathUtils.lerp(this.boostIntensity, targetBoostInt, 1 - Math.exp(-15 * simDt));
-        f1FlameLevel = this.isBoosting ? 1.0 : (this._f1PopTimer > 0 ? 0.85 : 0.0);
-        this._updateF1ExhaustFlame(simDt, f1FlameLevel);
+        f1FlameLevel = this.isBoosting ? 1.0 : (this._f1PopTimer > 0 ? 0.82 : 0.0);
+        const odNorm = THREE.MathUtils.clamp((absSpdPre - 84) / 55, 0, 1);
+        this._updateF1ExhaustFlame(simDt, f1FlameLevel, odNorm);
       }
 
-      const activeMaxFwd = this.type === 'f1' ? (specs.maxFwd + 13 * this.boostIntensity) : specs.maxFwd;
-      const activeAccel = this.type === 'f1' ? (specs.accel * (1 + 0.20 * this.boostIntensity)) : specs.accel;
+      const f1SlipBonus = this.type === 'f1' && this.slipstreaming ? 8.5 : 0; // +30.6 km/h drafting pull
+      const activeMaxFwd = this.type === 'f1'
+        ? (specs.maxFwd + 55.0 * this.boostIntensity + f1SlipBonus) // 84 + 55 = 139.0 m/s (~500 km/h)
+        : specs.maxFwd;
+      const activeAccel = this.type === 'f1'
+        ? (specs.accel * (1 + 0.54 * this.boostIntensity + (this.slipstreaming ? 0.14 : 0)))
+        : specs.accel;
 
+      let f1SlipRatio = 0;
       if (isControlled) {
         if (brake) {
           this.speed = THREE.MathUtils.lerp(this.speed, 0, 1 - Math.exp(-8.2 * simDt));
@@ -4721,7 +4748,8 @@ export class Vehicle {
           if (this.speed <= activeMaxFwd) {
             this.speed = Math.min(activeMaxFwd, this.speed + activeAccel * brakeAssist * simDt);
           } else {
-            this.speed = THREE.MathUtils.lerp(this.speed, activeMaxFwd, 1 - Math.exp(-2.8 * simDt));
+            // Smooth aero bleed down from 500 km/h back toward ~302 km/h after releasing boost
+            this.speed = THREE.MathUtils.lerp(this.speed, activeMaxFwd, 1 - Math.exp(-1.55 * simDt));
           }
         } else if (throttle < 0) {
           const brakeAssist = this.speed > 1.2 ? 1.9 : 1.0;
@@ -4734,7 +4762,22 @@ export class Vehicle {
         const speedSign = this.speed >= 0 ? 1 : -1;
         const speedNorm = Math.min(1, Math.abs(this.speed) / specs.maxFwd);
         const turnFactor = Math.min(1, Math.abs(this.speed) / 3.8) * (1 - speedNorm * 0.36);
-        this.group.rotation.y += steer * specs.turn * turnFactor * speedSign * simDt;
+
+        // Above ~340 km/h (94.4 m/s) in F1: thrilling aero weave & rear-slip cornering (always upright & contained!)
+        if (this.type === 'f1' && Math.abs(this.speed) > 94.4) {
+          const overFrac = THREE.MathUtils.clamp((Math.abs(this.speed) - 94.4) / 44.6, 0, 1);
+          this._f1WeavePhase += simDt * (7.5 + overFrac * 7.5);
+          const weave = overFrac * (0.045 * Math.sin(this._f1WeavePhase) + 0.03 * Math.cos(this._f1WeavePhase * 1.73)) * (this.isBoosting ? 1.15 : 0.72);
+          this.group.rotation.y += weave * simDt;
+          const steerScale = 1 - overFrac * 0.24; // heavier high-speed cornering inertia
+          this.group.rotation.y += steer * specs.turn * turnFactor * steerScale * speedSign * simDt;
+          if (Math.abs(steer) > 0.35) {
+            f1SlipRatio = THREE.MathUtils.clamp(overFrac * Math.abs(steer) * 0.95, 0, 1);
+            this.speed = Math.max(30, this.speed - Math.abs(steer) * overFrac * 13.5 * simDt);
+          }
+        } else {
+          this.group.rotation.y += steer * specs.turn * turnFactor * speedSign * simDt;
+        }
         this.audioFlags.braking = !!(brake || (throttle < 0 && this.speed > 4.5)) && Math.abs(this.speed) > 4;
         this.audioFlags.turning = Math.abs(steer) > 0.2 && Math.abs(this.speed) > 12;
       } else {
@@ -4770,10 +4813,11 @@ export class Vehicle {
       this.throttlePedal = isControlled && throttle > 0 ? 1.0 : 0.0;
       this.audioFlags.speedAbs = absSpd;
       this.audioFlags.rpmNorm = this.rpmNorm;
-      this.audioFlags.slipRatio = 0;
+      this.audioFlags.slipRatio = f1SlipRatio;
       this.audioFlags.gear = this.gear;
       this.audioFlags.throttlePedal = this.throttlePedal;
       this.audioFlags.isBoosting = f1FlameLevel > 0.05;
+      this.audioFlags.slipstreaming = !!this.slipstreaming;
       this.audioFlags.popActive = this._f1PopTimer > 0;
       this.audioFlags.steer = isControlled ? steer : 0;
       this.audioFlags.airBrake = this.type === 'truck' && this.audioFlags.braking && absSpd < 3.5;
@@ -4844,7 +4888,22 @@ export class Vehicle {
             maxNormalImpactSpd = Math.max(maxNormalImpactSpd, normalSpd);
           } else {
             this.speed *= 0.985;
+            if (this.type === 'f1' && isControlled && absSpd > 68 && this._f1KerbSparkTimer <= 0) {
+              this._f1KerbSparkTimer = 0.16;
+              this._tmp.copy(this.group.position).setY(this.group.position.y + 0.35);
+              particleFx?.emitCrash?.(this._tmp);
+            }
           }
+        }
+      }
+
+      if (this.type === 'f1' && isControlled) {
+        if (this._f1KerbSparkTimer > 0) this._f1KerbSparkTimer = Math.max(0, this._f1KerbSparkTimer - simDt);
+        map.f1Loop?.checkBoostPadHit?.(this, performance.now(), this.catchUpPadBonusSec || 0, this._hudRef, soundEngine);
+        if (f1SlipRatio > 0.35 && this._f1KerbSparkTimer <= 0) {
+          this._f1KerbSparkTimer = 0.18;
+          this._tmp.copy(this.group.position).addScaledVector(fwd, -1.5).setY(this.group.position.y + 0.2);
+          particleFx?.emitCrash?.(this._tmp);
         }
       }
 

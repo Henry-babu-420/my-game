@@ -40,6 +40,8 @@ export class SoundEngine {
     this.sfxVolume = 0.85;
     this.musicVolume = 0.82;
     this.volume = 0.85; // Combined reference volume for legacy callers
+    this._voiceDuckActive = false;
+    this._voiceDuckScale = 1.0;
     this._trackedTimers = new Set();
 
     // Continuous Engine & Exhaust Bank
@@ -171,12 +173,24 @@ export class SoundEngine {
     try {
       if (!this.ctx || !this.sfxBus) return;
       const now = this.ctx.currentTime;
-      const target = talking ? 0.72 : 1.0; // Gentle duck only while active voice plays so all SFX stay loud!
+      const target = talking ? 0.72 : (this._voiceDuckActive ? 0.70 : 1.0);
       if (typeof this.sfxBus.gain.cancelScheduledValues === 'function') {
         this.sfxBus.gain.cancelScheduledValues(now);
       }
       this.sfxBus.gain.setTargetAtTime(target, now, talking ? 0.06 : 0.18);
     } catch (_) {}
+  }
+
+  setVoiceDucking(active) {
+    const next = !!active;
+    if (this._voiceDuckActive === next) return;
+    this._voiceDuckActive = next;
+    this._voiceDuckScale = next ? 0.45 : 1.0;
+    this.f1Audio?.setVoiceDucking?.(next ? 0.48 : 1.0);
+    this._syncAllMusicVolumes();
+    if (this.ctx && this.sfxBus && !this.isSpeaking) {
+      this._duckSFX(false);
+    }
   }
 
   _loadVoices() {
@@ -654,7 +668,8 @@ export class SoundEngine {
   }
 
   _syncAllMusicVolumes() {
-    const mVol = this.muted || this.musicMuted ? 0 : Math.min(1, this.musicVolume);
+    const duck = this._voiceDuckScale ?? 1.0;
+    const mVol = this.muted || this.musicMuted ? 0 : Math.min(1, this.musicVolume * duck);
     if (this.vandeAudio) {
       this.vandeAudio.volume = Math.min(1, mVol * this.vandeSpatialGain);
     }
@@ -1220,7 +1235,8 @@ export class SoundEngine {
     const active = b.tracks[b.getIndex()];
     if (!active) return;
     const gain = b.getGain();
-    const mVol = this.muted || this.musicMuted ? 0 : Math.min(1, this.musicVolume);
+    const duck = this._voiceDuckScale ?? 1.0;
+    const mVol = this.muted || this.musicMuted ? 0 : Math.min(1, this.musicVolume * duck);
     active.volume = Math.min(1, mVol * gain);
     if ((this.muted || this.musicMuted || gain <= 0.008) && !active.paused) {
       try { active.pause(); } catch (_) {}
@@ -1309,7 +1325,7 @@ export class SoundEngine {
     if (active && !this._wpAudioFailed) {
       this._pauseVenueOtherTracks('wp', this.wpTrackIndex);
       active.muted = false;
-      active.volume = Math.min(1, mVol * gain);
+      active.volume = Math.min(1, mVol * (this._voiceDuckScale ?? 1.0) * gain);
       if (active.paused) {
         try {
           const p = active.play();
@@ -1334,7 +1350,7 @@ export class SoundEngine {
     if (active && !this._djAudioFailed) {
       this._pauseOtherDJTracks(this.djTrackIndex);
       active.muted = false;
-      active.volume = Math.min(1, mVol * gain);
+      active.volume = Math.min(1, mVol * (this._voiceDuckScale ?? 1.0) * gain);
       if (active.paused) {
         try {
           const p = active.play();

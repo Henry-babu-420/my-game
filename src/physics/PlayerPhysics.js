@@ -382,6 +382,95 @@ export class PlayerPhysics {
   update(dt, input) {
     const g = this.game;
 
+    // 0. Compute F1 Slipstream Drafting (6-55m) & Soft Catch-Up Recharge (leader keeps 100% normal speed!)
+    for (let i = 0; i < g.vehicles.length; i++) {
+      const fv = g.vehicles[i];
+      if (fv.type === 'f1') {
+        fv.slipstreaming = false;
+        fv.catchUpRechargeMul = 1.0;
+        fv.catchUpPadBonusSec = 0.0;
+        fv.f1LoopRank = 0;
+        fv.f1LoopCount = 0;
+      }
+    }
+    const playerVeh = g.player.vehicle;
+    if (playerVeh && playerVeh.type === 'f1' && !g.player.isPassenger) {
+      playerVeh._hudRef = g.hud;
+      const myPos = playerVeh.group.position;
+      const myYaw = playerVeh.group.rotation.y;
+      const fx = Math.sin(myYaw);
+      const fz = Math.cos(myYaw);
+      const rx = fz;
+      const rz = -fx;
+
+      for (let i = 0; i < g.vehicles.length; i++) {
+        const other = g.vehicles[i];
+        if (other === playerVeh || other.type !== 'f1' || other.destroyed) continue;
+        if (Math.abs(other.group.position.y - myPos.y) > 3.5) continue;
+        const dx = other.group.position.x - myPos.x;
+        const dz = other.group.position.z - myPos.z;
+        const projFwd = dx * fx + dz * fz;
+        if (projFwd < 6.0 || projFwd > 55.0) continue;
+        const lat = Math.abs(dx * rx + dz * rz);
+        if (lat > 4.5) continue;
+        const oYaw = other.group.rotation.y;
+        const headDot = fx * Math.sin(oYaw) + fz * Math.cos(oYaw);
+        if (headDot >= 0.72) {
+          playerVeh.slipstreaming = true;
+          break;
+        }
+      }
+
+      const f1Loop = g.map?.f1Loop;
+      if (g.f1Race?.isRacingLocal?.()) {
+        const snap = g.f1Race._buildLocalHudSnapshot();
+        if (snap) {
+          playerVeh.f1LoopRank = snap.pos;
+          playerVeh.f1LoopCount = snap.total;
+          const rankGap = Math.max(0, snap.pos - 1);
+          const leadRow = snap.rows?.[0];
+          const myRow = snap.rows?.find((r) => r.isLocal);
+          let gapFrac = Math.min(1, rankGap * 0.25);
+          if (leadRow && myRow && snap.pos > 1) {
+            const pctDiff = Math.max(0, ((leadRow.lap - myRow.lap) * 100) + (leadRow.pct - myRow.pct));
+            gapFrac = Math.max(gapFrac, Math.min(1, pctDiff / 35));
+          }
+          playerVeh.catchUpRechargeMul = 1.0 + gapFrac * 1.15;
+          playerVeh.catchUpPadBonusSec = gapFrac * 1.1;
+        }
+      } else if (f1Loop?.getProgressAt && f1Loop.isOnF1Corridor?.(myPos.x, myPos.z, 4)) {
+        let count = 0;
+        let ahead = 0;
+        const myU = f1Loop.getProgressAt(myPos);
+        let maxLeadU = myU;
+        for (let i = 0; i < g.vehicles.length; i++) {
+          const ov = g.vehicles[i];
+          if (ov.type !== 'f1' || ov.destroyed) continue;
+          const isOccupied = ov === playerVeh || ov.driver !== null || ov.remoteControlled;
+          if (!isOccupied) continue;
+          if (!f1Loop.isOnF1Corridor(ov.group.position.x, ov.group.position.z, 6)) continue;
+          count++;
+          if (ov !== playerVeh) {
+            const ou = f1Loop.getProgressAt(ov.group.position);
+            // Circular forward delta behind ov: >0 and <0.5 means ov is ahead of us
+            const fwdDelta = (((ou - myU) % 1) + 1) % 1;
+            if (fwdDelta > 0.001 && fwdDelta < 0.5) {
+              ahead++;
+              if (fwdDelta > ((((maxLeadU - myU) % 1) + 1) % 1)) maxLeadU = ou;
+            }
+          }
+        }
+        if (count >= 2) {
+          playerVeh.f1LoopRank = ahead + 1;
+          playerVeh.f1LoopCount = count;
+          const gapMeters = ((((maxLeadU - myU) % 1) + 1) % 1) * (f1Loop.loopLength || 2800);
+          const gapFrac = ahead > 0 ? Math.min(1, gapMeters / 260) : 0;
+          playerVeh.catchUpRechargeMul = 1.0 + gapFrac * 1.15;
+          playerVeh.catchUpPadBonusSec = gapFrac * 1.1;
+        }
+      }
+    }
+
     // 1. Update Vehicles FIRST so player & camera read current-frame transforms
     const raceLocked = !!g.f1Race?.isInputLocked?.();
     const lockedInput = raceLocked
