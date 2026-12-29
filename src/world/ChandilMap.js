@@ -5119,6 +5119,9 @@ export class ChandilMap {
     if (x < -130 && x > -175 && z < -10 && z > -45) return 'Chandil Petrol Station';
     if (x < -45 && x > -85 && z < -5 && z > -45) return 'West Villa & Fruit Shop';
     if (x > 58 && x < 92 && z < -15 && z > -50) return 'Upper Villa Residence';
+    if (x >= -130 && x <= -106 && z >= -64 && z <= -34) return 'Lakeview Cottage (P3)';
+    if (x >= -14 && x <= 14 && z >= 276 && z <= 308) return 'Greenview Bungalow (P4)';
+    if (x >= 134 && x <= 162 && z >= -78 && z <= -44) return 'Bypass Corner House (P5)';
     if (x > 115 && x < 160 && z > 20 && z < 65) return 'Chandil Police Station';
     if (x >= 190 && x <= 270 && z >= 12 && z <= 118) {
       if (y >= 2.25 && x >= 220 && x <= 240 && z >= 79 && z <= 99) return 'Ayodhya Shri Ram Mandir • Garbhagriha';

@@ -1028,39 +1028,18 @@ class ChandilGame {
           this.hud.setPartnerFollowUI(this.partner.followMode, false);
           this._syncVoicePeers();
         } else if (status === 'online') {
+          this.maxPlayers = this.mp.maxPlayers || this.maxPlayers;
+          this.roomMode = this.mp.roomMode || this.roomMode;
           this.hud.setPartnerFollowUI(this.partner.followMode, true);
           this._saveRoomSession();
           this._syncVoicePeers();
         } else if (status === 'waiting') {
           this._syncVoicePeers();
         }
+        this._lastCoopStatus = status;
+        this._lastCoopText = text;
         this.hud.toast(text);
-        const coopInfo = document.getElementById('phone-coop-info');
-        if (coopInfo) {
-          coopInfo.innerHTML = '';
-          const c1 = document.createElement('div');
-          c1.className = 'story-card active';
-          const dYou = document.createElement('div');
-          dYou.style.cssText = 'color:#d6a44e;font-weight:700;margin-bottom:4px;';
-          dYou.textContent = this.roomMode === 'squad'
-            ? `You: ${this.getPlayerDisplayName()} • Squad (${this.mp.getPeerCount()}/${this.maxPlayers})`
-            : `You: ${this.getPlayerDisplayName()} • Partner: ${this.getPartnerDisplayName()}`;
-          c1.appendChild(dYou);
-          const strong1 = document.createElement('strong');
-          strong1.textContent = `Private Room: ${this.mp.roomCode || roomCode}`;
-          const dPin = document.createElement('div');
-          dPin.style.cssText = 'color:#a4adb6;margin-top:4px;';
-          dPin.textContent = `Secret PIN: ${this.mp.pin || pin}`;
-          const dStat = document.createElement('div');
-          dStat.style.cssText = `color:${status === 'error' ? '#f87171' : '#d6a44e'};margin-top:4px;`;
-          dStat.textContent = `Status: ${text}`;
-          c1.append(strong1, dPin, dStat);
-
-          const c2 = document.createElement('div');
-          c2.className = 'story-card';
-          c2.innerHTML = '<strong>Free Cloudflare Hosting</strong><div style="color:#a4adb6;margin-top:4px;">Share your Cloudflare Pages URL + same Room Code & PIN with your partner to play together anywhere.</div>';
-          coopInfo.append(c1, c2);
-        }
+        this._updatePhoneCoopInfo(status, text);
       },
       (msg) => this.handleNetworkMessage(msg)
     );
@@ -1226,6 +1205,35 @@ class ChandilGame {
     }
   }
 
+  _updatePhoneCoopInfo(status = this._lastCoopStatus || this.mp?.lastStatus || 'offline', text = this._lastCoopText || this.mp?.lastStatusText || 'OFFLINE') {
+    const coopInfo = document.getElementById('phone-coop-info');
+    if (!coopInfo) return;
+    coopInfo.innerHTML = '';
+    const c1 = document.createElement('div');
+    c1.className = 'story-card active';
+    const dYou = document.createElement('div');
+    dYou.style.cssText = 'color:#d6a44e;font-weight:700;margin-bottom:4px;';
+    const maxP = this.mp?.maxPlayers || this.maxPlayers || 2;
+    dYou.textContent = this.roomMode === 'squad'
+      ? `You: ${this.getPlayerDisplayName()} • Squad (${this.mp.getPeerCount()}/${maxP})`
+      : `You: ${this.getPlayerDisplayName()} • Partner: ${this.getPartnerDisplayName()}`;
+    c1.appendChild(dYou);
+    const strong1 = document.createElement('strong');
+    strong1.textContent = `Private Room: ${this.mp.roomCode || 'SOLO'}`;
+    const dPin = document.createElement('div');
+    dPin.style.cssText = 'color:#a4adb6;margin-top:4px;';
+    dPin.textContent = `Secret PIN: ${this.mp.pin || '-'}`;
+    const dStat = document.createElement('div');
+    dStat.style.cssText = `color:${status === 'error' ? '#f87171' : '#d6a44e'};margin-top:4px;`;
+    dStat.textContent = `Status: ${text}`;
+    c1.append(strong1, dPin, dStat);
+
+    const c2 = document.createElement('div');
+    c2.className = 'story-card';
+    c2.innerHTML = '<strong>Free Cloudflare Hosting</strong><div style="color:#a4adb6;margin-top:4px;">Share your Cloudflare Pages URL + same Room Code & PIN with your squad to play together anywhere.</div>';
+    coopInfo.append(c1, c2);
+  }
+
   _buildWorldSnapshot() {
     this._worldSnapshotSeq += 1;
     const roomPlayers = [{
@@ -1251,6 +1259,8 @@ class ChandilGame {
       type: 'world_snapshot',
       seq: this._worldSnapshotSeq,
       hostId: this.mp?.playerId || 'host',
+      roomMode: this.roomMode,
+      maxPlayers: this.maxPlayers,
       dayMode: this.sky.getDayNight(),
       oyoBooked: this.story.oyoBooked,
       principalOpen: !!this.map.schoolCampus?.principalEntryGranted,
@@ -1284,6 +1294,8 @@ class ChandilGame {
     }
     if (this.f1Race?.handleMessage?.(msg)) return;
     if (msg.type === 'welcome' || msg.type === 'ROOM_REJOIN_ACK') {
+      if (msg.maxPlayers) this.maxPlayers = msg.maxPlayers;
+      if (msg.roomMode) this.roomMode = msg.roomMode;
       const h = this.map.playerHouses?.[msg.slot];
       if (!msg.rejoined && h && (this.roomMode === 'squad' || msg.slot >= 2)) {
         this.player.pos.copy(h.spawn);
@@ -1301,18 +1313,22 @@ class ChandilGame {
       }
       this._saveRoomSession({ slot: msg.slot });
       this._syncVoicePeers();
+      this._updatePhoneCoopInfo();
       this.hud.toast(msg.rejoined
         ? `Reconnected seamlessly to Slot P${(msg.slot ?? 1) + 1}!`
         : `Joined Slot P${(msg.slot ?? 1) + 1}${h ? ` — ${h.name}` : ''}!`);
       return;
     }
     if (msg.type === 'peer_join') {
+      if (msg.maxPlayers) this.maxPlayers = msg.maxPlayers;
       this._upsertRemotePlayer(msg.peerId, msg.slot, msg.char, msg.name);
       this._syncVoicePeers();
+      this._updatePhoneCoopInfo();
       this.hud.toast(`${msg.name || `Player ${msg.slot + 1}`} joined the world!`);
       return;
     }
     if (msg.type === 'peer_replace') {
+      if (msg.maxPlayers) this.maxPlayers = msg.maxPlayers;
       if (msg.oldPeerId && msg.oldPeerId !== msg.peerId) {
         this._removeRemotePlayer(msg.oldPeerId);
         for (const [vIdx, owner] of this._remoteVehDrivers.entries()) {
@@ -1322,6 +1338,7 @@ class ChandilGame {
       this._upsertRemotePlayer(msg.peerId, msg.slot, msg.char, msg.name);
       this.voice?.replacePeer?.(msg.oldPeerId, msg.peerId);
       this._syncVoicePeers();
+      this._updatePhoneCoopInfo();
       this.hud.toast(`${msg.name || `Player ${(msg.slot ?? 1) + 1}`} reconnected!`);
       return;
     }
@@ -1349,6 +1366,7 @@ class ChandilGame {
       }
       if (this.remotePlayers.size === 0) this.partner.remoteActive = false;
       this._syncVoicePeers();
+      this._updatePhoneCoopInfo();
       this.hud.toast(`${leftName} left the room.`);
       return;
     }
@@ -1372,6 +1390,7 @@ class ChandilGame {
         }
       }
       this._syncVoicePeers();
+      this._updatePhoneCoopInfo();
       this.hud.toast(isRejoin
         ? `${rp?.name || 'Teammate'} reconnected!`
         : `${rp?.name || 'Partner'} joined your Chandil world!`);
@@ -1381,6 +1400,14 @@ class ChandilGame {
         else this.mp.send(snap);
       }
     } else if (msg.type === 'world_snapshot' || msg.type === 'sync_world') {
+      if (msg.maxPlayers) {
+        this.maxPlayers = msg.maxPlayers;
+        this.mp.maxPlayers = msg.maxPlayers;
+      }
+      if (msg.roomMode) {
+        this.roomMode = msg.roomMode;
+        this.mp.roomMode = msg.roomMode;
+      }
       const dm = msg.dayMode || 'day';
       if (this.sky.getDayNight() !== dm) {
         this.sky.setDayNight(dm);
@@ -1411,12 +1438,18 @@ class ChandilGame {
         }
       }
       if (Array.isArray(msg.roomPlayers)) {
+        let activeCount = 0;
         for (const rpInfo of msg.roomPlayers) {
+          if (!rpInfo.reconnecting) activeCount += 1;
           if (!rpInfo.peerId || rpInfo.slot === this.mp.localSlot) continue;
           const rp = this._upsertRemotePlayer(rpInfo.peerId, rpInfo.slot, rpInfo.char, rpInfo.name);
           if (rp) rp.reconnecting = !!rpInfo.reconnecting;
         }
+        if (this.playMode === 'join' && activeCount > 0) {
+          this.mp.guestPeerCount = Math.max(2, activeCount);
+        }
         this._syncVoicePeers();
+        this._updatePhoneCoopInfo();
       }
       this.syncObjectiveUI();
       this.refreshPhoneUI();

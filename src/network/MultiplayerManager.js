@@ -18,23 +18,31 @@ function simpleHash(str) {
 }
 
 export const SLOT_COLORS = ['#f59e0b', '#ec4899', '#38bdf8', '#22c55e', '#a855f7'];
-const REJOIN_GRACE_MS = 25000;
+const REJOIN_GRACE_MS = 12000;
 const HOST_HEARTBEAT_INTERVAL_MS = 2500;
-const HOST_TIMEOUT_MS = 11500;
+const GUEST_KEEPALIVE_INTERVAL_MS = 3500;
+const HOST_TIMEOUT_MS = 45000;
 
 export function getSharedIceServers() {
   const servers = [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+    { urls: 'stun:stun3.l.google.com:19302' },
     { urls: 'stun:global.stun.twilio.com:3478' },
   ];
   try {
     const env = typeof import.meta !== 'undefined' ? import.meta.env : null;
     if (env?.VITE_TURN_URL) {
-      const turn = { urls: String(env.VITE_TURN_URL).split(',').map((u) => u.trim()).filter(Boolean) };
-      if (env.VITE_TURN_USER) turn.username = String(env.VITE_TURN_USER);
-      if (env.VITE_TURN_PASS) turn.credential = String(env.VITE_TURN_PASS);
-      if (turn.urls.length) servers.push(turn);
+      const urls = String(env.VITE_TURN_URL).split(',').map((u) => u.trim()).filter(Boolean);
+      if (urls.length) {
+        const turn = { urls };
+        const user = env.VITE_TURN_USERNAME || env.VITE_TURN_USER;
+        const cred = env.VITE_TURN_CREDENTIAL || env.VITE_TURN_PASS;
+        if (user) turn.username = String(user);
+        if (cred) turn.credential = String(cred);
+        servers.push(turn);
+      }
     }
   } catch { /* ignore env check */ }
   return servers;
@@ -80,6 +88,9 @@ export class MultiplayerManager {
     this._pingTimer = null;
     this._hostHbTimer = null;
     this._retryTimer = null;
+    this._dialTimeout = null;
+    this._helloTimeout = null;
+    this._lastSendAt = 0;
     this._lastStateSig = '';
     this._idleSkip = 0;
     this._localState = null;
@@ -175,7 +186,7 @@ export class MultiplayerManager {
     if (type === 'webrtc') {
       return {
         short: 'WEBRTC ERROR',
-        text: `WebRTC connection error (${msg}).`,
+        text: `WebRTC connection error (${msg}). If across different networks, configure TURN or check firewall.`,
       };
     }
     if (type === 'socket-closed' || type === 'disconnected') {
@@ -403,6 +414,38 @@ export class MultiplayerManager {
     for (let s = 1; s < this.maxPlayers; s++) {
       if (!used.has(s)) return s;
     }
+    // If room appears full ONLY because disconnected tabs are inside REJOIN_GRACE_MS, reclaim oldest stale reservation
+    if (this.reservedSlots.size > 0) {
+      let oldestKey = null;
+      let oldestExp = Infinity;
+      for (const [k, r] of this.reservedSlots.entries()) {
+        if (r.expiresAt < oldestExp) {
+          oldestExp = r.expiresAt;
+          oldestKey = k;
+        }
+      }
+      if (oldestKey) {
+        const evicted = this.reservedSlots.get(oldestKey);
+        this.reservedSlots.delete(oldestKey);
+        this.broadcastReliable({
+          type: 'peer_leave',
+          peerId: evicted.oldPeerId,
+          slot: evicted.slot,
+          playerId: evicted.playerId,
+          reason: 'evicted',
+        });
+        if (this.onMessage) {
+          this.onMessage({
+            type: 'peer_leave',
+            peerId: evicted.oldPeerId,
+            slot: evicted.slot,
+            playerId: evicted.playerId,
+            reason: 'evicted',
+          });
+        }
+        return evicted.slot;
+      }
+    }
     return -1;
   }
 
@@ -421,9 +464,89 @@ export class MultiplayerManager {
     this.connected = this.getActivePeerCount() > 0;
   }
 
+  _finalizeHostHello(entry, conn, data, matchedSlot, pId, rToken, isRejoinMsg, reserved, replacedOldPid) {
+    const pid = entry.peerId;
+    entry.slot = matchedSlot;
+    entry.char = data.char || reserved?.char || 'riya';
+    entry.name = String(data.name || data.playerName || reserved?.name || '').trim().slice(0, 18);
+    entry.playerId = pId;
+    entry.reconnectToken = rToken;
+    entry.lastSeq = -1;
+
+    const peerCount = 1 + this.getActivePeerCount();
+    this.connected = peerCount > 1;
+
+    const peerList = [
+      { peerId: 'host', slot: 0, char: this.localChar, name: this.playerName, playerId: this.playerId },
+    ];
+    for (const p of this.peers.values()) {
+      if (p.peerId !== pid && p.slot >= 1) {
+        peerList.push({ peerId: p.peerId, slot: p.slot, char: p.char, name: p.name, playerId: p.playerId });
+      }
+    }
+
+    try {
+      conn.send({
+        type: isRejoinMsg ? 'ROOM_REJOIN_ACK' : 'welcome',
+        slot: entry.slot,
+        maxPlayers: this.maxPlayers,
+        roomMode: this.roomMode,
+        peers: peerList,
+        peerCount,
+        serverNow: Date.now(),
+        hostNowMs: Date.now(),
+        rejoined: isRejoinMsg,
+        replacedOldPid,
+      });
+    } catch (_) {}
+
+    if (replacedOldPid && replacedOldPid !== pid) {
+      this.broadcastReliable({
+        type: 'peer_replace',
+        oldPeerId: replacedOldPid,
+        peerId: pid,
+        slot: entry.slot,
+        char: entry.char,
+        name: entry.name,
+        playerId: entry.playerId,
+        peerCount,
+        maxPlayers: this.maxPlayers,
+      }, pid);
+    } else {
+      this.broadcastReliable({
+        type: 'peer_join',
+        peerId: pid,
+        slot: entry.slot,
+        char: entry.char,
+        name: entry.name,
+        playerId: entry.playerId,
+        peerCount,
+        maxPlayers: this.maxPlayers,
+      }, pid);
+    }
+
+    this.emitStatus('online', `${peerCount}/${this.maxPlayers} ONLINE`);
+    if (this.onMessage) {
+      this.onMessage({
+        type: isRejoinMsg ? 'ROOM_REJOIN' : 'hello',
+        peerId: pid,
+        replacedOldPid,
+        slot: entry.slot,
+        char: entry.char,
+        name: entry.name,
+        playerId: entry.playerId,
+        peerCount,
+        maxPlayers: this.maxPlayers,
+      });
+    }
+  }
+
   _attachHostReliableChannel(conn) {
     const pid = conn.peer;
     const existing = this.peers.get(pid);
+    if (existing?.conn && existing.conn !== conn) {
+      try { existing.conn.close(); } catch (_) {}
+    }
 
     const entry = existing || {
       peerId: pid,
@@ -439,17 +562,21 @@ export class MultiplayerManager {
       latestState: null,
     };
     entry.conn = conn;
+    entry.lastRecvAt = Date.now();
     this.peers.set(pid, entry);
 
-    conn.on('open', () => {
+    const onOpen = () => {
       entry.lastRecvAt = Date.now();
       this._startHostHeartbeat();
-    });
+    };
+    if (conn.open) onOpen();
+    conn.on('open', onOpen);
 
     conn.on('data', (data) => {
       if (!data || typeof data !== 'object') return;
       entry.lastRecvAt = Date.now();
 
+      if (data.type === 'keepalive' || data.type === 'pong') return;
       if (data.type === 'bye' || data.type === 'PLAYER_LEFT') {
         this._removeHostPeer(pid, true);
         return;
@@ -473,7 +600,7 @@ export class MultiplayerManager {
         return;
       }
       if (data.type === 'hello' || data.type === 'ROOM_REJOIN') {
-        if (String(data.pin ?? '') !== String(this.pin)) {
+        if (String(data.pin ?? '').trim() !== String(this.pin)) {
           this._rejectHostChannel(entry, conn, { type: 'wrong_pin' });
           return;
         }
@@ -512,6 +639,8 @@ export class MultiplayerManager {
           }
         }
 
+        if (entry._probingRoomFull) return;
+
         if (matchedSlot < 0) {
           if (entry.slot >= 1) {
             matchedSlot = entry.slot;
@@ -521,79 +650,50 @@ export class MultiplayerManager {
         }
 
         if (matchedSlot < 0) {
-          this._rejectHostChannel(entry, conn, { type: 'room_full', maxPlayers: this.maxPlayers });
+          // Room appears full: probe all existing guests (abruptly closed tabs may still report conn.open until ICE fails)
+          entry._probingRoomFull = true;
+          const probeSentAt = Date.now();
+          for (const [oldPid, other] of Array.from(this.peers.entries())) {
+            if (oldPid === pid || other.slot < 1) continue;
+            const iceSt = other.conn?.peerConnection?.iceConnectionState;
+            if (!other.conn?.open || iceSt === 'failed' || iceSt === 'closed') {
+              this._removeHostPeer(oldPid, true);
+              continue;
+            }
+            try {
+              other.conn.send({ type: 'ping', ts: probeSentAt, probe: true });
+            } catch (_) {
+              this._removeHostPeer(oldPid, true);
+            }
+          }
+          matchedSlot = this._allocateFreeSlot();
+          if (matchedSlot >= 0) {
+            entry._probingRoomFull = false;
+            this._finalizeHostHello(entry, conn, data, matchedSlot, pId, rToken, isRejoinMsg, reserved, replacedOldPid);
+            return;
+          }
+          setTimeout(() => {
+            entry._probingRoomFull = false;
+            if (this._destroyed || this.mode !== 'host' || this.peers.get(pid) !== entry || !conn.open) return;
+            for (const [oldPid, other] of Array.from(this.peers.entries())) {
+              if (oldPid === pid || other.slot < 1) continue;
+              const iceSt = other.conn?.peerConnection?.iceConnectionState;
+              const unresponsive = other.lastRecvAt < probeSentAt;
+              if (unresponsive || !other.conn?.open || iceSt === 'disconnected' || iceSt === 'failed' || iceSt === 'closed') {
+                this._removeHostPeer(oldPid, true);
+              }
+            }
+            const retriedSlot = this._allocateFreeSlot();
+            if (retriedSlot < 0) {
+              this._rejectHostChannel(entry, conn, { type: 'room_full', maxPlayers: this.maxPlayers });
+              return;
+            }
+            this._finalizeHostHello(entry, conn, data, retriedSlot, pId, rToken, isRejoinMsg, null, null);
+          }, 1100);
           return;
         }
 
-        entry.slot = matchedSlot;
-        entry.char = data.char || reserved?.char || 'riya';
-        entry.name = String(data.name || data.playerName || reserved?.name || '').trim().slice(0, 18);
-        entry.playerId = pId;
-        entry.reconnectToken = rToken;
-        entry.lastSeq = -1;
-
-        const peerCount = 1 + this.getActivePeerCount();
-        this.connected = peerCount > 1;
-
-        const peerList = [
-          { peerId: 'host', slot: 0, char: this.localChar, name: this.playerName, playerId: this.playerId },
-        ];
-        for (const p of this.peers.values()) {
-          if (p.peerId !== pid && p.slot >= 1) {
-            peerList.push({ peerId: p.peerId, slot: p.slot, char: p.char, name: p.name, playerId: p.playerId });
-          }
-        }
-
-        try {
-          conn.send({
-            type: isRejoinMsg ? 'ROOM_REJOIN_ACK' : 'welcome',
-            slot: entry.slot,
-            maxPlayers: this.maxPlayers,
-            roomMode: this.roomMode,
-            peers: peerList,
-            peerCount,
-            serverNow: Date.now(),
-            hostNowMs: Date.now(),
-            rejoined: isRejoinMsg,
-            replacedOldPid,
-          });
-        } catch (_) {}
-
-        if (replacedOldPid && replacedOldPid !== pid) {
-          this.broadcastReliable({
-            type: 'peer_replace',
-            oldPeerId: replacedOldPid,
-            peerId: pid,
-            slot: entry.slot,
-            char: entry.char,
-            name: entry.name,
-            playerId: entry.playerId,
-            peerCount,
-          }, pid);
-        } else {
-          this.broadcastReliable({
-            type: 'peer_join',
-            peerId: pid,
-            slot: entry.slot,
-            char: entry.char,
-            name: entry.name,
-            playerId: entry.playerId,
-            peerCount,
-          }, pid);
-        }
-
-        this.emitStatus('online', `${peerCount}/${this.maxPlayers} ONLINE`);
-        if (this.onMessage) {
-          this.onMessage({
-            type: isRejoinMsg ? 'ROOM_REJOIN' : 'hello',
-            peerId: pid,
-            replacedOldPid,
-            slot: entry.slot,
-            char: entry.char,
-            name: entry.name,
-            playerId: entry.playerId,
-          });
-        }
+        this._finalizeHostHello(entry, conn, data, matchedSlot, pId, rToken, isRejoinMsg, reserved, replacedOldPid);
         return;
       }
 
@@ -744,7 +844,10 @@ export class MultiplayerManager {
       const now = Date.now();
       this._pruneExpiredReservations(now);
       for (const [pid, entry] of this.peers.entries()) {
-        if (now - entry.lastRecvAt > HOST_TIMEOUT_MS) {
+        const iceSt = entry.conn?.peerConnection?.iceConnectionState;
+        const hardDead = !entry.conn?.open || iceSt === 'failed' || iceSt === 'closed';
+        const idleDur = now - entry.lastRecvAt;
+        if ((hardDead && idleDur > 5000) || (iceSt === 'disconnected' && idleDur > 6000) || idleDur > HOST_TIMEOUT_MS) {
           this._removeHostPeer(pid, false);
         }
       }
@@ -754,6 +857,7 @@ export class MultiplayerManager {
           type: 'HOST_HEARTBEAT',
           hostNowMs: now,
           peerCount: 1 + activePeers,
+          maxPlayers: this.maxPlayers,
         });
       }
     }, HOST_HEARTBEAT_INTERVAL_MS);
@@ -761,9 +865,28 @@ export class MultiplayerManager {
 
   _dialHost(hostId) {
     if (!this.peer || this.peer.destroyed || this._hostClosedRoom) return;
+    clearTimeout(this._dialTimeout);
+    clearTimeout(this._helloTimeout);
+    if (this.conn && !this.conn.open) {
+      try { this.conn.close(); } catch (_) {}
+      this.conn = null;
+    }
     // Complete join handshake exclusively on reliable primary channel first; upgrade unreliable stateConn after welcome
     const conn = this.peer.connect(hostId, { reliable: true, metadata: { pin: this.pin, char: this.localChar } });
-    if (conn) this._attachGuestReliableChannel(conn);
+    if (conn) {
+      this._attachGuestReliableChannel(conn);
+      this._dialTimeout = setTimeout(() => {
+        if (this._destroyed || this._hostClosedRoom || this.conn !== conn || conn.open) return;
+        try { conn.close(); } catch (_) {}
+        if (this.retryCount < this.maxRetries) {
+          this.emitStatus('waiting', `Retrying connection to "${this.roomCode}" (${this.retryCount + 1}/${this.maxRetries})...`);
+          this._scheduleReconnect(hostId);
+        } else {
+          this._hostClosedRoom = true;
+          this.emitStatus('error', `Timed out connecting to "${this.roomCode}". Check network/firewall or Host status.`, 'WEBRTC ERROR');
+        }
+      }, 7500);
+    }
   }
 
   _dialStateChannel(hostId) {
@@ -780,11 +903,15 @@ export class MultiplayerManager {
 
   _attachGuestReliableChannel(conn) {
     this.conn = conn;
-    conn.on('open', () => {
+    const handleOpen = () => {
+      if (this.conn !== conn || this._destroyed || this._hostClosedRoom) return;
+      clearTimeout(this._dialTimeout);
+      this._dialTimeout = null;
       this.retryCount = 0;
       this.lastRemoteSeq = -1;
       this.lastRemoteCritSeq = -1;
       this.lastRecvAt = Date.now();
+      this._lastSendAt = Date.now();
       conn.send({
         type: this.isRejoin ? 'ROOM_REJOIN' : 'hello',
         roomId: this.roomCode,
@@ -799,6 +926,18 @@ export class MultiplayerManager {
         clientId: this._clientId,
       });
       conn.send({ type: 'SYNC_PING', clientSendTs: Date.now() });
+      clearTimeout(this._helloTimeout);
+      this._helloTimeout = setTimeout(() => {
+        if (this._destroyed || this._hostClosedRoom || this.conn !== conn || this.connected) return;
+        try { conn.close(); } catch (_) {}
+        if (this.retryCount < this.maxRetries) {
+          this.emitStatus('waiting', `Handshake timeout for "${this.roomCode}" — retrying...`);
+          this._scheduleReconnect(this.hostPeerId);
+        } else {
+          this._hostClosedRoom = true;
+          this.emitStatus('error', `Host did not respond for "${this.roomCode}".`, 'TIMEOUT');
+        }
+      }, 6000);
       this._startGuestHeartbeat();
       if (conn.peerConnection) {
         conn.peerConnection.oniceconnectionstatechange = () => {
@@ -809,7 +948,9 @@ export class MultiplayerManager {
         };
       }
       this.emitStatus('waiting', `Joining "${this.roomCode}"...`);
-    });
+    };
+    if (conn.open) handleOpen();
+    conn.on('open', handleOpen);
 
     conn.on('data', (data) => {
       if (!data || typeof data !== 'object') return;
@@ -817,6 +958,8 @@ export class MultiplayerManager {
       if (data.type === 'bye' || data.type === 'HOST_DISCONNECTED_CLOSE') {
         if (this.conn === conn) {
           this._hostClosedRoom = true;
+          clearTimeout(this._dialTimeout);
+          clearTimeout(this._helloTimeout);
           clearInterval(this._pingTimer);
           this._pingTimer = null;
           this.connected = false;
@@ -830,6 +973,8 @@ export class MultiplayerManager {
       }
       if (data.type === 'HOST_HEARTBEAT') {
         if (typeof data.peerCount === 'number') this.guestPeerCount = data.peerCount;
+        if (typeof data.maxPlayers === 'number') this.maxPlayers = data.maxPlayers;
+        try { if (conn.open) conn.send({ type: 'keepalive', ts: Date.now() }); } catch (_) {}
         return;
       }
       if (data.type === 'ping') {
@@ -841,6 +986,7 @@ export class MultiplayerManager {
         return;
       }
       if (data.type === 'wrong_pin') {
+        clearTimeout(this._helloTimeout);
         this._hostClosedRoom = true;
         this.connected = false;
         this.emitStatus('error', `Wrong Secret PIN for room "${this.roomCode}".`, 'WRONG PIN');
@@ -848,6 +994,7 @@ export class MultiplayerManager {
         return;
       }
       if (data.type === 'mode_mismatch') {
+        clearTimeout(this._helloTimeout);
         this._hostClosedRoom = true;
         this.connected = false;
         const exp = data.expectedMode === 'squad' ? 'Squad Mode (4–5P)' : 'Couple Mode (2P)';
@@ -856,6 +1003,7 @@ export class MultiplayerManager {
         return;
       }
       if (data.type === 'room_full') {
+        clearTimeout(this._helloTimeout);
         this._hostClosedRoom = true;
         this.connected = false;
         this.emitStatus('error', `Room is full (Max ${data.maxPlayers || this.maxPlayers} players).`, 'ROOM FULL');
@@ -863,6 +1011,10 @@ export class MultiplayerManager {
         return;
       }
       if (data.type === 'welcome' || data.type === 'ROOM_REJOIN_ACK') {
+        clearTimeout(this._dialTimeout);
+        clearTimeout(this._helloTimeout);
+        this._dialTimeout = null;
+        this._helloTimeout = null;
         this._hasJoinedOnce = true;
         this.connected = true;
         this.isRejoin = false;
@@ -881,6 +1033,7 @@ export class MultiplayerManager {
       }
       if ((data.type === 'peer_join' || data.type === 'peer_replace' || data.type === 'peer_leave') && typeof data.peerCount === 'number') {
         this.guestPeerCount = data.peerCount;
+        if (typeof data.maxPlayers === 'number') this.maxPlayers = data.maxPlayers;
       }
       if (data.type === 'players_state' && typeof data.seq === 'number') {
         if (data.seq <= this.lastRemoteSeq) return;
@@ -966,18 +1119,27 @@ export class MultiplayerManager {
   _startGuestHeartbeat() {
     clearInterval(this._pingTimer);
     this.lastRecvAt = Date.now();
+    this._lastSendAt = Date.now();
+    let pingCounter = 0;
     this._pingTimer = setInterval(() => {
       if (this._destroyed || this._hostClosedRoom || !this.connected || !this.conn || !this.conn.open) return;
-      if (Date.now() - this.lastRecvAt > HOST_TIMEOUT_MS) {
+      const now = Date.now();
+      const iceSt = this.conn?.peerConnection?.iceConnectionState;
+      if (iceSt === 'failed' || iceSt === 'closed' || (now - this.lastRecvAt > HOST_TIMEOUT_MS && (typeof document === 'undefined' || !document.hidden))) {
         this._hostClosedRoom = true;
         this.connected = false;
-        this.emitStatus('host_closed', 'Host disconnected — room closed');
+        this.emitStatus('host_closed', 'Host disconnected — room closed', 'HOST CLOSED');
         if (this.onMessage) this.onMessage({ type: 'HOST_DISCONNECTED_CLOSE', reason: 'host_timeout' });
         try { this.conn.close(); } catch (_) {}
         return;
       }
-      this.send({ type: 'SYNC_PING', clientSendTs: Date.now() });
-    }, 10000);
+      pingCounter = (pingCounter + 1) % 3;
+      if (pingCounter === 0) {
+        this.send({ type: 'SYNC_PING', clientSendTs: now });
+      } else if (now - this._lastSendAt >= GUEST_KEEPALIVE_INTERVAL_MS - 200) {
+        this.send({ type: 'keepalive' });
+      }
+    }, GUEST_KEEPALIVE_INTERVAL_MS);
   }
 
   broadcastReliable(payload, excludePeerId = null) {
@@ -1107,9 +1269,11 @@ export class MultiplayerManager {
       if (this.stateConn && this.stateConn.open) {
         try {
           this.stateConn.send(compact);
+          this._lastSendAt = Date.now();
           return;
         } catch (_) {}
       }
+      this._lastSendAt = Date.now();
       this.send(compact);
     }
   }
@@ -1142,6 +1306,10 @@ export class MultiplayerManager {
     this._hostHbTimer = null;
     clearTimeout(this._retryTimer);
     this._retryTimer = null;
+    clearTimeout(this._dialTimeout);
+    this._dialTimeout = null;
+    clearTimeout(this._helloTimeout);
+    this._helloTimeout = null;
     for (const entry of this.peers.values()) {
       if (sendLeave && this.mode === 'host' && entry.conn?.open) {
         try { entry.conn.send({ type: 'HOST_DISCONNECTED_CLOSE', reason: 'host_closed' }); } catch (_) {}
