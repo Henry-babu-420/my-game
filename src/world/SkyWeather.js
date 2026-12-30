@@ -153,6 +153,7 @@ export class SkyWeather {
         uniforms: this.skyUniforms,
         side: THREE.BackSide,
         depthWrite: false,
+        depthTest: false,
         fog: false,
         vertexShader: /* glsl */`
           varying vec3 vDir;
@@ -222,7 +223,7 @@ export class SkyWeather {
             vec3 rayleigh = mix(uTopColor, uMidColor, pow(max(1.0 - elev, 0.0001), 1.25));
             vec3 sky = mix(rayleigh, uHorizonColor, scatterAir);
 
-            float aboveHoriz = smoothstep(-0.015, 0.055, d.y);
+            float aboveHoriz = smoothstep(-0.045, 0.095, d.y);
             vec3 sDir = normalize(uSunDir);
             float mu = max(dot(d, sDir), 0.0001);
 
@@ -292,6 +293,7 @@ export class SkyWeather {
       })
     );
     this.skyDome.renderOrder = -2;
+    this.skyDome.frustumCulled = false;
     this.skyDome.userData.noSSAO = true;
     scene.add(this.skyDome);
 

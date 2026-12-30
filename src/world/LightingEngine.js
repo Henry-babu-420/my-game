@@ -659,6 +659,17 @@ export class LightingEngine {
 
   render(camera) {
     if (!this.renderer || !camera) return;
+    if (this.sky?.skyDome) {
+      const skyScale = Math.max(0.08, Math.min(1.0, ((camera.far || 980) * 0.72) / 1280));
+      this.sky.skyDome.position.copy(camera.position);
+      this.sky.skyDome.scale.setScalar(skyScale);
+      this.sky.skyDome.updateMatrixWorld();
+    }
+    if (this.sky?.stars) {
+      const starScale = Math.max(0.08, Math.min(1.0, ((camera.far || 980) * 0.72) / 1280));
+      this.sky.stars.position.copy(camera.position);
+      this.sky.stars.scale.setScalar(starScale);
+    }
     const now = typeof performance !== 'undefined' ? performance.now() : 0;
     if (now > 0 && this._lastRenderMs > 0) {
       const frameMs = now - this._lastRenderMs;

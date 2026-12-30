@@ -346,28 +346,37 @@ function makeBrakingBoardTex(meters) {
 
 function makeCatchFenceTex() {
   const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 64;
+  c.width = 128;
+  c.height = 128;
   const ctx = c.getContext('2d');
   if (ctx) {
-    ctx.clearRect(0, 0, 64, 64);
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.85)';
-    ctx.lineWidth = 2.0;
-    for (let i = -64; i <= 128; i += 16) {
+    ctx.clearRect(0, 0, 128, 128);
+    ctx.strokeStyle = 'rgba(52, 61, 74, 0.92)';
+    ctx.lineWidth = 1.4;
+    for (let i = -128; i <= 256; i += 24) {
       ctx.beginPath();
       ctx.moveTo(i, 0);
-      ctx.lineTo(i + 64, 64);
+      ctx.lineTo(i + 128, 128);
       ctx.stroke();
       ctx.beginPath();
-      ctx.moveTo(i + 64, 0);
-      ctx.lineTo(i, 64);
+      ctx.moveTo(i + 128, 0);
+      ctx.lineTo(i, 128);
       ctx.stroke();
     }
+    ctx.strokeStyle = 'rgba(71, 85, 105, 0.95)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(0, 3);
+    ctx.lineTo(128, 3);
+    ctx.moveTo(0, 125);
+    ctx.lineTo(128, 125);
+    ctx.stroke();
   }
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(6, 1);
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.repeat.set(3, 1);
+  tex.anisotropy = 4;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -483,10 +492,10 @@ function createTunnelVaultGeo(pts, width = 25.0, height = 8.6) {
   return geo;
 }
 
-// Hollow 3D hillside rock-cap arching smoothly OVER the tunnel concrete vault (never blocking road!)
-function createTunnelRockOverburdenGeo(pts, innerSpan = 26.0, outerSpan = 56.0, crestH = 19.5) {
+// Hollow 3D hillside rock-cap arching smoothly OVER the tunnel concrete vault + broad shoulder flanks (never blocking road!)
+function createTunnelRockOverburdenGeo(pts, innerSpan = 27.6, outerSpan = 104.0, crestH = 29.0) {
   const n = pts.length;
-  const arcSteps = 10;
+  const arcSteps = 12;
   const ringVerts = arcSteps + 1;
   const positions = new Float32Array(n * ringVerts * 3);
   const uvs = new Float32Array(n * ringVerts * 2);
@@ -511,31 +520,32 @@ function createTunnelRockOverburdenGeo(pts, innerSpan = 26.0, outerSpan = 56.0, 
 
     // Taper smoothly down at tunnel portals (u=0 and u=1) so mouths stay wide open!
     const uLen = i / (n - 1);
-    const portalTaper = Math.sin(Math.min(1, Math.max(0, (uLen - 0.04) / 0.92)) * Math.PI);
-    const envH = 9.0 + (crestH - 9.0) * Math.pow(portalTaper, 0.55);
+    const portalTaper = Math.sin(Math.min(1, Math.max(0, (uLen - 0.03) / 0.94)) * Math.PI);
+    const envH = 9.4 + (crestH - 9.4) * Math.pow(portalTaper, 0.52);
 
     for (let a = 0; a <= arcSteps; a++) {
       const s = a / arcSteps; // 0..1 across width
       const ang = s * Math.PI;
       const lat = -Math.cos(ang) * (outerSpan * 0.5);
-      // Outside innerSpan/2, drop down to -1.5m ground; inside, stay cleanly ABOVE tunnel vault (>= 9.1m)!
+      // Outside innerSpan/2, slope gradually across wide rocky shoulders down to -1.5m ground; inside, stay cleanly ABOVE tunnel vault (>= 9.2m)!
       const absLat = Math.abs(lat);
       let vert = -1.5;
       if (absLat < innerSpan * 0.5) {
         vert = Math.max(9.2, Math.sin(ang) * envH);
       } else {
         const slopeT = 1.0 - THREE.MathUtils.clamp((absLat - innerSpan * 0.5) / ((outerSpan - innerSpan) * 0.5), 0, 1);
-        vert = -1.5 + slopeT * (9.2 + 1.5);
+        const shoulderH = Math.max(9.4, Math.sin(ang) * envH * 0.88);
+        vert = -1.5 + Math.pow(slopeT, 0.78) * (shoulderH + 1.5);
       }
-      const jitter = (Math.sin(accum * 0.14 + a * 1.7) * 0.75 + Math.cos(accum * 0.09 - a * 1.3) * 0.55) * (s > 0.1 && s < 0.9 ? 1 : 0.2);
+      const jitter = (Math.sin(accum * 0.12 + a * 1.7) * 1.05 + Math.cos(accum * 0.075 - a * 1.3) * 0.75) * (s > 0.08 && s < 0.92 ? 1 : 0.25);
       const wy = (vert > 0 ? p.y + vert + jitter : -1.5);
       const vi = i * ringVerts + a;
       positions[vi * 3] = p.x + rx * lat;
       positions[vi * 3 + 1] = wy;
       positions[vi * 3 + 2] = p.z + rz * lat;
       // World-scaled UVs so rock texture never stretches horizontally!
-      uvs[vi * 2] = (a / arcSteps) * 4.5;
-      uvs[vi * 2 + 1] = accum * 0.075;
+      uvs[vi * 2] = (a / arcSteps) * 6.5;
+      uvs[vi * 2 + 1] = accum * 0.065;
 
       const c = grassCol.clone().lerp(rockCol, THREE.MathUtils.clamp((wy - p.y) / 14, 0.2, 0.88));
       colors[vi * 3] = c.r;
@@ -557,6 +567,55 @@ function createTunnelRockOverburdenGeo(pts, innerSpan = 26.0, outerSpan = 56.0, 
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Broad sloped rocky wing embankments flanking each tunnel portal (outside road clearance |lat| >= 15.2m)
+function createTunnelWingFlankGeo(ep, tx, tz, side, len = 24.0, innerOff = 15.2, outerOff = 52.0, ridgeH = 11.5) {
+  const rx = -tz * side;
+  const rz = tx * side;
+  const uSteps = 4;
+  const vSteps = 4;
+  const positions = [];
+  const uvs = [];
+  const colors = [];
+  const indices = [];
+  const grassCol = new THREE.Color(0x3a4d2c);
+  const rockCol = new THREE.Color(0x635d52);
+
+  for (let ui = 0; ui <= uSteps; ui++) {
+    const u = ui / uSteps;
+    const along = u * len;
+    const endFade = 1.0 - THREE.MathUtils.smoothstep(u, 0.08, 1.0);
+    for (let vi = 0; vi <= vSteps; vi++) {
+      const v = vi / vSteps;
+      const lat = THREE.MathUtils.lerp(innerOff, outerOff, v);
+      const latFade = 1.0 - Math.pow(v, 0.85);
+      const h = -1.5 + endFade * latFade * (ridgeH + 1.5);
+      const wy = ep.y + h;
+      positions.push(ep.x + tx * along + rx * lat, wy, ep.z + tz * along + rz * lat);
+      uvs.push(v * 2.4, u * 1.8);
+      const c = grassCol.clone().lerp(rockCol, THREE.MathUtils.clamp(h / 10.0, 0.12, 0.82));
+      colors.push(c.r, c.g, c.b);
+    }
+  }
+  const colsPerRow = vSteps + 1;
+  for (let ui = 0; ui < uSteps; ui++) {
+    for (let vi = 0; vi < vSteps; vi++) {
+      const a0 = ui * colsPerRow + vi;
+      const a1 = a0 + 1;
+      const b0 = (ui + 1) * colsPerRow + vi;
+      const b1 = b0 + 1;
+      if (side > 0) indices.push(a0, a1, b0, a1, b1, b0);
+      else indices.push(a0, b0, a1, a1, b0, b1);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
@@ -1038,13 +1097,29 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     vaultMesh.receiveShadow = true;
     scene.add(vaultMesh);
 
-    // Hollow 3D hillside rock overburden arching over the vault (FrontSide + frustum culled!)
-    const rockGeo = createTunnelRockOverburdenGeo(tPts, 27.6, 60.0, 19.8);
+    // Hollow 3D hillside rock overburden + wide sloping shoulder wings (FrontSide + frustum culled!)
+    const rockGeo = createTunnelRockOverburdenGeo(tPts, 27.6, 104.0, 29.0);
     rockGeo.computeBoundingSphere();
     const rockShell = new THREE.Mesh(rockGeo, rockOverMat);
     rockShell.castShadow = false;
     rockShell.receiveShadow = true;
     scene.add(rockShell);
+
+    // Flared rocky portal wing embankments extending smoothly from portal sides onto surrounding terrain
+    const epStart = tPts[0];
+    const epEnd = tPts[tPts.length - 1];
+    const tDirX = td.axis === 'x' ? 1 : 0;
+    const tDirZ = td.axis === 'z' ? 1 : 0;
+    for (const [epPt, sSign] of [[epStart, -1], [epEnd, 1]]) {
+      for (const side of [-1, 1]) {
+        const wingGeo = createTunnelWingFlankGeo(epPt, tDirX * sSign, tDirZ * sSign, side, 24.0, 15.2, 52.0, 11.5);
+        wingGeo.computeBoundingSphere();
+        const wingMesh = new THREE.Mesh(wingGeo, rockOverMat);
+        wingMesh.castShadow = false;
+        wingMesh.receiveShadow = true;
+        scene.add(wingMesh);
+      }
+    }
 
     // Open concrete portals + grounded embankment abutments (never floating with sky beneath on elevated viaducts!)
     for (const endIdx of [0, tPts.length - 1]) {
@@ -1574,11 +1649,13 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     { id: 'S4', name: 'NE Dalma Tunnel', x: 195, z: -675, r: 22 },
   ];
   const speedTrap = { x: 520, z: 18, r: 20 };
+  const loopLen = Math.max(1, loopCurve.getLength());
+  const MIN_VALID_LAP_MS = Math.max(44000, Math.round((loopLen / 95) * 1000));
   const bestSectorMs = [0, 0, 0, 0];
   let bestLapMs = 0;
   try {
-    const saved = Number(localStorage.getItem('chandil_f1_best_ms'));
-    if (Number.isFinite(saved) && saved > 0) bestLapMs = saved;
+    const saved = Number(localStorage.getItem('chandil_f1_best_v2_ms'));
+    if (Number.isFinite(saved) && saved >= MIN_VALID_LAP_MS) bestLapMs = saved;
   } catch { /* ignore */ }
   const lapState = {
     active: false,
@@ -1586,7 +1663,7 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     lapStartMs: 0,
     sectorStartMs: 0,
     sectorColors: ['none', 'none', 'none', 'none'],
-    sectorIdx: 0, // 0..3 (must hit S1..S4 or >=3 sectors before Start/Finish completes a lap)
+    sectorIdx: 0, // 0..3 (must hit all 4 sectors S1..S4 before Start/Finish completes a valid lap)
     sectorsHit: 0,
     topKmh: 0,
     lastTrapKmh: 0,
@@ -1594,7 +1671,6 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     lastStartCrossMs: 0,
   };
 
-  const loopLen = Math.max(1, loopCurve.getLength());
   const ARC_SAMPLES = 400;
   const arcPts = new Array(ARC_SAMPLES);
   const arcGrid = new Map();
@@ -1745,65 +1821,109 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     scene.add(drsInst);
   }
 
-  // 3. Elevated Viaduct Semi-Transparent Catch-Fence Uprights, Top Rails & Hardware-Cutout Mesh (2 low-cost InstancedMeshes!)
+  // 3. Elevated Viaduct Semi-Transparent Catch-Fence Uprights & Crisp Dark-Steel Chain-Link Mesh (tangent & slope aligned!)
   {
     const fenceSegs = [];
-    for (let i = 0; i < loopPts.length - 1; i += 2) {
-      const p0 = loopPts[i];
-      const p1 = loopPts[(i + 2) % (loopPts.length - 1)];
-      const mx = (p0.x + p1.x) * 0.5;
-      const my = (p0.y + p1.y) * 0.5;
-      const mz = (p0.z + p1.z) * 0.5;
-      if (my < 4.5 || isInJunctionCutout(mx, mz)) continue;
-      // Skip tunnel interiors
-      let inTun = false;
+    const nLoop = loopPts.length - 1;
+    const normX = new Float32Array(nLoop);
+    const normZ = new Float32Array(nLoop);
+    for (let i = 0; i < nLoop; i++) {
+      const pPrev = loopPts[(i - 1 + nLoop) % nLoop];
+      const pNext = loopPts[(i + 1) % nLoop];
+      const tx = pNext.x - pPrev.x;
+      const tz = pNext.z - pPrev.z;
+      const tLen = Math.hypot(tx, tz) || 1;
+      normX[i] = tz / tLen;
+      normZ[i] = -tx / tLen;
+    }
+    const isTunnelArea = (px, pz) => {
       for (const td of tunnelDefs) {
-        if (mx >= td.minX - 6 && mx <= td.maxX + 6 && mz >= td.minZ - 6 && mz <= td.maxZ + 6) {
-          inTun = true;
-          break;
-        }
+        if (px >= td.minX - 6 && px <= td.maxX + 6 && pz >= td.minZ - 6 && pz <= td.maxZ + 6) return true;
       }
-      if (inTun) continue;
-      const yaw = Math.atan2(p1.x - p0.x, p1.z - p0.z);
-      const len = Math.hypot(p1.x - p0.x, p1.z - p0.z) + 0.2;
-      const rx = Math.cos(yaw);
-      const rz = -Math.sin(yaw);
+      return false;
+    };
+    const BARRIER_LAT = 11.48;
+    const FENCE_H = 1.24;
+    const FENCE_CENTER_OFF = 0.91 + FENCE_H * 0.5;
+    for (let i = 0; i < nLoop; i += 2) {
+      const iNext = (i + 2) % nLoop;
+      const p0 = loopPts[i];
+      const p1 = loopPts[iNext];
+      const my = (p0.y + p1.y) * 0.5;
+      if (my < 4.5) continue;
       for (const side of [-1, 1]) {
+        const ax = p0.x + side * normX[i] * BARRIER_LAT;
+        const ay = p0.y;
+        const az = p0.z + side * normZ[i] * BARRIER_LAT;
+        const bx = p1.x + side * normX[iNext] * BARRIER_LAT;
+        const by = p1.y;
+        const bz = p1.z + side * normZ[iNext] * BARRIER_LAT;
+        const mx = (ax + bx) * 0.5;
+        const mz = (az + bz) * 0.5;
+        if (isInJunctionCutout(mx, mz) || isInJunctionCutout(ax, az) || isInJunctionCutout(bx, bz)) continue;
+        if (isTunnelArea(mx, mz) || isTunnelArea(ax, az) || isTunnelArea(bx, bz)) continue;
+        const dx = bx - ax;
+        const dy = by - ay;
+        const dz = bz - az;
+        const segLen3D = Math.hypot(dx, dy, dz);
+        if (segLen3D < 0.5) continue;
         fenceSegs.push({
-          x: mx + side * rx * 11.46,
-          y: my + 1.65,
-          z: mz + side * rz * 11.46,
-          yaw: yaw + Math.PI * 0.5,
-          len,
-          postX: p0.x + side * rx * 11.46,
-          postY: my + 1.62,
-          postZ: p0.z + side * rz * 11.46,
+          mx,
+          my: my + FENCE_CENTER_OFF,
+          mz,
+          dx: dx / segLen3D,
+          dy: dy / segLen3D,
+          dz: dz / segLen3D,
+          len: segLen3D,
+          postX: ax,
+          postY: ay + FENCE_CENTER_OFF,
+          postZ: az,
         });
       }
     }
     if (fenceSegs.length) {
-      const meshGeo = new THREE.PlaneGeometry(1.0, 1.55);
-      const meshMat = new THREE.MeshBasicMaterial({
+      const meshGeo = new THREE.PlaneGeometry(1.0, FENCE_H);
+      const meshMat = new THREE.MeshStandardMaterial({
         map: makeCatchFenceTex(),
-        alphaTest: 0.35,
+        alphaTest: 0.42,
+        roughness: 0.65,
+        metalness: 0.50,
         side: THREE.DoubleSide,
       });
       const fenceInst = new THREE.InstancedMesh(meshGeo, meshMat, fenceSegs.length);
       fenceInst.castShadow = false;
-      const fPostGeo = new THREE.BoxGeometry(0.09, 1.65, 0.09);
-      const fPostMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.72, metalness: 0.45 });
+      fenceInst.receiveShadow = false;
+      const fPostGeo = new THREE.BoxGeometry(0.08, FENCE_H + 0.06, 0.08);
+      const fPostMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.72, metalness: 0.52 });
       const fPostInst = new THREE.InstancedMesh(fPostGeo, fPostMat, fenceSegs.length);
       fPostInst.castShadow = false;
+      fPostInst.receiveShadow = false;
+
+      const xAxis = new THREE.Vector3();
+      const yAxis = new THREE.Vector3();
+      const zAxis = new THREE.Vector3();
+      const worldUp = new THREE.Vector3(0, 1, 0);
+      const rotMat = new THREE.Matrix4();
+      const postQuat = new THREE.Quaternion();
+
       for (let i = 0; i < fenceSegs.length; i++) {
         const fs = fenceSegs[i];
-        dummy.position.set(fs.x, fs.y, fs.z);
-        dummy.rotation.set(0, fs.yaw, 0);
+        xAxis.set(fs.dx, fs.dy, fs.dz).normalize();
+        zAxis.crossVectors(xAxis, worldUp);
+        if (zAxis.lengthSq() < 1e-6) zAxis.set(0, 0, 1);
+        else zAxis.normalize();
+        yAxis.crossVectors(zAxis, xAxis).normalize();
+        rotMat.makeBasis(xAxis, yAxis, zAxis);
+
+        dummy.position.set(fs.mx, fs.my, fs.mz);
+        dummy.quaternion.setFromRotationMatrix(rotMat);
         dummy.scale.set(fs.len, 1, 1);
         dummy.updateMatrix();
         fenceInst.setMatrixAt(i, dummy.matrix);
 
+        postQuat.setFromAxisAngle(worldUp, Math.atan2(fs.dx, fs.dz));
         dummy.position.set(fs.postX, fs.postY, fs.postZ);
-        dummy.rotation.set(0, fs.yaw, 0);
+        dummy.quaternion.copy(postQuat);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         fPostInst.setMatrixAt(i, dummy.matrix);
@@ -2414,7 +2534,7 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
             lapState.topKmh = kmh;
             lapState.lastTrapKmh = 0;
             hud.toast('🏎️ F1 Lap 1 Started! Clockwise through 4 Tunnels!');
-          } else if (lapState.sectorsHit >= 3) {
+          } else if (lapState.sectorsHit >= 4) {
             const finalSplitMs = Math.round(nowMs - (lapState.sectorStartMs || lapState.lapStartMs));
             const prevS4 = bestSectorMs[3];
             if (!prevS4 || finalSplitMs < prevS4) {
@@ -2424,10 +2544,11 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
               lapState.sectorColors[3] = 'yellow';
             }
             const lapMs = Math.round(nowMs - lapState.lapStartMs);
-            const isBest = !bestLapMs || lapMs < bestLapMs;
+            const validFullLap = lapMs >= MIN_VALID_LAP_MS;
+            const isBest = validFullLap && (!bestLapMs || lapMs < bestLapMs);
             if (isBest) {
               bestLapMs = lapMs;
-              try { localStorage.setItem('chandil_f1_best_ms', String(bestLapMs)); } catch { /* ignore */ }
+              try { localStorage.setItem('chandil_f1_best_v2_ms', String(bestLapMs)); } catch { /* ignore */ }
             }
             const fmt = (ms) => {
               const s = ms / 1000;
@@ -2456,10 +2577,11 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
         }
       }
 
-      const progress = (((findClosestLoopU(playerPos.x, playerPos.z) - sfU) % 1) + 1) % 1;
+      let progress = (((findClosestLoopU(playerPos.x, playerPos.z) - sfU) % 1) + 1) % 1;
       const elapsedMs = lapState.active ? Math.max(0, nowMs - lapState.lapStartMs) : 0;
+      if (elapsedMs < 10000 && progress > 0.80) progress = 0;
       let deltaMs = null;
-      if (lapState.active && bestLapMs > 0 && elapsedMs > 1200) {
+      if (lapState.active && bestLapMs >= MIN_VALID_LAP_MS && elapsedMs > 1200) {
         const expectedMs = progress * bestLapMs;
         deltaMs = Math.round(elapsedMs - expectedMs);
       }

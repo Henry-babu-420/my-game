@@ -1691,7 +1691,7 @@ export class HUDManager {
       return `${String(m).padStart(2, '0')}:${rem}`;
     };
     const posPrefix = (data.pos >= 1 && data.total >= 2) ? `P${data.pos}/${data.total} • ` : '';
-    const txt = `🏎️ ${posPrefix}LAP ${data.lap} • ${fmt(data.elapsedMs)} • BEST ${fmt(data.bestMs)} • ${data.topKmh || 0} km/h`;
+    const txt = `🏎️ ${posPrefix}LAP ${data.lap} • ${fmt(data.elapsedMs)} • BEST ${fmt(data.bestMs)} • TOP ${data.topKmh || 0} km/h`;
     const cols = Array.isArray(data.sectorColors) ? data.sectorColors : ['none', 'none', 'none', 'none'];
     const cacheKey = `${txt}|${cols.join(',')}`;
     if (fc.cacheKey !== cacheKey) {
