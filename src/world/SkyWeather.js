@@ -589,11 +589,11 @@ export class SkyWeather {
       this.fog.density = 0.0125;
       this.skyUniforms.uHorizonColor.value.copy(this._underwaterCol);
     } else {
-      // Subtle atmospheric valley mist (misty blue-grey in Day, cool dusk indigo in Night, scaled softly for LOW far clip)
-      this._horizonCol.lerp(this._tmpColA.setHex(0xb8cbe0), dayFactor * 0.16);
+      // Crisp valley depth haze: sunlit aerial blue-mist by day, warm amber dusk, cool deep indigo night
+      this._horizonCol.lerp(this._tmpColA.setHex(0xb8cbe0), dayFactor * 0.14);
       this.scene.background.copy(this._horizonCol);
       this.fog.color.copy(this._horizonCol);
-      const baseFog = 0.00122 + (1 - dayFactor) * 0.00024 + goldenFactor * 0.00026;
+      const baseFog = 0.00108 + (1 - dayFactor) * 0.00034 + goldenFactor * 0.00032;
       this.fog.density = baseFog * (this.fogQualityMul || 1.0);
     }
 

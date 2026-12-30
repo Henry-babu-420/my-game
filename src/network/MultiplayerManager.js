@@ -1262,6 +1262,7 @@ export class MultiplayerManager {
         compact.vspd = finiteNum(stateObj.vspd);
         if (stateObj.vsiren) compact.vsiren = 1;
         if (stateObj.vboost) compact.vboost = 1;
+        if (stateObj.vdrs) compact.vdrs = 1;
         if (finiteNum(stateObj.vsteer) !== 0) compact.vsteer = finiteNum(stateObj.vsteer);
         if (stateObj.vbrk) compact.vbrk = 1;
         if (typeof stateObj.vhp === 'number' && Number.isFinite(stateObj.vhp)) compact.vhp = stateObj.vhp;

@@ -1348,6 +1348,124 @@ export function getHumanBodyMaterial(p, presetKey) {
   return mat;
 }
 
+const F1_SUIT_MAT_CACHE = new Map();
+export function getF1SuitBodyMaterial(suitCfg) {
+  const key = suitCfg?.key || 'f1-01';
+  if (F1_SUIT_MAT_CACHE.has(key)) return F1_SUIT_MAT_CACHE.get(key);
+  if (typeof document === 'undefined') {
+    const m = new THREE.MeshStandardMaterial({ color: suitCfg?.suitHex || '#9e1118', roughness: 0.62, metalness: 0.08 });
+    F1_SUIT_MAT_CACHE.set(key, m);
+    return m;
+  }
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.scale(0.5, 0.5);
+
+  const suitHex = suitCfg?.suitHex || '#9e1118';
+  const accentHex = suitCfg?.accentHex || '#e2e8f0';
+  const trimHex = suitCfg?.trimHex || '#d4af37';
+  const gloveHex = suitCfg?.gloveHex || '#171b24';
+  const gloveGrip = suitCfg?.gloveGripHex || '#dc2626';
+
+  // 1. Torso (0..512, 0..512): FIA Nomex Suit + Collar + Shoulder Epaulettes + Piping + Race Belt
+  ctx.fillStyle = suitHex;
+  ctx.fillRect(0, 0, 512, 512);
+  // Subtle quilted Nomex rib lines
+  ctx.fillStyle = 'rgba(0,0,0,0.12)';
+  for (let y = 132; y < 395; y += 22) ctx.fillRect(0, y, 512, 3);
+  // Dual vertical racing stripes + center zipper
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(190, 118, 18, 290);
+  ctx.fillRect(304, 118, 18, 290);
+  ctx.fillStyle = trimHex;
+  ctx.fillRect(210, 118, 6, 290);
+  ctx.fillRect(296, 118, 6, 290);
+  ctx.fillStyle = '#0f141d';
+  ctx.fillRect(252, 118, 8, 292);
+  // High Nomex neck + Velcro strap
+  ctx.fillStyle = '#11161f';
+  ctx.fillRect(0, 0, 512, 116);
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(220, 88, 72, 22);
+  // FIA Team chest sponsor emblem
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
+  ctx.fillRect(218, 178, 76, 30);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 14px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(suitCfg?.teamBadge || 'CHANDIL GP', 256, 193);
+  //FIA Velcro Waist Belt
+  ctx.fillStyle = '#0e131b';
+  ctx.fillRect(0, 398, 512, 34);
+  ctx.fillStyle = trimHex;
+  ctx.fillRect(232, 404, 48, 22);
+
+  // 2. Sleeves & Full FIA Racing Gloves (512..1024, 0..512)
+  ctx.fillStyle = suitHex;
+  ctx.fillRect(512, 0, 512, 395);
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(512, 40, 512, 22);
+  ctx.fillStyle = trimHex;
+  ctx.fillRect(512, 66, 512, 8);
+  // Wrist cuff + Full Nomex/Suede Racing Gloves (covers fingers/palm completely)
+  ctx.fillStyle = gloveGrip;
+  ctx.fillRect(512, 392, 512, 22);
+  ctx.fillStyle = gloveHex;
+  ctx.fillRect(512, 414, 512, 98);
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(512, 444, 512, 10);
+
+  // 3. Racing Suit Trousers (0..512, 512..1024)
+  ctx.fillStyle = suitHex;
+  ctx.fillRect(0, 512, 512, 512);
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(118, 512, 18, 512);
+  ctx.fillRect(376, 512, 18, 512);
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.fillRect(0, 725, 512, 38);
+
+  // 4. Fireproof FIA Racing Boots (512..1024, 512..1024)
+  ctx.fillStyle = '#12161e';
+  ctx.fillRect(512, 512, 512, 512);
+  ctx.fillStyle = gloveGrip;
+  ctx.fillRect(512, 535, 512, 44);
+  ctx.fillStyle = trimHex;
+  ctx.fillRect(512, 740, 512, 24);
+  ctx.fillStyle = '#090b10';
+  ctx.fillRect(512, 930, 512, 94);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+
+  const rtex = getSharedBodyRoughnessTex({
+    isFemale: false,
+    isSwim: false,
+    bareChest: false,
+    isPolice: false,
+    isFormalShirt: true,
+    fullSleeves: true,
+    hasTunic: false,
+    hat: false,
+  });
+
+  const mat = new THREE.MeshStandardMaterial({
+    map: tex,
+    roughnessMap: rtex,
+    normalMap: SHARED_CLOTH_NORM,
+    normalScale: new THREE.Vector2(0.18, 0.18),
+    roughness: 0.92,
+    metalness: 0.06,
+    envMapIntensity: 0.72,
+  });
+  F1_SUIT_MAT_CACHE.set(key, mat);
+  return mat;
+}
+
 /**
  * Helper to append an open or closed anatomically contoured multi-ring loft tube
  * with linear blend skinning attributes (`skinIndex`, `skinWeight`) and guaranteed

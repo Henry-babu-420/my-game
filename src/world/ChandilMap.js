@@ -5269,6 +5269,7 @@ export class ChandilMap {
       this._lastNightMatState = isNightCity;
       if (this._nightLightPools) this._nightLightPools.visible = isNightCity;
       if (this._corpGlassMat) this._corpGlassMat.emissiveIntensity = isNightCity ? 0.58 : 0.02;
+      this.f1Loop?.setNightMode?.(isNightCity);
       if (this._aptGlassMat) this._aptGlassMat.emissiveIntensity = isNightCity ? 0.56 : 0.02;
       for (let i = 0; i < this._neonCityMats.length; i++) {
         this._neonCityMats[i].emissiveIntensity = isNightCity ? 2.55 : 0.42;

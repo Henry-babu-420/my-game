@@ -397,6 +397,37 @@ export class F1AudioEngine {
     }
   }
 
+  playTeamRadioChime(kind = 'sector') {
+    if (!this.ctx || this.muted) return;
+    const duck = this._voiceDuckScale ?? 1.0;
+    const now = this.ctx.currentTime;
+    const note = (freq, delay, dur, vol) => {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + delay);
+      g.gain.setValueAtTime(0.001, now + delay);
+      g.gain.linearRampToValueAtTime(vol * duck, now + delay + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+      osc.connect(g);
+      g.connect(this.output);
+      osc.start(now + delay);
+      osc.stop(now + delay + dur + 0.02);
+    };
+    if (kind === 'best_lap') {
+      note(880, 0, 0.08, 0.11);
+      note(1174.66, 0.075, 0.08, 0.11);
+      note(1567.98, 0.15, 0.16, 0.12);
+    } else if (kind === 'purple') {
+      note(1046.5, 0, 0.07, 0.10);
+      note(1318.5, 0.065, 0.11, 0.11);
+    } else {
+      // Crisp F1 pit-wall squelch chirp (DRS active / radio cue)
+      note(1380, 0, 0.045, 0.08);
+      note(1760, 0.045, 0.065, 0.08);
+    }
+  }
+
   update(dt, state = {}) {
     if (!this.ctx || !this.engGain) return;
     if (this.muted) {
@@ -471,14 +502,16 @@ export class F1AudioEngine {
       this.windGain.gain.setTargetAtTime((windCurve * 0.22 + (isBoosting ? 0.065 : 0) + overdriveNorm * 0.08 + slipBonus) * duck, now, 0.06);
     }
 
-    // Track Kerb & Chicane Rumble Buzz when clipping painted rumble strips
+    // Track Kerb & Chicane Rumble Buzz (or Off-Track Gravel Rattle)
     if (this.kerbGain && this.kerbOsc && this.kerbFilter) {
       const kerbOn = Boolean((state.onKerb || state.onBreaker) && speedAbs > 10);
-      if (kerbOn) {
+      const offTrackOn = Boolean(state.offTrack && speedAbs > 8);
+      if (kerbOn || offTrackOn) {
         const kIntensity = Math.min(1, speedAbs / 80);
-        this.kerbOsc.frequency.setTargetAtTime(38 + kIntensity * 46, now, 0.02);
-        this.kerbFilter.frequency.setTargetAtTime(180 + kIntensity * 160, now, 0.025);
-        this.kerbGain.gain.setTargetAtTime((state.onBreaker ? 0.16 : 0.12) * (0.45 + 0.55 * kIntensity) * duck, now, 0.02);
+        this.kerbOsc.frequency.setTargetAtTime(offTrackOn ? (24 + kIntensity * 28) : (38 + kIntensity * 46), now, 0.02);
+        this.kerbFilter.frequency.setTargetAtTime(offTrackOn ? (310 + kIntensity * 260) : (180 + kIntensity * 160), now, 0.025);
+        const kVol = offTrackOn ? 0.145 : (state.onBreaker ? 0.16 : 0.12);
+        this.kerbGain.gain.setTargetAtTime(kVol * (0.45 + 0.55 * kIntensity) * duck, now, 0.02);
       } else {
         this.kerbGain.gain.setTargetAtTime(0, now, 0.04);
       }

@@ -198,23 +198,37 @@ export function createSeamlessHighwayMaterialSet(isF1 = false) {
   }
 
   if (isF1) {
-    // FIA Grade-1 Circuit: muted-green shoulder run-off strips, wide rubberized racing groove & subtle center guide ticks
+    // FIA Grade-1 Circuit: muted-green shoulder run-off strips, painted track-limit lines, rubberized racing groove & off-line marbles
     ctx.fillStyle = '#24352a';
     ctx.fillRect(0, 0, Math.max(4, shW - 2), H);
     ctx.fillRect(W - Math.max(4, shW - 2), 0, Math.max(4, shW - 2), H);
 
-    ctx.fillStyle = '#e2e8f0';
+    // Off-line shredded rubber marbles concentrated along dirty edge zones
+    for (let m = 0; m < 1900; m++) {
+      const leftBand = (m & 1) === 0;
+      const bandT = rnd();
+      const mx = leftBand ? (shW + 18 + bandT * (W * 0.16)) : (W - shW - 18 - bandT * (W * 0.16));
+      const my = Math.floor(rnd() * H);
+      ctx.fillStyle = rnd() > 0.3 ? 'rgba(11,13,17,0.38)' : 'rgba(42,46,54,0.28)';
+      ctx.fillRect(mx, my, 2 + Math.floor(rnd() * 2), 2 + Math.floor(rnd() * 3));
+    }
+
+    // Crisp matte white FIA track-limit lines + inner dark border contrast key
+    ctx.fillStyle = '#191d24';
+    ctx.fillRect(shW + 12, 0, 5, H);
+    ctx.fillRect(W - shW - 17, 0, 5, H);
+    ctx.fillStyle = '#d6dde6';
     ctx.fillRect(shW, 0, 12, H);
     ctx.fillRect(W - shW - 12, 0, 12, H);
 
     const raceGrad = ctx.createLinearGradient(W * 0.28, 0, W * 0.72, 0);
     raceGrad.addColorStop(0, 'rgba(10,12,15,0)');
-    raceGrad.addColorStop(0.5, 'rgba(10,12,15,0.34)');
+    raceGrad.addColorStop(0.5, 'rgba(10,12,15,0.36)');
     raceGrad.addColorStop(1, 'rgba(10,12,15,0)');
     ctx.fillStyle = raceGrad;
     ctx.fillRect(W * 0.28, 0, W * 0.44, H);
 
-    ctx.fillStyle = 'rgba(226, 232, 240, 0.24)';
+    ctx.fillStyle = 'rgba(218, 224, 232, 0.22)';
     const midTickX = Math.round(W * 0.5) - 3;
     for (let y = 32; y < H; y += 192) {
       ctx.fillRect(midTickX, y, 6, 36);
@@ -896,12 +910,12 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
         return false;
       };
       if (!skipSideBarrier(-1)) {
-        pushColoredBox(concreteParts, 0.68, 0.34, len3d, 0x7a8088, q, mx, my + 0.16, mz, -(hw + 0.48), 0, 0);
-        pushColoredBox(concreteParts, 0.36, 0.58, len3d, 0x9da4ad, q, mx, my + 0.62, mz, -(hw + 0.48), 0, 0);
+        pushColoredBox(concreteParts, 0.68, 0.34, len3d, 0x5c636d, q, mx, my + 0.16, mz, -(hw + 0.48), 0, 0);
+        pushColoredBox(concreteParts, 0.36, 0.58, len3d, 0x676f7a, q, mx, my + 0.62, mz, -(hw + 0.48), 0, 0);
       }
       if (!skipSideBarrier(1)) {
-        pushColoredBox(concreteParts, 0.68, 0.34, len3d, 0x7a8088, q, mx, my + 0.16, mz, hw + 0.48, 0, 0);
-        pushColoredBox(concreteParts, 0.36, 0.58, len3d, 0x9da4ad, q, mx, my + 0.62, mz, hw + 0.48, 0, 0);
+        pushColoredBox(concreteParts, 0.68, 0.34, len3d, 0x5c636d, q, mx, my + 0.16, mz, hw + 0.48, 0, 0);
+        pushColoredBox(concreteParts, 0.36, 0.58, len3d, 0x676f7a, q, mx, my + 0.62, mz, hw + 0.48, 0, 0);
       }
 
       // F1 Red-White-Yellow Alternating Rumble Kerbs seated flush on inner shoulder + Muted-Green Astroturf Runoff Aprons
@@ -1503,8 +1517,8 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
       const len = Math.hypot(x1 - x0, z1 - z0) + 0.2;
       const yaw = Math.atan2(x1 - x0, z1 - z0);
       const bq = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0));
-      pushColoredBox(cornerBarrierParts, 0.65, 0.34, len, 0x7a8088, bq, (x0 + x1) * 0.5, yVal + 0.16, (z0 + z1) * 0.5);
-      pushColoredBox(cornerBarrierParts, 0.36, 0.58, len, 0x9da4ad, bq, (x0 + x1) * 0.5, yVal + 0.62, (z0 + z1) * 0.5);
+      pushColoredBox(cornerBarrierParts, 0.65, 0.34, len, 0x5c636d, bq, (x0 + x1) * 0.5, yVal + 0.16, (z0 + z1) * 0.5);
+      pushColoredBox(cornerBarrierParts, 0.36, 0.58, len, 0x676f7a, bq, (x0 + x1) * 0.5, yVal + 0.62, (z0 + z1) * 0.5);
       cornerBarrierSegments.push({ x0, z0, x1, z1 });
     }
   };
@@ -1974,6 +1988,183 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
       fenceInst.computeBoundingSphere();
       fPostInst.computeBoundingSphere();
       scene.add(fenceInst, fPostInst);
+    }
+  }
+
+  // 3b. FIA Grade-1 Trackside Racing Sponsor Hoardings (Shared 512x512 Atlas, FrontSide, castShadow=false)
+  {
+    const brands = [
+      { title: 'CHANDIL GP', bg: '#111827', bar: '#dc2626', fg: '#f8fafc' },
+      { title: 'DALMA ENERGY', bg: '#0c2340', bar: '#38bdf8', fg: '#f1f5f9' },
+      { title: 'APEX TYRES', bg: '#18181b', bar: '#eab308', fg: '#fef08a' },
+      { title: 'SUBARNAREKHA', bg: '#064e3b', bar: '#10b981', fg: '#ecfdf5' },
+      { title: 'JHAR AERO', bg: '#31102f', bar: '#f97316', fg: '#fff7ed' },
+      { title: 'DRS ZONE', bg: '#0f172a', bar: '#22c55e', fg: '#dcfce7' },
+    ];
+    const atlas = document.createElement('canvas');
+    atlas.width = 512;
+    atlas.height = 512;
+    const actx = atlas.getContext('2d');
+    const slotH = 512 / 6;
+    if (actx) {
+      for (let b = 0; b < 6; b++) {
+        const y0 = b * slotH;
+        const br = brands[b];
+        actx.fillStyle = br.bg;
+        actx.fillRect(0, y0, 512, slotH);
+        actx.fillStyle = br.bar;
+        actx.fillRect(0, y0, 512, 9);
+        actx.fillRect(0, y0 + slotH - 9, 512, 9);
+        actx.fillStyle = br.fg;
+        actx.font = 'bold 42px "Segoe UI", Arial, sans-serif';
+        actx.textAlign = 'center';
+        actx.textBaseline = 'middle';
+        actx.fillText(br.title, 256, y0 + slotH * 0.5 + 1);
+      }
+    }
+    const sponsorTex = new THREE.CanvasTexture(atlas);
+    sponsorTex.colorSpace = THREE.SRGBColorSpace;
+    sponsorTex.anisotropy = 4;
+    const sponsorMat = new THREE.MeshStandardMaterial({
+      map: sponsorTex,
+      roughness: 0.52,
+      metalness: 0.08,
+      side: THREE.FrontSide,
+    });
+    const sponsorBackMat = new THREE.MeshStandardMaterial({
+      color: 0x1e2530,
+      roughness: 0.78,
+      metalness: 0.2,
+      side: THREE.FrontSide,
+    });
+
+    const nLoopB = loopPts.length - 1;
+    const slots = [[], [], [], [], [], []];
+    const backs = [];
+    for (let i = 4; i < nLoopB; i += 6) {
+      const pPrev = loopPts[(i - 1 + nLoopB) % nLoopB];
+      const pCur = loopPts[i];
+      const pNext = loopPts[(i + 1) % nLoopB];
+      if (isInJunctionCutout(pCur.x, pCur.z)) continue;
+      let insideTun = false;
+      for (const td of tunnelDefs) {
+        if (pCur.x >= td.minX - 10 && pCur.x <= td.maxX + 10 && pCur.z >= td.minZ - 10 && pCur.z <= td.maxZ + 10) {
+          insideTun = true;
+          break;
+        }
+      }
+      if (insideTun) continue;
+      const tx = pNext.x - pPrev.x;
+      const tz = pNext.z - pPrev.z;
+      const tLen = Math.hypot(tx, tz) || 1;
+      const nx = tz / tLen;
+      const nz = -tx / tLen;
+      const roadYaw = Math.atan2(tx, tz);
+      const side = (Math.floor(i / 6) % 2 === 0) ? 1 : -1;
+      const bx = pCur.x + nx * side * 12.18;
+      const bz = pCur.z + nz * side * 12.18;
+      if (isInJunctionCutout(bx, bz)) continue;
+      const faceYaw = Math.atan2(-nx * side, -nz * side);
+      const bIdx = (Math.floor(i / 6)) % 6;
+      slots[bIdx].push({ x: bx, y: pCur.y + 1.48, z: bz, yaw: faceYaw });
+      backs.push({ x: bx + nx * side * 0.06, y: pCur.y + 1.48, z: bz + nz * side * 0.06, yaw: roadYaw });
+    }
+    for (let b = 0; b < 6; b++) {
+      const arr = slots[b];
+      if (!arr.length) continue;
+      const g = new THREE.PlaneGeometry(5.8, 1.05);
+      const uv = g.attributes.uv;
+      const vTop = 1.0 - b / 6;
+      const vBot = 1.0 - (b + 1) / 6;
+      for (let k = 0; k < uv.count; k++) {
+        uv.setY(k, uv.getY(k) > 0.5 ? vTop - 0.004 : vBot + 0.004);
+      }
+      const inst = new THREE.InstancedMesh(g, sponsorMat, arr.length);
+      inst.castShadow = false;
+      inst.receiveShadow = false;
+      for (let k = 0; k < arr.length; k++) {
+        dummy.position.set(arr[k].x, arr[k].y, arr[k].z);
+        dummy.rotation.set(0, arr[k].yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        inst.setMatrixAt(k, dummy.matrix);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      scene.add(inst);
+    }
+    if (backs.length) {
+      const bkGeo = new THREE.BoxGeometry(0.10, 1.12, 5.95);
+      const bkInst = new THREE.InstancedMesh(bkGeo, sponsorBackMat, backs.length);
+      bkInst.castShadow = false;
+      bkInst.receiveShadow = false;
+      for (let k = 0; k < backs.length; k++) {
+        dummy.position.set(backs[k].x, backs[k].y, backs[k].z);
+        dummy.rotation.set(0, backs[k].yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        bkInst.setMatrixAt(k, dummy.matrix);
+      }
+      bkInst.instanceMatrix.needsUpdate = true;
+      bkInst.computeBoundingSphere();
+      scene.add(bkInst);
+    }
+  }
+
+  // 3c. Night-Only Glowing Apex Corner LED Strips (Single InstancedMesh, emissive-only, 0 PointLights)
+  let nightApexLedInst = null;
+  {
+    const ledTransforms = [];
+    const nLed = loopPts.length - 1;
+    for (let i = 0; i < nLed; i += 2) {
+      const pPrev = loopPts[(i - 1 + nLed) % nLed];
+      const p0 = loopPts[i];
+      const pNext = loopPts[(i + 1) % nLed];
+      if (isInJunctionCutout(p0.x, p0.z)) continue;
+      const yaw0 = Math.atan2(p0.x - pPrev.x, p0.z - pPrev.z);
+      const yaw1 = Math.atan2(pNext.x - p0.x, pNext.z - p0.z);
+      let dYaw = yaw1 - yaw0;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      if (Math.abs(dYaw) <= 0.022) continue;
+      const sideSign = dYaw > 0 ? 1 : -1;
+      const dx = pNext.x - p0.x;
+      const dz = pNext.z - p0.z;
+      const segL = Math.hypot(dx, dz) || 1;
+      const rx = dz / segL;
+      const rz = -dx / segL;
+      ledTransforms.push({
+        x: p0.x + rx * sideSign * 10.62,
+        y: p0.y + 0.075,
+        z: p0.z + rz * sideSign * 10.62,
+        yaw: Math.atan2(dx, dz),
+        len: Math.min(8.5, segL * 1.45),
+      });
+    }
+    if (ledTransforms.length) {
+      const ledGeo = new THREE.BoxGeometry(0.14, 0.04, 1.0);
+      const ledMat = new THREE.MeshStandardMaterial({
+        color: 0xff9e44,
+        emissive: 0xff6b2b,
+        emissiveIntensity: 1.55,
+        roughness: 0.35,
+      });
+      nightApexLedInst = new THREE.InstancedMesh(ledGeo, ledMat, ledTransforms.length);
+      nightApexLedInst.castShadow = false;
+      nightApexLedInst.receiveShadow = false;
+      nightApexLedInst.visible = false;
+      nightApexLedInst.userData.noSSAO = true;
+      for (let i = 0; i < ledTransforms.length; i++) {
+        const lt = ledTransforms[i];
+        dummy.position.set(lt.x, lt.y, lt.z);
+        dummy.rotation.set(0, lt.yaw, 0);
+        dummy.scale.set(1, 1, lt.len);
+        dummy.updateMatrix();
+        nightApexLedInst.setMatrixAt(i, dummy.matrix);
+      }
+      nightApexLedInst.instanceMatrix.needsUpdate = true;
+      nightApexLedInst.computeBoundingSphere();
+      scene.add(nightApexLedInst);
     }
   }
 
@@ -2559,6 +2750,9 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     loopLength: loopLen,
     sfU,
     setGantryLights,
+    setNightMode(isNight = false) {
+      if (nightApexLedInst) nightApexLedInst.visible = !!isNight;
+    },
     consumeChicaneHit() {
       if (!lastChicaneHit.active) return null;
       lastChicaneHit.active = false;
@@ -2590,7 +2784,7 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
       lapState.offLoopTimer = 0;
       lapState.lastStartCrossMs = 0;
     },
-    updateLapTimer(dt, playerPos, vehicle, hud, mp, playerName, raceActive = false) {
+    updateLapTimer(dt, playerPos, vehicle, hud, mp, playerName, raceActive = false, soundEngine = null) {
       if (!playerPos || !hud) return;
       if (raceActive) {
         if (lapState.active) lapState.active = false;
@@ -2624,6 +2818,7 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
           if (!prevBest || splitMs < prevBest) {
             bestSectorMs[sIdx] = splitMs;
             lapState.sectorColors[sIdx] = !prevBest ? 'green' : 'purple';
+            if (prevBest) soundEngine?.f1Audio?.playTeamRadioChime?.('purple');
           } else {
             lapState.sectorColors[sIdx] = 'yellow';
           }
@@ -2662,6 +2857,7 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
             if (isBest) {
               bestLapMs = lapMs;
               try { localStorage.setItem('chandil_f1_best_v2_ms', String(bestLapMs)); } catch { /* ignore */ }
+              soundEngine?.f1Audio?.playTeamRadioChime?.('best_lap');
             }
             const fmt = (ms) => {
               const s = ms / 1000;

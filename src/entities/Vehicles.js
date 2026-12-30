@@ -4015,13 +4015,13 @@ export class Vehicle {
     return dst.copy(local).applyMatrix4(this.group.matrixWorld);
   }
 
-  applyRemoteSnapshot(x, y, z, yaw, rx, rz, speed, sirenOn, nowMs = performance.now(), isBoosting = false, steer = 0, braking = false, hp = null) {
+  applyRemoteSnapshot(x, y, z, yaw, rx, rz, speed, sirenOn, nowMs = performance.now(), isBoosting = false, steer = 0, braking = false, hp = null, drsOpen = false) {
     if (!this.remoteState) {
       const buf = [
-        { t: nowMs, x, y, z, yaw, rx: rx || 0, rz: rz || 0, speed: speed || 0, boost: !!isBoosting, steer: steer || 0, brake: !!braking },
-        { t: nowMs, x, y, z, yaw, rx: rx || 0, rz: rz || 0, speed: speed || 0, boost: !!isBoosting, steer: steer || 0, brake: !!braking },
-        { t: nowMs, x, y, z, yaw, rx: rx || 0, rz: rz || 0, speed: speed || 0, boost: !!isBoosting, steer: steer || 0, brake: !!braking },
-        { t: nowMs, x, y, z, yaw, rx: rx || 0, rz: rz || 0, speed: speed || 0, boost: !!isBoosting, steer: steer || 0, brake: !!braking },
+        { t: nowMs, x, y, z, yaw, rx: rx || 0, rz: rz || 0, speed: speed || 0, boost: !!isBoosting, steer: steer || 0, brake: !!braking, drs: !!drsOpen },
+        { t: nowMs, x, y, z, yaw, rx: rx || 0, rz: rz || 0, speed: speed || 0, boost: !!isBoosting, steer: steer || 0, brake: !!braking, drs: !!drsOpen },
+        { t: nowMs, x, y, z, yaw, rx: rx || 0, rz: rz || 0, speed: speed || 0, boost: !!isBoosting, steer: steer || 0, brake: !!braking, drs: !!drsOpen },
+        { t: nowMs, x, y, z, yaw, rx: rx || 0, rz: rz || 0, speed: speed || 0, boost: !!isBoosting, steer: steer || 0, brake: !!braking, drs: !!drsOpen },
       ];
       this.remoteState = {
         buf,
@@ -4038,6 +4038,7 @@ export class Vehicle {
         targetBoost: !!isBoosting,
         targetSteer: steer || 0,
         targetBrake: !!braking,
+        targetDrs: !!drsOpen,
         recvAtMs: nowMs,
       };
       if (this.group.position.distanceToSquared(this.remoteState.targetPos) > 15 * 15) {
@@ -4072,6 +4073,7 @@ export class Vehicle {
       slot.boost = !!isBoosting;
       slot.steer = steer || 0;
       slot.brake = !!braking;
+      slot.drs = !!drsOpen;
       if (rs.count < 4) rs.count += 1;
 
       rs.targetYaw = yaw;
@@ -4081,10 +4083,14 @@ export class Vehicle {
       rs.targetBoost = !!isBoosting;
       rs.targetSteer = steer || 0;
       rs.targetBrake = !!braking;
+      rs.targetDrs = !!drsOpen;
       rs.recvAtMs = nowMs;
     }
     if (this.type === 'police') this.sirenOn = !!sirenOn;
-    if (this.type === 'f1') this.isBoosting = !!isBoosting;
+    if (this.type === 'f1') {
+      this.isBoosting = !!isBoosting;
+      this.drsOpen = !!drsOpen;
+    }
     if (typeof hp === 'number' && Number.isFinite(hp)) {
       this.hp = THREE.MathUtils.clamp(hp, 0, this.maxHp);
       this.destroyed = this.hp <= 0;
@@ -4143,7 +4149,10 @@ export class Vehicle {
       }
       this.speed = THREE.MathUtils.lerp(this.speed, interpSpd, 1 - Math.exp(-16 * dt));
       this.steerAngle = THREE.MathUtils.lerp(this.steerAngle, interpSteer * 0.6, 1 - Math.exp(-12 * dt));
-      if (this.type === 'f1') this.isBoosting = !!(a > 0.5 ? s1.boost : s0.boost);
+      if (this.type === 'f1') {
+        this.isBoosting = !!(a > 0.5 ? s1.boost : s0.boost);
+        this.drsOpen = !!(a > 0.5 ? s1.drs : s0.drs);
+      }
       if (this.taillightLensMat) this.taillightLensMat.emissiveIntensity = (a > 0.5 ? s1.brake : s0.brake) ? 2.1 : 0.35;
     } else {
       // Capped short-horizon extrapolation when waiting for next packet
@@ -4163,8 +4172,20 @@ export class Vehicle {
       }
       this.speed = THREE.MathUtils.lerp(this.speed, rs.targetSpeed, 1 - Math.exp(-14 * dt));
       this.steerAngle = THREE.MathUtils.lerp(this.steerAngle, (rs.targetSteer || 0) * 0.6, 1 - Math.exp(-12 * dt));
-      if (this.type === 'f1') this.isBoosting = !!rs.targetBoost;
+      if (this.type === 'f1') {
+        this.isBoosting = !!rs.targetBoost;
+        this.drsOpen = !!rs.targetDrs;
+      }
       if (this.taillightLensMat) this.taillightLensMat.emissiveIntensity = rs.targetBrake ? 2.1 : 0.35;
+    }
+    if (this.frontWheelPivots) {
+      const wheelSteer = this.steerAngle * 0.48;
+      for (let i = 0; i < this.frontWheelPivots.length; i++) this.frontWheelPivots[i].rotation.y = wheelSteer;
+    }
+    if (this.type === 'f1' && this.drsFlapPivot) {
+      const targetDrsRot = this.drsOpen ? 0.34 : 0.0;
+      this._drsOpenAngle = THREE.MathUtils.lerp(this._drsOpenAngle || 0, targetDrsRot, 1 - Math.exp(-18 * dt));
+      this.drsFlapPivot.rotation.x = this._drsOpenAngle;
     }
     if (this.steeringWheel) {
       if (this.type === 'auto') this.steeringWheel.rotation.y = this.steerAngle;
@@ -4333,13 +4354,8 @@ export class Vehicle {
       this.kickstand.visible = this.driver === null && !isControlled && Math.abs(this.speed) < 0.25;
     }
     if (this.heroHelmet) {
-      const vis = this.driver !== null || isControlled || this.remoteControlled;
-      this.heroHelmet.visible = vis;
-      if (vis) {
-        this.heroHelmet.rotation.y = this.steerAngle * 0.34;
-        this.heroHelmet.rotation.z = -this.steerAngle * 0.10;
-        this.heroHelmet.rotation.x = THREE.MathUtils.clamp(-(this.longAccel || 0) * 0.008, -0.09, 0.09);
-      }
+      // CharacterRig handles its own team FIA helmet + Nomex suit + visor cleanly whenever seated in F1!
+      this.heroHelmet.visible = false;
     }
     if (this.fogLampMat) {
       this.fogLampMat.emissiveIntensity = (lightsOn || isControlled) ? 2.85 : 1.75;
@@ -4737,7 +4753,7 @@ export class Vehicle {
         suv: { maxFwd: 38, maxRev: -10.5, accel: 17, turn: 1.85, drag: 0.988, gears: [8.5, 15, 21.5, 28, 33, 38] },
         police: { maxFwd: 42, maxRev: -11.5, accel: 20, turn: 2.0, drag: 0.988, gears: [9.5, 17, 24.5, 31, 37, 42] },
         truck: { maxFwd: 27, maxRev: -7.5, accel: 12, turn: 1.45, drag: 0.986, gears: [5.5, 9, 13, 17, 21, 24, 27] },
-        f1: { maxFwd: 84, maxRev: -14, accel: 35, turn: 2.25, drag: 0.992, gears: [17, 29, 41, 54, 68, 84, 108, 140] },
+        f1: { maxFwd: 84, maxRev: -14, accel: 26, turn: 2.25, drag: 0.992, gears: [17, 30, 44, 58, 72, 85, 112, 140] },
       }[this.type] || { maxFwd: 36, maxRev: -10, accel: 18, turn: 1.95, drag: 0.988, gears: [8, 15, 22, 29, 36] };
 
       const targetSteerAngle = isControlled ? steer * (this.type === 'auto' ? 0.34 : 0.65) : 0;
@@ -4872,7 +4888,7 @@ export class Vehicle {
       const f1SlipBonus = this.type === 'f1' && this.slipstreaming ? 8.0 : 0; // ~29 km/h drafting pull
       const f1GearIdx = typeof this.gear === 'number' ? this.gear : 1;
       const f1TorqueMul = this.type === 'f1'
-        ? [1.56, 1.38, 1.24, 1.12, 1.02, 0.94, 1.14, 1.04][Math.max(0, Math.min(7, f1GearIdx - 1))]
+        ? [1.34, 1.24, 1.18, 1.12, 1.06, 0.98, 1.18, 1.08][Math.max(0, Math.min(7, f1GearIdx - 1))]
         : 1.0;
       const activeMaxFwd = this.type === 'f1'
         ? Math.min(140.2, specs.maxFwd + 54.5 * this.boostIntensity + f1SlipBonus) // caps ~498-505 km/h
@@ -5015,6 +5031,7 @@ export class Vehicle {
       this.audioFlags.steer = isControlled ? steer : 0;
       this.audioFlags.onKerb = !!this._onKerb;
       this.audioFlags.onBreaker = !!this._onBreaker;
+      this.audioFlags.offTrack = Boolean(isControlled && this.type === 'f1' && absSpd > 8 && map.isOnDrivableSurface && !map.isOnDrivableSurface(this.group.position.x, this.group.position.z));
       this.audioFlags.airBrake = this.type === 'truck' && this.audioFlags.braking && absSpd < 3.5;
 
       const fwd = this._fwd.set(Math.sin(this.group.rotation.y), 0, Math.cos(this.group.rotation.y));
@@ -5230,6 +5247,18 @@ export class Vehicle {
         this._groundSettled = true;
       }
 
+      // Off-track gravel/grass rumble dust puffs when cutting corners in F1 (> 28 km/h)
+      if (isControlled && this.type === 'f1' && absSpd > 8 && this.audioFlags.offTrack) {
+        this.dustTimer += simDt;
+        if (this.dustTimer > 0.045) {
+          this.dustTimer = 0;
+          this._tmp.copy(this.group.position).addScaledVector(fwd, -1.35);
+          this._tmp.y = targetY + 0.08;
+          particleFx?.emitTyreSmoke?.(this._tmp, fwd.x, fwd.z, 1);
+          particleFx?.emitAirWisp?.(this._tmp, this.group.rotation.y, false, Math.min(1, absSpd / 60));
+        }
+      }
+
       // Subtle ground-skimming air wisps at high speed (> 90 km/h, never opaque circles)
       if (isControlled && absSpd > 25 && (this.type === 'f1' || this.type === 'car' || this.type === 'suv' || this.type === 'police' || this.type === 'bike')) {
         this.wispTimer += simDt;
@@ -5238,7 +5267,7 @@ export class Vehicle {
           const onRd = !map.isOnDrivableSurface || map.isOnDrivableSurface(this.group.position.x, this.group.position.z);
           this._tmp.copy(this.group.position).addScaledVector(fwd, -1.75);
           this._tmp.y = targetY;
-          particleFx.emitAirWisp(this._tmp, this.group.rotation.y, onRd, Math.min(1, absSpd / specs.maxFwd));
+          particleFx?.emitAirWisp?.(this._tmp, this.group.rotation.y, onRd, Math.min(1, absSpd / specs.maxFwd));
         }
       }
 
@@ -5255,7 +5284,7 @@ export class Vehicle {
               .addScaledVector(right, sx)
               .addScaledVector(fwd, -2.26);
             this._tmp.y = targetY + 0.94;
-            particleFx.emitWingVortex(this._tmp, this.group.rotation.y, vInt, this.isBoosting || this.slipstreaming);
+            particleFx?.emitWingVortex?.(this._tmp, this.group.rotation.y, vInt, this.isBoosting || this.slipstreaming);
           }
         }
       }

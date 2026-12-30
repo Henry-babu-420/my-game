@@ -291,9 +291,29 @@ export class HUDManager {
   updateVehicleHUD(vehicle, scubaState = null, raceSnap = null) {
     const vc = this._vehCache || (this._vehCache = {});
     if (!vehicle) {
-      if (vc.shown !== false) {
+      if (vc.shown !== false || vc.isF1 !== false || vc.hintF1 !== false) {
         vc.shown = false;
         vc.isF1 = false;
+        vc.hintF1 = false;
+        vc.vName = null;
+        vc.f1GearLabel = null;
+        vc.f1ShiftCue = null;
+        vc.f1BAct = null;
+        vc.f1HAct = null;
+        vc.f1Drs = null;
+        vc.f1Slip = null;
+        vc.f1Harv = null;
+        vc.f1Od = null;
+        vc.f1DeltaShown = false;
+        vc.f1DeltaCls = null;
+        vc.f1DeltaTxt = null;
+        vc.f1Kmh = null;
+        vc.simRpm = null;
+        vc.ersPct = null;
+        vc.rpmDash = null;
+        vc.ersDash = null;
+        vc.lastF1GaugeMs = 0;
+        vc.deltaShown = false;
         this.vehicleHud.classList.add('hidden');
         this.vehicleHud.classList.remove('f1-mode');
         if (this.vehRegularWrap) this.vehRegularWrap.classList.remove('hidden');
@@ -316,16 +336,26 @@ export class HUDManager {
       }
       return;
     }
-    if (vc.shown !== true) { vc.shown = true; this.vehicleHud.classList.remove('hidden'); }
-    if (vc.hintShown !== true) { vc.hintShown = true; this.vehicleHint.classList.remove('hidden'); }
+    const enteringNow = vc.shown !== true;
+    if (enteringNow) {
+      vc.shown = true;
+      this.vehicleHud.classList.remove('hidden');
+    }
+    if (vc.hintShown !== true) {
+      vc.hintShown = true;
+      this.vehicleHint.classList.remove('hidden');
+    }
 
     const isF1 = vehicle.type === 'f1';
-    if (vc.hintF1 !== isF1) {
+    if (enteringNow || vc.hintF1 !== isF1 || vc.isF1 !== isF1) {
       vc.hintF1 = isF1;
+      vc.isF1 = isF1;
+      vc.lastF1GaugeMs = 0;
       this.vehicleHint.classList.toggle('f1-hint', isF1);
       this.vehicleHud.classList.toggle('f1-mode', isF1);
       if (this.vehRegularWrap) this.vehRegularWrap.classList.toggle('hidden', isF1);
       if (this.vehF1Cluster) this.vehF1Cluster.classList.toggle('hidden', !isF1);
+      if (isF1 && this.f1OdChips) this.f1OdChips.classList.add('hidden');
     }
     const gearText = vehicle.gear ? (typeof vehicle.gear === 'number' ? `G${vehicle.gear}` : `${vehicle.gear}`) : 'N';
     const gearTag = !isF1 && vehicle.gear ? ` • ${gearText}` : '';

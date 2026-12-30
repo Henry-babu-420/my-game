@@ -92,6 +92,53 @@ export const F1_LIVERIES = {
   },
 };
 
+export const F1_SUIT_PALETTES = {
+  'f1-01': {
+    key: 'f1-01',
+    teamBadge: 'CHANDIL #01',
+    suitHex: '#9e1118',
+    accentHex: '#e2e8f0',
+    trimHex: '#d4af37',
+    gloveHex: '#171b24',
+    gloveGripHex: '#dc2626',
+    helmetHex: 0xb4141d,
+    visorHex: 0x0e2238,
+  },
+  'f1-02': {
+    key: 'f1-02',
+    teamBadge: 'DALMA #02',
+    suitHex: '#103b8a',
+    accentHex: '#38bdf8',
+    trimHex: '#f1f5f9',
+    gloveHex: '#141c2c',
+    gloveGripHex: '#38bdf8',
+    helmetHex: 0x154fae,
+    visorHex: 0x0c2d5e,
+  },
+  'f1-03': {
+    key: 'f1-03',
+    teamBadge: 'SPARK #03',
+    suitHex: '#c2510c',
+    accentHex: '#1e293b',
+    trimHex: '#f8fafc',
+    gloveHex: '#181c24',
+    gloveGripHex: '#f97316',
+    helmetHex: 0xd96014,
+    visorHex: 0x241a0d,
+  },
+  'f1-04': {
+    key: 'f1-04',
+    teamBadge: 'APEX #04',
+    suitHex: '#0c5238',
+    accentHex: '#b9c846',
+    trimHex: '#e2e8f0',
+    gloveHex: '#141c19',
+    gloveGripHex: '#10b981',
+    helmetHex: 0x0f6b47,
+    visorHex: 0x0b2a24,
+  },
+};
+
 export function resolveF1LiveryKey(name = '', paintColor = null) {
   const up = (name || '').toUpperCase();
   if (up.includes('F1-02') || up.includes('DALMA')) return 'f1-02';
@@ -1588,20 +1635,30 @@ export function buildF1HeroCar(veh, liveryKeyOrName = 'f1-01', shared = {}) {
     veh.chassisVisual.add(edgeWing, bargeStrake, venturiFence, brow);
   }
 
-  const diffSlope = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.034, 0.54), R.carbonMat);
-  diffSlope.position.set(0, 0.165, -1.96);
-  diffSlope.rotation.x = 0.29;
-  veh.chassisVisual.add(diffSlope);
-  for (const fx of [-0.36, -0.215, -0.072, 0.072, 0.215, 0.36]) {
-    const strake = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.135, 0.44), R.carbonMat);
-    strake.position.set(fx, 0.16, -1.97);
+  // Ground-effect rear Venturi diffuser tunnel shell + recessed strakes flush inside tunnel + floor winglet stays
+  const diffSlope = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.036, 0.56), R.carbonMat);
+  diffSlope.position.set(0, 0.19, -1.96);
+  diffSlope.rotation.x = 0.28;
+  const diffBridge = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.030, 0.24), R.carbonMat);
+  diffBridge.position.set(0, 0.115, -1.78);
+  veh.chassisVisual.add(diffSlope, diffBridge);
+  for (const sx of [-1, 1]) {
+    const diffWall = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.145, 0.54), R.carbonMat);
+    diffWall.position.set(sx * 0.43, 0.175, -1.96);
+    const stay = new THREE.Mesh(buildAeroStrutGeo(new THREE.Vector3(sx * 0.46, 0.125, -1.16), new THREE.Vector3(sx * 0.72, 0.115, -0.96), 0.011, 0.008), R.titaniumMat);
+    veh.chassisVisual.add(diffWall, stay);
+  }
+  for (const fx of [-0.26, -0.09, 0.09, 0.26]) {
+    const strake = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.088, 0.46), R.carbonMat);
+    strake.position.set(fx, 0.175, -1.97);
+    strake.rotation.x = 0.28;
     veh.chassisVisual.add(strake);
   }
-  const heatBay = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.23, 0.44), R.foilMat);
+  const heatBay = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.23, 0.44), R.foilMat);
   heatBay.position.set(0, 0.32, -1.98);
-  const crashShroud = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.15, 0.26), R.carbonMat);
+  const crashShroud = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.16, 0.29), R.carbonMat);
   crashShroud.position.set(0, 0.42, -2.07);
-  const tailPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.062, 0.28, 14, 1, false), R.bluedTiMat);
+  const tailPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.064, 0.28, 14, 1, false), R.bluedTiMat);
   tailPipe.rotation.x = Math.PI / 2;
   tailPipe.position.set(0, 0.44, -2.11);
   const tailBore = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.06, 12), R.darkIntakeMat);
@@ -1615,11 +1672,11 @@ export function buildF1HeroCar(veh, liveryKeyOrName = 'f1-01', shared = {}) {
     veh.chassisVisual.add(wg);
   }
 
-  const rainBezel = new THREE.Mesh(new THREE.BoxGeometry(0.076, 0.18, 0.045), R.carbonMat);
+  const rainBezel = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.19, 0.052), R.carbonMat);
   rainBezel.position.set(0, 0.29, -2.20);
   veh.taillightLensMat = new THREE.MeshStandardMaterial({ color: 0x881313, emissive: 0xdc2626, emissiveIntensity: 0.95 });
-  const rainLeds = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.145, 0.054), veh.taillightLensMat);
-  rainLeds.position.set(0, 0.29, -2.204);
+  const rainLeds = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.148, 0.058), veh.taillightLensMat);
+  rainLeds.position.set(0, 0.29, -2.205);
   veh.chassisVisual.add(rainBezel, rainLeds);
 
   // 6. 4-Element Cambered Front Wing + Slot-Gap Brackets + Nose Pylons + Diveplanes (symmetric x=0, ground-clearance safe)

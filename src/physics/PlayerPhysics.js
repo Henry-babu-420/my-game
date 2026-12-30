@@ -251,6 +251,7 @@ export class PlayerPhysics {
       this.velZ = 0;
 
       g.player.rig.group.rotation.set(0, g.player.yaw, 0);
+      g.player.rig?.setF1Suit?.(null);
       g.sound.playDoorClunk();
       g.player.vehicle = null;
       g.player.isPassenger = false;
@@ -541,16 +542,28 @@ export class PlayerPhysics {
           ? 'pedal'
           : v.type === 'bike'
             ? 'ride_bike'
-            : (v.type === 'auto' && !g.player.isPassenger)
-              ? 'drive_auto'
-              : (v.type === 'truck' && !g.player.isPassenger)
-                ? 'drive_truck'
-                : 'sit';
+            : (v.type === 'f1' && !g.player.isPassenger)
+              ? 'drive_f1'
+              : (v.type === 'auto' && !g.player.isPassenger)
+                ? 'drive_auto'
+                : (v.type === 'truck' && !g.player.isPassenger)
+                  ? 'drive_truck'
+                  : 'sit';
+        g.player.rig?.setF1Suit?.(v.type === 'f1' ? (v.f1LiveryKey || 'f1-01') : null);
+        if (v.type === 'f1' && !g.player.isPassenger) {
+          if (v.drsOpen && !v._wasDrsChime) {
+            g.sound?.f1Audio?.playTeamRadioChime?.('sector');
+          }
+          v._wasDrsChime = !!v.drsOpen;
+        } else {
+          v._wasDrsChime = false;
+        }
         g.player.rig.animate(g.player.anim, dt, Math.abs(v.speed));
         const raceHudSnap = g.f1Race?.isRacingLocal?.() ? g.f1Race._buildLocalHudSnapshot() : null;
         g.hud.updateVehicleHUD(v, null, raceHudSnap);
       }
     } else {
+      g.player.rig?.setF1Suit?.(null);
       this.updateOnFootMovement(dt, input);
     }
 

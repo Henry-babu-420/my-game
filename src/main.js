@@ -1017,6 +1017,7 @@ class ChandilGame {
         } else {
           this.player.vehicle = null;
           this.player.isPassenger = false;
+          this.player.rig?.setF1Suit?.(null);
           this.hud.updateVehicleHUD(null);
         }
       }
@@ -1294,7 +1295,7 @@ class ChandilGame {
           st.vx, st.vy, st.vz, st.vyaw,
           st.vrx || 0, st.vrz || 0, st.vspd || 0,
           !!st.vsiren, nowMs, !!st.vboost,
-          st.vsteer || 0, !!st.vbrk, st.vhp ?? null
+          st.vsteer || 0, !!st.vbrk, st.vhp ?? null, !!st.vdrs
         );
       }
     }
@@ -1612,6 +1613,7 @@ class ChandilGame {
         v.driver = null;
         this.player.vehicle = null;
         this.player.isPassenger = false;
+        this.player.rig?.setF1Suit?.(null);
         this.hud.updateVehicleHUD(null);
         this.hud.toast(msg.reason || 'Vehicle already has a driver!');
       }
@@ -2916,12 +2918,16 @@ class ChandilGame {
             ? 'pedal'
             : pv.type === 'bike'
               ? 'ride_bike'
-              : (pv.type === 'auto' && !rp.isPassenger)
-                ? 'drive_auto'
-                : (pv.type === 'truck' && !rp.isPassenger)
-                  ? 'drive_truck'
-                  : 'sit';
+              : (pv.type === 'f1' && !rp.isPassenger)
+                ? 'drive_f1'
+                : (pv.type === 'auto' && !rp.isPassenger)
+                  ? 'drive_auto'
+                  : (pv.type === 'truck' && !rp.isPassenger)
+                    ? 'drive_truck'
+                    : 'sit';
+          rp.rig?.setF1Suit?.(pv.type === 'f1' ? (pv.f1LiveryKey || 'f1-01') : null);
         } else {
+          rp.rig?.setF1Suit?.(null);
           // Bounded snapshot buffer interpolation for smooth on-foot remote movement
           const buf = rp.posBuf;
           let s0 = null;
@@ -2990,12 +2996,16 @@ class ChandilGame {
           ? 'pedal'
           : pv.type === 'bike'
             ? 'ride_bike'
-            : (pv.type === 'auto' && !this.partner.isPassenger)
-              ? 'drive_auto'
-              : (pv.type === 'truck' && !this.partner.isPassenger)
-                ? 'drive_truck'
-                : 'sit';
+            : (pv.type === 'f1' && !this.partner.isPassenger)
+              ? 'drive_f1'
+              : (pv.type === 'auto' && !this.partner.isPassenger)
+                ? 'drive_auto'
+                : (pv.type === 'truck' && !this.partner.isPassenger)
+                  ? 'drive_truck'
+                  : 'sit';
+        this.partner.rig?.setF1Suit?.(pv.type === 'f1' ? (pv.f1LiveryKey || 'f1-01') : null);
       } else {
+        this.partner.rig?.setF1Suit?.(null);
         const kFoot = 1 - Math.exp(-16 * dt);
         if (this.partner.pos.distanceToSquared(this.partner.targetPos) > 15 * 15) {
           this.partner.pos.copy(this.partner.targetPos);
@@ -3582,7 +3592,7 @@ class ChandilGame {
                   : vehType === 'boat'
                     ? this._tmpWorkA.set(-0.36, 1.28, 0.70)
                     : vehType === 'f1'
-                      ? this._tmpWorkA.set(0, 1.24, -0.28)
+                      ? this._tmpWorkA.set(0, 1.32, -0.24)
                       : this._tmpWorkA.set(-0.38, vehType === 'suv' || vehType === 'police' ? 1.42 : 1.28, 0.52);
       const eyeW = localEye.applyMatrix4(v.group.matrixWorld);
       this._camTarget.copy(eyeW);
@@ -3839,7 +3849,8 @@ class ChandilGame {
         this.hud,
         this.mp,
         this.getPlayerDisplayName(),
-        !!this.f1Race?.isRaceActive?.()
+        !!this.f1Race?.isRaceActive?.(),
+        this.sound
       );
     }
     if (this.started && !this.player.amusementRideState && !this.player.vehicle) {
@@ -4009,6 +4020,7 @@ class ChandilGame {
       vspd: vehIdx >= 0 ? Number(this.player.vehicle.speed.toFixed(1)) : 0,
       vsiren: vehIdx >= 0 ? !!this.player.vehicle.sirenOn : false,
       vboost: vehIdx >= 0 ? !!(this.player.vehicle.isBoosting || this.player.vehicle.autoPopActiveTimer > 0) : false,
+      vdrs: vehIdx >= 0 ? !!this.player.vehicle.drsOpen : false,
       vsteer: vehIdx >= 0 ? Number((this.player.vehicle.audioFlags?.steer || 0).toFixed(2)) : 0,
       vbrk: vehIdx >= 0 ? !!this.player.vehicle.audioFlags?.braking : false,
       vhp: vehIdx >= 0 ? Math.round(this.player.vehicle.hp) : 0,

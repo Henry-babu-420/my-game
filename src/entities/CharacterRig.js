@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import { F1_SUIT_PALETTES } from './f1HeroAssets.js';
 import {
   getSculptedHumanHeadGeo,
   getHumanFaceMat,
   getHumanBodyMaterial,
+  getF1SuitBodyMaterial,
   getSkinnedHumanBodyGeo,
   getHeadHairAndEars,
   getHairMaterial,
@@ -33,6 +35,27 @@ const SHARED_SCUBA_HARNESS_GEO = new THREE.BoxGeometry(0.24, 0.28, 0.05);
 const SHARED_MASK_FRAME_GEO = new THREE.BoxGeometry(0.14, 0.070, 0.046);
 const SHARED_MASK_LENS_GEO = new THREE.BoxGeometry(0.118, 0.048, 0.052);
 const SHARED_SNORKEL_GEO = new THREE.CylinderGeometry(0.011, 0.011, 0.21, 6);
+const SHARED_F1_HELMET_GEO = new THREE.SphereGeometry(0.128, 16, 12);
+SHARED_F1_HELMET_GEO.scale(0.96, 0.98, 1.14);
+const SHARED_F1_SPOILER_GEO = new THREE.BoxGeometry(0.135, 0.038, 0.095);
+const SHARED_F1_VISOR_GEO = new THREE.CylinderGeometry(0.124, 0.126, 0.068, 14, 1, true, -Math.PI * 0.38, Math.PI * 0.76);
+const SHARED_F1_HANS_COLLAR_GEO = new THREE.TorusGeometry(0.096, 0.028, 6, 12);
+SHARED_F1_HANS_COLLAR_GEO.rotateX(Math.PI / 2);
+const SHARED_F1_HANS_STRAP_GEO = new THREE.BoxGeometry(0.046, 0.018, 0.20);
+const SHARED_F1_CARBON_MAT = new THREE.MeshStandardMaterial({ color: 0x181c22, roughness: 0.42, metalness: 0.28 });
+const SHARED_F1_NOMEX_MAT = new THREE.MeshStandardMaterial({ color: 0x15181e, roughness: 0.85, metalness: 0.04 });
+const F1_HELMET_MAT_CACHE = new Map();
+function getF1HelmetTeamMats(cfg) {
+  const key = cfg?.key || 'f1-01';
+  if (F1_HELMET_MAT_CACHE.has(key)) return F1_HELMET_MAT_CACHE.get(key);
+  const mats = {
+    shellMat: new THREE.MeshStandardMaterial({ color: cfg?.helmetHex ?? 0xb4141d, roughness: 0.22, metalness: 0.32 }),
+    visorMat: new THREE.MeshStandardMaterial({ color: cfg?.visorHex ?? 0x0e2238, roughness: 0.08, metalness: 0.88 }),
+    strapMat: new THREE.MeshStandardMaterial({ color: cfg?.accentHex || '#e2e8f0', roughness: 0.52, metalness: 0.08 }),
+  };
+  F1_HELMET_MAT_CACHE.set(key, mats);
+  return mats;
+}
 
 const LABEL_MAT_CACHE = new Map();
 const MAX_LABEL_CACHE = 20;
@@ -665,6 +688,10 @@ export class CharacterRig {
     bodyMesh.frustumCulled = true; // Padded boundingSphere enables fast frustum culling for off-screen NPCs
     this.group.add(bodyMesh);
     this.bodySkinnedMesh = bodyMesh;
+    this._isFemale = isFemale;
+    this._defaultBodyGeo = bodyGeo;
+    this._defaultBodyMat = bodyMat;
+    this._activeF1SuitKey = null;
 
     // 3. High-Resolution Sculpted Head (34x26) + Cornea Eye Gloss + Ears + Layered Hair Strand Cards
     const headGeo = getSculptedHumanHeadGeo(isFemale);
@@ -677,15 +704,19 @@ export class CharacterRig {
     const hairCapMesh = new THREE.Mesh(capGeo, hairSolidMat);
     const hairStrandMesh = new THREE.Mesh(strandGeo, hairStrandMat);
     this.headGroup.add(hairCapMesh, hairStrandMesh);
+    this._headDressMeshes = [hairCapMesh, hairStrandMesh];
 
     if (accGeo) {
-      this.headGroup.add(new THREE.Mesh(accGeo, SHARED_ACC_MAT));
+      const accMesh = new THREE.Mesh(accGeo, SHARED_ACC_MAT);
+      this.headGroup.add(accMesh);
+      this._headDressMeshes.push(accMesh);
     }
     if (isFemale && !p.hat) {
       for (const sx of [-1, 1]) {
         const earStud = new THREE.Mesh(SHARED_EARRING_GEO, EARRING_MAT);
         earStud.position.set(sx * 0.079, -0.020, -0.007);
         this.headGroup.add(earStud);
+        this._headDressMeshes.push(earStud);
       }
     }
     if (p.headphones) {
@@ -806,6 +837,74 @@ export class CharacterRig {
     if (this.scubaMaskGroup) this.scubaMaskGroup.visible = !!active;
   }
 
+  setF1Suit(liveryKey = null) {
+    const key = liveryKey && F1_SUIT_PALETTES[liveryKey] ? liveryKey : null;
+    if (this._activeF1SuitKey === key) return;
+    this._activeF1SuitKey = key;
+
+    if (!key) {
+      if (this.bodySkinnedMesh) {
+        if (this._defaultBodyGeo) this.bodySkinnedMesh.geometry = this._defaultBodyGeo;
+        if (this._defaultBodyMat) this.bodySkinnedMesh.material = this._defaultBodyMat;
+      }
+      if (this._headDressMeshes) {
+        for (let i = 0; i < this._headDressMeshes.length; i++) this._headDressMeshes[i].visible = true;
+      }
+      if (this.f1HelmetGroup) this.f1HelmetGroup.visible = false;
+      if (this.f1HansGroup) this.f1HansGroup.visible = false;
+      return;
+    }
+
+    const cfg = F1_SUIT_PALETTES[key];
+    const tm = getF1HelmetTeamMats(cfg);
+    if (this.bodySkinnedMesh) {
+      this.bodySkinnedMesh.geometry = getSkinnedHumanBodyGeo(this._isFemale, true, false);
+      this.bodySkinnedMesh.material = getF1SuitBodyMaterial(cfg);
+    }
+    if (this._headDressMeshes) {
+      for (let i = 0; i < this._headDressMeshes.length; i++) this._headDressMeshes[i].visible = false;
+    }
+    if (!this.f1HelmetGroup) {
+      const hg = new THREE.Group();
+      const shell = new THREE.Mesh(SHARED_F1_HELMET_GEO, tm.shellMat);
+      shell.position.set(0, 0.015, -0.005);
+      const spoiler = new THREE.Mesh(SHARED_F1_SPOILER_GEO, SHARED_F1_CARBON_MAT);
+      spoiler.position.set(0, 0.052, -0.108);
+      spoiler.rotation.x = 0.28;
+      const visor = new THREE.Mesh(SHARED_F1_VISOR_GEO, tm.visorMat);
+      visor.position.set(0, 0.018, 0.026);
+      hg.add(shell, spoiler, visor);
+      this.f1HelmetShellMesh = shell;
+      this.f1HelmetVisorMesh = visor;
+      this.f1HelmetGroup = hg;
+      this.headGroup.add(hg);
+    } else {
+      if (this.f1HelmetShellMesh) this.f1HelmetShellMesh.material = tm.shellMat;
+      if (this.f1HelmetVisorMesh) this.f1HelmetVisorMesh.material = tm.visorMat;
+    }
+    this.f1HelmetGroup.visible = true;
+
+    if (!this.f1HansGroup) {
+      const hans = new THREE.Group();
+      const collar = new THREE.Mesh(SHARED_F1_HANS_COLLAR_GEO, SHARED_F1_NOMEX_MAT);
+      collar.position.set(0, 0.278, 0.005);
+      hans.add(collar);
+      this.f1HansStrapMeshes = [];
+      for (const sx of [-1, 1]) {
+        const strap = new THREE.Mesh(SHARED_F1_HANS_STRAP_GEO, tm.strapMat);
+        strap.position.set(sx * 0.082, 0.215, 0.055);
+        strap.rotation.x = 0.48;
+        hans.add(strap);
+        this.f1HansStrapMeshes.push(strap);
+      }
+      this.f1HansGroup = hans;
+      this.torso.add(hans);
+    } else if (this.f1HansStrapMeshes) {
+      for (let i = 0; i < this.f1HansStrapMeshes.length; i++) this.f1HansStrapMeshes[i].material = tm.strapMat;
+    }
+    this.f1HansGroup.visible = true;
+  }
+
   setSpeaking(active) {
     this.isSpeaking = !!active;
     if (!this.isSpeaking) this.setMood(this.currentMood);
@@ -898,8 +997,8 @@ export class CharacterRig {
     }
 
     // Check whether state requires crisp biomechanical damping vs immediate posture transition
-    const immediateStates = state === 'swim' || state === 'dive' || state === 'tread' || state === 'tube_relax' || state === 'lounger_sunbathe' || state === 'slide_ride' || state === 'sit' || state === 'ride_bike' || state === 'beg' || state === 'hug' || state === 'kiss' || state === 'namaste' || state === 'aarti' || state === 'dj_mix' || state === 'bartender_pour';
-    const prevImmediate = this._lastAnimState === 'swim' || this._lastAnimState === 'dive' || this._lastAnimState === 'tread' || this._lastAnimState === 'tube_relax' || this._lastAnimState === 'lounger_sunbathe' || this._lastAnimState === 'slide_ride' || this._lastAnimState === 'sit' || this._lastAnimState === 'ride_bike' || this._lastAnimState === 'beg';
+    const immediateStates = state === 'swim' || state === 'dive' || state === 'tread' || state === 'tube_relax' || state === 'lounger_sunbathe' || state === 'slide_ride' || state === 'sit' || state === 'drive_f1' || state === 'ride_bike' || state === 'beg' || state === 'hug' || state === 'kiss' || state === 'namaste' || state === 'aarti' || state === 'dj_mix' || state === 'bartender_pour';
+    const prevImmediate = this._lastAnimState === 'swim' || this._lastAnimState === 'dive' || this._lastAnimState === 'tread' || this._lastAnimState === 'tube_relax' || this._lastAnimState === 'lounger_sunbathe' || this._lastAnimState === 'slide_ride' || this._lastAnimState === 'sit' || this._lastAnimState === 'drive_f1' || this._lastAnimState === 'ride_bike' || this._lastAnimState === 'beg';
     const hardSnap = this._lastAnimState === null || dt <= 0 || immediateStates || prevImmediate || !!this.gesture || this.isSpeaking;
     const damp = hardSnap ? 1 : 1 - Math.exp(-14.5 * Math.min(0.1, dt));
     this._lastAnimState = state;
@@ -1039,6 +1138,24 @@ export class CharacterRig {
       rex = -0.68;
       laz = -0.10;
       raz = 0.10;
+    } else if (state === 'drive_f1') {
+      // Formula 1 monocoque cockpit posture: reclined tub pelvis, arms forward gripping butterfly wheel, legs lowered under nose
+      by = -0.45;
+      tx = -0.15;
+      llx = -1.36;
+      rlx = -1.36;
+      llz = -0.055;
+      rlz = 0.055;
+      lkx = 0.28;
+      rkx = 0.28;
+      lax = -0.88;
+      rax = -0.88;
+      laz = -0.05;
+      raz = 0.05;
+      lex = -0.44;
+      rex = -0.44;
+      hx = 0.06;
+      hy = Math.sin(t * 0.45) * 0.04;
     } else if (state === 'sit') {
       // Natural relaxed seated human posture: slight outward knee splay, soft torso lean, casual lap arms
       by = -0.44;
