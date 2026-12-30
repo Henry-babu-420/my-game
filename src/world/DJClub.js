@@ -624,6 +624,7 @@ export function buildVIPDJClub(map) {
     emissiveIntensity: 1.4,
     roughness: 0.35,
   });
+  nozzleBurnerMat.userData.dynamic = true;
 
   const fxDummy = new THREE.Object3D();
   const fxCol = new THREE.Color();
@@ -1103,6 +1104,8 @@ export function buildVIPDJClub(map) {
   const eqDummy = new THREE.Object3D();
 
   return {
+    root: clubExtRoot,
+    intRoot: clubIntRoot,
     center: new THREE.Vector3(CLUB_CX, 0, CLUB_CZ),
     isOnDanceFloor(x, z, y = 0) {
       return y < 2.6 && x >= -260.0 && x <= -224.0 && z >= 170.0 && z <= 209.0;

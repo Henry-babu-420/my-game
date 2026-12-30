@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { SoundEngine } from './audio/SoundEngine.js';
 import { LightingEngine } from './world/LightingEngine.js';
 import { ChandilMap } from './world/ChandilMap.js';
+import { deduplicateStaticMaterials, freezeStaticMatrices } from './world/PBRMaps.js';
 import { CANTEEN_MENU } from './world/SchoolCampus.js';
 import { NPCDialogueEngine } from './ai/NPCDialogueEngine.js';
 import { CharacterRig } from './entities/CharacterRig.js';
 import { Vehicle, ParticleFX } from './entities/Vehicles.js';
+import { getF1FlameSharedAssets } from './entities/f1HeroAssets.js';
 import { NPCManager } from './entities/NPCManager.js';
 import { MultiplayerManager, SLOT_COLORS } from './network/MultiplayerManager.js';
 import { VoiceChatManager } from './network/VoiceChatManager.js';
@@ -30,8 +32,16 @@ class ChandilGame {
     this._lastCamVehicle = null;
     this._f1CamRelOffset = new THREE.Vector3(0, 2.25, -6.5);
     this._f1CamRelReady = false;
+    this._f1CamLongKick = 0;
+    this._f1CamApexLean = 0;
     this._tmpF1DesiredRel = new THREE.Vector3();
     this._tmpF1Fwd = new THREE.Vector3();
+    this._streakMat4 = new THREE.Matrix4();
+    this._streakPos = new THREE.Vector3();
+    this._streakQuat = new THREE.Quaternion();
+    this._streakScale = new THREE.Vector3();
+    this._streakColor = new THREE.Color();
+    this._streakBaseQuat = new THREE.Quaternion();
     this.minimapTimer = 0;
     this.forwardHoldTime = 0;
     this.freeLookHoldTimer = 0;
@@ -170,6 +180,7 @@ class ChandilGame {
 
     this.vehicles = [];
     this.spawnVehicles();
+    this._initWindStreaks();
 
     // Objective 3D Beacon Ring + Tall Vertical Sky Marker
     this.beaconMesh = new THREE.Mesh(
@@ -190,9 +201,47 @@ class ChandilGame {
 
     // Single Pooled Headlight SpotLight for Active Player Vehicle (eliminates 10x SpotLight shader overhead!)
     this.playerHeadlight = new THREE.SpotLight(0xfff1cf, 0, 56, Math.PI / 5, 0.5, 1.2);
+    this.playerHeadlight.visible = false;
     this.playerHeadlight.target = new THREE.Object3D();
     this.scene.add(this.playerHeadlight);
     this.scene.add(this.playerHeadlight.target);
+
+    const dynamicTrees = [
+      this.map?.djClub?.root,
+      this.map?.djClub?.intRoot,
+      ...(this.npcs?.npcs?.map((n) => n.rig?.group) || []),
+    ].filter(Boolean);
+    for (const dtNode of dynamicTrees) {
+      if (dtNode.userData) dtNode.userData.dynamicTree = true;
+    }
+    const dynamicRoots = new Set([
+      this.beaconMesh,
+      this._windStreakInst,
+      this.playerHeadlight,
+      this.playerHeadlight.target,
+      this.sky?.sunLight,
+      this.sky?.sunLight?.target,
+      this.sky?.skyDome,
+      this.sky?.stars,
+      this.sky?.cloudInst,
+      ...(this.sky?.pooledLights || []),
+      ...this.vehicles.map((v) => v.group),
+      ...(this.npcs?.npcs?.map((n) => n.rig?.group) || []),
+      ...(this.npcs?.traffic?.map((t) => t.group) || []),
+      ...(this.map?.train?.trains?.flatMap((tr) => [tr.loco?.group || tr.loco, ...((tr.coaches || []).map((c) => c.group || c))]) || []),
+      ...(this.map?.crossingGates?.flatMap((g) => g.arms?.map((a) => a.pivot) || []) || []),
+      ...(this.map?.airportTraffic?.flights?.map((f) => f.group) || []),
+      ...(this.map?.airportTraffic?.patrolHelis?.map((h) => h.group) || []),
+      ...(this.map?.airportRadarDishes || []),
+      this.map?.fishInst,
+      this.map?.djClub?.root,
+      this.map?.djClub?.intRoot,
+    ].filter(Boolean));
+    for (const dr of dynamicRoots) {
+      if (dr && dr.userData) dr.userData.dynamicMatrix = true;
+    }
+    this._dedupeStats = deduplicateStaticMaterials(this.scene);
+    this._freezeStats = freezeStaticMatrices(this.scene, dynamicRoots);
 
     this.camYaw = -1.72;
     this.camPitch = 0.16;
@@ -229,6 +278,7 @@ class ChandilGame {
         }
         if (this.hud.isCanteenOpen()) this.hud.closeCanteenMenu();
         if (this.hud.isDJMenuOpen()) this.hud.closeDJMenu(true);
+        if (this.hud.isF1ResultsOpen?.()) this.f1Race?.dismissResultsToFreeDrive?.();
         this.hud.toggleRomanceMenu(false);
       },
       onChatEnter: () => this.sendCustomChat(),
@@ -789,10 +839,12 @@ class ChandilGame {
       } : null,
       waterLevel: this.map.getWaterLevel(this.player.pos.x, this.player.pos.z, this.player.pos.y),
     });
+    window.__chandilPerf = () => this.lighting.getPerfStats();
     window.__chandilProfile = () => {
       const resolveTopName = (obj, topIdx) => {
         if (obj === this.map?.ramMandir?.root) return 'RamMandir';
         if (obj === this.map?.djClub?.root) return 'DJClub';
+        if (obj === this.map?.djClub?.intRoot) return 'DJClubInterior';
         if (obj === this.map?.waterPark?.root) return 'WaterPark';
         if (obj === this.map?.amusementPark?.root) return 'AmusementPark';
         if (obj === this.map?.schoolCampus?.root) return 'SchoolCampus';
@@ -819,11 +871,15 @@ class ChandilGame {
       let hiddenMeshes = 0;
       let instancedMeshes = 0;
       let visibleInstancedMeshes = 0;
+      let matrixAutoFalse = 0;
+      let matrixAutoTrue = 0;
 
       const walk = (obj, effVisible, groupName, namedAncestor) => {
         const curVisible = effVisible && obj.visible !== false;
         const curNamed = obj.name || namedAncestor;
         if (obj.isMesh) {
+          if (obj.matrixAutoUpdate) matrixAutoTrue++;
+          else matrixAutoFalse++;
           if (curVisible) visibleMeshes++;
           else hiddenMeshes++;
           if (obj.isInstancedMesh) {
@@ -909,6 +965,8 @@ class ChandilGame {
           total: visibleMeshes + hiddenMeshes,
           instancedTotal: instancedMeshes,
           instancedVisible: visibleInstancedMeshes,
+          matrixAutoFalse,
+          matrixAutoTrue,
         },
         programs: {
           count: rawPrograms.length,
@@ -917,6 +975,7 @@ class ChandilGame {
       };
     };
     window.__chandilTeleport = (x, z, yaw = 0, camYaw = Math.PI, camPitch = 0.16, camDist = 6.5, hintY = null) => {
+      if (this.hud.isF1ResultsOpen?.()) this.f1Race?.dismissResultsToFreeDrive?.();
       this.player.sittingSpot = null;
       this.player.waterSlideState = null;
       this.player.waterTubeState = null;
@@ -924,20 +983,56 @@ class ChandilGame {
       this.map.amusementPark?.onPlayerExitedRide?.('coaster');
       this.hud.updateAmusementRideHUD?.(null);
       this.camera.up.set(0, 1, 0);
-      const useHintY = hintY !== null ? hintY : ((z < -215) ? 18.5 : 3.0);
-      const y = this.map.getSurfaceHeight(x, z, useHintY);
-      this.player.pos.set(x, y, z);
+      const f1DeckY = this.map.f1Loop?.getSurfaceHeight?.(x, z, 28.0) ?? -1;
+      const useHintY = hintY !== null ? hintY : (f1DeckY >= 0 ? f1DeckY + 1.5 : (z < -180 ? 22.0 : 5.0));
+      let tx = x;
+      let tz = z;
+      let y = this.map.getSurfaceHeight(tx, tz, useHintY);
+      const activeVeh = this.player.vehicle;
+      const isGroundDrivable = Boolean(
+        activeVeh &&
+        !this.player.isPassenger &&
+        activeVeh.type !== 'boat' &&
+        activeVeh.type !== 'plane' &&
+        activeVeh.type !== 'jet' &&
+        activeVeh.type !== 'heli' &&
+        !this.map.isInsideInterior?.(tx, tz) &&
+        (!this.map.isOnDrivableSurface || this.map.isOnDrivableSurface(tx, tz, y) || f1DeckY >= 0)
+      );
+      if (activeVeh) {
+        if (isGroundDrivable) {
+          activeVeh.group.position.set(tx, y, tz);
+          activeVeh.group.rotation.set(0, yaw, 0);
+          activeVeh.speed = 0;
+          activeVeh.longVel = 0;
+          activeVeh.steer = 0;
+          activeVeh.vy = 0;
+          this.map.resolveHorizontalCollision(activeVeh.group.position, activeVeh.radius || 1.2, y);
+          tx = activeVeh.group.position.x;
+          tz = activeVeh.group.position.z;
+          y = this.map.getSurfaceHeight(tx, tz, useHintY);
+          activeVeh.group.position.y = y;
+        } else if (this.physics?.toggleVehicle) {
+          this.physics.toggleVehicle();
+        } else {
+          this.player.vehicle = null;
+          this.player.isPassenger = false;
+          this.hud.updateVehicleHUD(null);
+        }
+      }
+      this.player.pos.set(tx, y, tz);
       this.player.yaw = yaw;
       this.camYaw = camYaw;
       this.camPitch = camPitch;
       this.camDist = camDist;
       this.player.vy = 0;
       this.player.onGround = true;
+      this.player.inWater = false;
       this.player.rig.group.position.copy(this.player.pos);
       this.player.rig.group.rotation.set(0, yaw, 0);
-      this._camFocus?.set(x, y + 1.35, z);
+      this._camFocus?.set(tx, y + 1.35, tz);
       this.updateCamera?.(1.0);
-      return { x, y, z };
+      return { x: tx, y, z: tz };
     };
 
     const rawName = (document.getElementById('player-name-input')?.value || '').trim().slice(0, 18);
@@ -1720,9 +1815,9 @@ class ChandilGame {
 
   applyGraphicsPreset(preset, persist = true, showToast = false) {
     const p = this.lighting.setGraphicsPreset(preset);
-    const budgets = { low: 60, med: 120, high: 160 };
-    this.particles?.setBudget?.(budgets[p] || 120);
-    this._baseCamFar = p === 'low' ? 560 : 1650;
+    const budgets = { low: 50, med: 100, high: 150 };
+    this.particles?.setBudget?.(budgets[p] || 100);
+    this._baseCamFar = p === 'low' ? 520 : p === 'high' ? 1450 : 980;
     if (this.camera && this.camera.far !== this._baseCamFar) {
       this.camera.far = this._baseCamFar;
       this.camera.updateProjectionMatrix();
@@ -2801,7 +2896,7 @@ class ChandilGame {
 
   updatePlayerAndAI(dt) {
     const typingInput = typeof document !== 'undefined' && document.activeElement?.id === 'dlg-input';
-    const modalOpen = this.hud.isPhoneOpen() || this.hud.isCanteenOpen() || this.hud.isDJMenuOpen() || this.hud.isWorldMapOpen() || typingInput;
+    const modalOpen = this.hud.isPhoneOpen() || this.hud.isCanteenOpen() || this.hud.isDJMenuOpen() || this.hud.isWorldMapOpen() || this.hud.isF1ResultsOpen?.() || typingInput;
     const input = this.inputController.getMovementInput(modalOpen);
     this.physics.update(dt, input);
 
@@ -3115,7 +3210,7 @@ class ChandilGame {
       let policeCar = null;
       let bestDist = Infinity;
       for (const v of this.vehicles) {
-        if (v.type === 'police' && !v.driver && !v.destroyed) {
+        if (v.type === 'police' && !v.driver && !v.destroyed && !v._hiddenForRace) {
           const d = v.group.position.distanceTo(this.player.pos);
           if (d < bestDist) { bestDist = d; policeCar = v; }
         }
@@ -3333,9 +3428,21 @@ class ChandilGame {
       : null;
     const vehSpd = this.player.vehicle ? Math.abs(this.player.vehicle.speed || 0) : 0;
     const vehBoost = (isF1Veh && this.player.vehicle) ? (this.player.vehicle.boostIntensity || 0) : 0;
+    const vRef = this.player.vehicle;
+    if (isF1Veh && vRef) {
+      const kickTarget = vRef.audioFlags?.braking
+        ? -0.26
+        : ((vRef.fovKickTimer > 0 ? 0.34 : 0) + vehBoost * 0.44);
+      this._f1CamLongKick = THREE.MathUtils.lerp(this._f1CamLongKick, kickTarget, 1 - Math.exp(-10 * dt));
+      const apexTarget = (vRef.audioFlags?.steer || 0) * THREE.MathUtils.clamp(vehSpd / 85, 0, 1) * 0.95;
+      this._f1CamApexLean = THREE.MathUtils.lerp(this._f1CamApexLean, apexTarget, 1 - Math.exp(-7 * dt));
+    } else {
+      this._f1CamLongKick = 0;
+      this._f1CamApexLean = 0;
+    }
     const spdPullBack = (vehType && vehType !== 'plane' && vehType !== 'jet' && vehType !== 'heli' && !this.airCockpitCam)
       ? (isF1Veh
-          ? (THREE.MathUtils.clamp((vehSpd - 18) / 68, 0, 1) * (f1Mode === 'wide' ? 0.90 : 0.45) + vehBoost * (f1Mode === 'wide' ? 0.42 : 0.25))
+          ? (THREE.MathUtils.clamp((vehSpd - 18) / 68, 0, 1) * (f1Mode === 'wide' ? 0.90 : 0.45) + vehBoost * (f1Mode === 'wide' ? 0.42 : 0.25) + this._f1CamLongKick)
           : (THREE.MathUtils.clamp((vehSpd - 14) / 76, 0, 1) * 1.15 + vehBoost * 0.55))
       : 0;
     if (isF1Veh && f1Mode !== 'tcam') {
@@ -3611,25 +3718,29 @@ class ChandilGame {
         ? (exteriorTrainMode ? 72 : (windowTrainMode || roofTrainMode) ? 68 : 62)
         : (vehType === 'plane' || vehType === 'jet' || vehType === 'heli') ? (this.airCockpitCam ? 70 : 65) : (baseVehFov + speedFovGain);
 
-    // Heroic F1 Chase LookAt Horizon Lead (aims ahead down track during driving, orbits car smoothly when dragging)
+    // Heroic F1 Chase LookAt Horizon Lead (aims ahead down track during driving + apex lean, orbits car smoothly when dragging)
     if (isF1Veh && f1Mode !== 'tcam' && !isSkyPitch) {
       const f1Pos = this.player.vehicle.group.position;
       const aimX = -Math.sin(this.camYaw);
       const aimZ = -Math.cos(this.camYaw);
+      const rightX = Math.cos(this.camYaw);
+      const rightZ = -Math.sin(this.camYaw);
       const freeLookFade = (!dragging && this.freeLookHoldTimer <= 0) ? 1.0 : 0.12;
       const leadDist = (f1Mode === 'wide' ? 14.0 : 9.8) * freeLookFade;
+      const apexOff = this._f1CamApexLean * freeLookFade;
       this._camFocus.set(
-        f1Pos.x + aimX * leadDist,
+        f1Pos.x + aimX * leadDist + rightX * apexOff,
         f1Pos.y + THREE.MathUtils.lerp(0.80, 1.24, freeLookFade),
-        f1Pos.z + aimZ * leadDist
+        f1Pos.z + aimZ * leadDist + rightZ * apexOff
       );
     }
 
     if (this.player.vehicle && vehType !== 'plane' && vehType !== 'jet' && vehType !== 'heli') {
       const offRd = this.map?.isOnDrivableSurface && !this.map.isOnDrivableSurface(this.player.vehicle.group.position.x, this.player.vehicle.group.position.z);
-      if (vehSpd > 44.4 || (offRd && vehSpd > 16)) {
+      const onKerbVib = isF1Veh && (this.player.vehicle._kerbVibTimer || 0) > 0;
+      if (vehSpd > 44.4 || (offRd && vehSpd > 16) || onKerbVib) {
         const spdVibScale = isF1Veh ? THREE.MathUtils.clamp((vehSpd - 44.4) / 86, 0.25, 1.85) : 1.0;
-        const vibAmp = (offRd ? 0.013 : (isF1Veh ? 0.011 : 0.009)) * spdVibScale;
+        const vibAmp = (offRd ? 0.013 : onKerbVib ? 0.016 : (isF1Veh ? 0.011 : 0.009)) * Math.max(0.45, spdVibScale);
         const vt = performance.now() * 0.062;
         this._camTarget.x += Math.sin(vt * 1.13) * vibAmp * 0.65;
         this._camTarget.y += Math.cos(vt) * vibAmp;
@@ -3648,7 +3759,7 @@ class ChandilGame {
       this.camera.updateProjectionMatrix();
     }
     if (this.sky?.sunLight) {
-      this.sky.sunLight.castShadow = !inClubInterior;
+      this.sky.sunLight.castShadow = !inClubInterior && this.lighting?.graphicsPreset !== 'low';
     }
     if (this.map) {
       if (!this.map._camQuat) this.map._camQuat = new THREE.Quaternion();
@@ -3755,16 +3866,21 @@ class ChandilGame {
       return;
     }
 
-    // Auto-select LOW after initial 2s if unpinned MED averages < 32 FPS on integrated GPUs
-    if (!this._autoTuneDone && !this._gfxUserPinned && this.lighting.graphicsPreset === 'med') {
+    // Auto-select lower GFX after 2.2s if unpinned preset averages < 35 FPS on integrated GPUs
+    if (!this._autoTuneDone && !this._gfxUserPinned && (this.lighting.graphicsPreset === 'high' || this.lighting.graphicsPreset === 'med')) {
       this._autoTuneTime += dt;
       this._autoTuneFrames += 1;
-      if (this._autoTuneTime >= 2.0) {
-        this._autoTuneDone = true;
+      if (this._autoTuneTime >= 2.2) {
         const avgFps = this._autoTuneFrames / this._autoTuneTime;
-        if (avgFps < 32) {
-          this.applyGraphicsPreset('low', false, false);
-          this.hud?.toast?.(`⚡ Auto-tuned GFX: LOW (${Math.round(avgFps)} FPS) for smooth play`, 2800);
+        this._autoTuneTime = 0;
+        this._autoTuneFrames = 0;
+        if (avgFps < 35) {
+          const next = this.lighting.graphicsPreset === 'high' ? 'med' : 'low';
+          this.applyGraphicsPreset(next, false, false);
+          this._autoTuneDone = (next === 'low');
+          this.hud?.toast?.(`⚡ Auto-tuned GFX: ${next.toUpperCase()} (${Math.round(avgFps)} FPS) for smooth play`, 2800);
+        } else {
+          this._autoTuneDone = true;
         }
       }
     }
@@ -3776,6 +3892,7 @@ class ChandilGame {
     if (this.sky.cloudInst && inClubCeil) this.sky.cloudInst.visible = false;
     for (let i = 0; i < this.vehicles.length; i++) {
       const v = this.vehicles[i];
+      if (v._hiddenForRace) { v.group.visible = false; continue; }
       if (v === this.player.vehicle) { v.setLOD(true, true); continue; }
       const dSq = this.player.pos.distanceToSquared(v.group.position);
       const maxDSq = inClubCeil ? 0 : (v.type === 'plane' || v.type === 'jet' || v.type === 'heli') ? 150 * 150 : 80 * 80;
@@ -3826,7 +3943,7 @@ class ChandilGame {
     let nearVD = Infinity;
     if (!this.player.vehicle && this.player.trainCoachIdx <= 0 && this.player.flightIdx < 0) {
       for (const v of this.vehicles) {
-        if (v.destroyed) continue;
+        if (v.destroyed || v._hiddenForRace) continue;
         const d = this.player.pos.distanceTo(v.group.position);
         const reach = Vehicle.getBoardReach(v.type);
         if (d < reach && d < nearVD) { nearVD = d; nearVeh = v; }
@@ -3891,15 +4008,15 @@ class ChandilGame {
       vrz: vehIdx >= 0 ? Number(this.player.vehicle.group.rotation.z.toFixed(3)) : 0,
       vspd: vehIdx >= 0 ? Number(this.player.vehicle.speed.toFixed(1)) : 0,
       vsiren: vehIdx >= 0 ? !!this.player.vehicle.sirenOn : false,
-      vboost: vehIdx >= 0 ? !!(this.player.vehicle.isBoosting || this.player.vehicle.padBoostTimer > 0 || this.player.vehicle.autoPopActiveTimer > 0) : false,
+      vboost: vehIdx >= 0 ? !!(this.player.vehicle.isBoosting || this.player.vehicle.autoPopActiveTimer > 0) : false,
       vsteer: vehIdx >= 0 ? Number((this.player.vehicle.audioFlags?.steer || 0).toFixed(2)) : 0,
       vbrk: vehIdx >= 0 ? !!this.player.vehicle.audioFlags?.braking : false,
       vhp: vehIdx >= 0 ? Math.round(this.player.vehicle.hp) : 0,
     });
 
-    // HUD & Minimap Update (throttle DOM + cached-canvas minimap blit to ~16 Hz for zero DOM/GC lag)
+    // HUD & Minimap Update (throttle DOM + cached-canvas minimap blit to ~10 Hz for smooth pacing)
     this.minimapTimer += dt;
-    if (this.minimapTimer >= 0.06) {
+    if (this.minimapTimer >= 0.10) {
       this.minimapTimer = 0;
       const onlineCount = this.mp.getPeerCount();
       const onlineStr = this.roomMode === 'squad'
@@ -3945,11 +4062,82 @@ class ChandilGame {
     const streakKmh = streakVeh ? Math.abs(streakVeh.speed || 0) * 3.6 : 0;
     const streakBoost = !!(streakVeh && streakVeh.type === 'f1' && (streakVeh.isBoosting || streakVeh.autoPopActiveTimer > 0));
     const streakSteer = streakVeh?.audioFlags?.steer || 0;
-    this.hud.updateSpeedStreaks(dt, streakKmh, streakBoost, !!streakVeh, streakSteer);
+    const use3DStreaks = Boolean(streakVeh && streakVeh.type === 'f1');
+    this._updateWindStreaks(dt, streakKmh, streakBoost, use3DStreaks);
+    this.hud.updateSpeedStreaks(dt, streakKmh, streakBoost, !!streakVeh && !use3DStreaks, streakSteer);
 
     this._applyCameraFrustumCull();
     this.lighting.render(this.camera);
     this._restoreCameraFrustumCull();
+  }
+
+  _initWindStreaks() {
+    const asset = getF1FlameSharedAssets();
+    const maxN = 28;
+    const geo = new THREE.PlaneGeometry(0.038, 1.35);
+    geo.rotateX(Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({
+      map: asset.wispTex,
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.42,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const inst = new THREE.InstancedMesh(geo, mat, maxN);
+    inst.castShadow = false;
+    inst.receiveShadow = false;
+    inst.frustumCulled = false;
+    inst.visible = false;
+    inst.userData.noSSAO = true;
+    this.scene.add(inst);
+    this._windStreakInst = inst;
+    this._windStreakMat = mat;
+    this._windZAxis = new THREE.Vector3(0, 0, 1);
+    this._windStreakData = Array.from({ length: maxN }, (_, i) => {
+      const ang = (i / maxN) * Math.PI * 2 + (i % 3) * 0.14;
+      const rad = 2.55 + (i % 5) * 0.34;
+      return {
+        ang,
+        x: Math.cos(ang) * rad,
+        y: Math.sin(ang) * (rad * 0.64),
+        zPhase: (i * 0.37) % 1,
+        speed: 1.55 + (i % 4) * 0.35,
+        len: 0.85 + (i % 3) * 0.42,
+      };
+    });
+  }
+
+  _updateWindStreaks(dt, kmh, isBoosting, show) {
+    const inst = this._windStreakInst;
+    if (!inst) return;
+    if (!show || kmh < 175) {
+      inst.visible = false;
+      return;
+    }
+    const lowGfx = this.lighting?.graphicsPreset === 'low';
+    const activeN = lowGfx ? 14 : 28;
+    inst.count = activeN;
+    inst.visible = true;
+    const frac = THREE.MathUtils.clamp((kmh - 175) / 315, 0, 1);
+    const surge = Math.min(1, frac * 0.88 + (isBoosting ? 0.28 : 0));
+    this._windStreakMat.opacity = 0.08 + surge * 0.42;
+    this._windStreakMat.color.setHex(isBoosting || kmh >= 340 ? 0xa5f3fc : 0xf1f5f9);
+    this._streakBaseQuat.copy(this.camera.quaternion);
+    const slots = this._windStreakData;
+    const rate = dt * (1.7 + surge * 3.8);
+    for (let i = 0; i < activeN; i++) {
+      const s = slots[i];
+      s.zPhase = (s.zPhase + rate * s.speed) % 1;
+      const localZ = -14.5 + s.zPhase * 12.0;
+      this._streakPos.set(s.x, s.y, localZ).applyQuaternion(this._streakBaseQuat).add(this.camera.position);
+      this._streakQuat.setFromAxisAngle(this._windZAxis, s.ang - Math.PI / 2).premultiply(this._streakBaseQuat);
+      this._streakScale.set(1, 1, s.len * (0.85 + surge * 1.65));
+      this._streakMat4.compose(this._streakPos, this._streakQuat, this._streakScale);
+      inst.setMatrixAt(i, this._streakMat4);
+    }
+    inst.instanceMatrix.needsUpdate = true;
   }
 
   _initZoneCullGroups() {
@@ -3981,7 +4169,7 @@ class ChandilGame {
 
     for (let i = 0; i < this.vehicles.length; i++) {
       const v = this.vehicles[i];
-      if (v === this.player.vehicle || !v.group.visible) continue;
+      if (v === this.player.vehicle || v._hiddenForRace || !v.group.visible) continue;
       const dSq = pPos ? pPos.distanceToSquared(v.group.position) : 9999;
       if (dSq <= 32 * 32) continue;
       const rad = (v.type === 'plane' || v.type === 'jet' || v.type === 'heli') ? 26 : 7.5;

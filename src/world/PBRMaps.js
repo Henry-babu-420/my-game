@@ -641,9 +641,9 @@ export function buildPBRMapsForWorld(base) {
  * Applies subtle dry world-space asphalt tonal variation and locks matte dry
  * roughness (0.86–0.95) across NH-32, South Town Blvd & intersection segments.
  */
-export function applyWorldRoadShader(mat, cacheTag = 'road-dry') {
+export function applyWorldRoadShader(mat, _cacheTag = 'road-dry') {
   if (!mat) return mat;
-  mat.customProgramCacheKey = () => `chandil-dry-${cacheTag}`;
+  mat.customProgramCacheKey = () => 'chandil-dry-road';
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vRoadWPos;')
@@ -965,12 +965,13 @@ export function mergeStaticSubtree(root, excludeSet = null) {
     relMat.multiplyMatrices(invRoot, obj.matrixWorld);
     if (relMat.determinant() < 0) return;
 
+    const usesTex = Boolean(mat.map || mat.normalMap || mat.bumpMap || mat.roughnessMap || mat.emissiveMap || mat.alphaMap);
     const hasColor = Boolean(g.attributes.color);
-    const hasUv = Boolean(g.attributes.uv);
+    const hasUv = usesTex && Boolean(g.attributes.uv);
     const key = `${mat.uuid}|${obj.castShadow ? 1 : 0}|${obj.receiveShadow ? 1 : 0}|${hasColor ? 1 : 0}|${hasUv ? 1 : 0}`;
     let b = buckets.get(key);
     if (!b) {
-      b = { mat, cast: !!obj.castShadow, recv: !!obj.receiveShadow, items: [] };
+      b = { mat, cast: !!obj.castShadow, recv: !!obj.receiveShadow, usesTex, items: [] };
       buckets.set(key, b);
     }
     b.items.push({ mesh: obj, matWorld: relMat.clone() });
@@ -985,7 +986,7 @@ export function mergeStaticSubtree(root, excludeSet = null) {
       const g = src.index ? src.toNonIndexed() : src.clone();
       if (!g.attributes.normal) g.computeVertexNormals();
       for (const attrName of Object.keys(g.attributes)) {
-        if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'uv' && attrName !== 'color') {
+        if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'color' && (attrName !== 'uv' || !b.usesTex)) {
           g.deleteAttribute(attrName);
         }
       }
@@ -1007,4 +1008,375 @@ export function mergeStaticSubtree(root, excludeSet = null) {
     mergedCount += b.items.length - 1;
   }
   return mergedCount;
+}
+
+const CACHED_MAT_POOL = new Map();
+
+/**
+ * Returns a shared cached Three.js material keyed by type, PBR maps, colors,
+ * roughness/metalness, transparency, side, and polygonOffset, normalizing redundant flags
+ * to minimize WebGL shader program variants.
+ */
+export function getCachedMaterial(kind = 'std', opts = {}) {
+  const k = kind === 'basic' ? 'basic' : kind === 'lambert' ? 'lambert' : kind === 'phys' ? 'phys' : 'std';
+  const colorHex = opts.color !== undefined ? new THREE.Color(opts.color).getHex() : 0xffffff;
+  const mapUuid = opts.map ? opts.map.uuid : '';
+  const normUuid = opts.normalMap ? opts.normalMap.uuid : '';
+  const bumpUuid = opts.bumpMap ? opts.bumpMap.uuid : '';
+  const roughUuid = opts.roughnessMap ? opts.roughnessMap.uuid : '';
+  const emUuid = opts.emissiveMap ? opts.emissiveMap.uuid : '';
+  const alphaUuid = opts.alphaMap ? opts.alphaMap.uuid : '';
+  const opacity = opts.opacity ?? 1.0;
+  const transparent = Boolean(opts.transparent && (opacity < 0.999 || alphaUuid || opts.keepTransparent));
+  const emissiveIntensity = opts.emissiveIntensity ?? 1.0;
+  const emissiveHex = (opts.emissive !== undefined && (emissiveIntensity > 0 || emUuid))
+    ? new THREE.Color(opts.emissive).getHex()
+    : 0x000000;
+  const roughness = opts.roughness !== undefined ? Number(opts.roughness.toFixed(3)) : 0.5;
+  const metalness = opts.metalness !== undefined ? Number(opts.metalness.toFixed(3)) : 0.0;
+  const side = opts.side ?? THREE.FrontSide;
+  const vc = Boolean(opts.vertexColors);
+  const fs = Boolean(opts.flatShading);
+  const dw = opts.depthWrite !== undefined ? Boolean(opts.depthWrite) : true;
+  const at = opts.alphaTest ?? 0;
+  const bl = opts.blending ?? THREE.NormalBlending;
+  const po = Boolean(opts.polygonOffset);
+  const pof = po ? (opts.polygonOffsetFactor ?? 0) : 0;
+  const pou = po ? (opts.polygonOffsetUnits ?? 0) : 0;
+  const envI = opts.envMapIntensity !== undefined ? Number(opts.envMapIntensity.toFixed(2)) : 1.0;
+  const cc = k === 'phys' ? Number((opts.clearcoat ?? 0).toFixed(2)) : 0;
+  const ccr = k === 'phys' ? Number((opts.clearcoatRoughness ?? 0).toFixed(2)) : 0;
+
+  const key = `${k}|${colorHex}|${roughness}|${metalness}|${emissiveHex}|${Number(emissiveIntensity).toFixed(2)}|${mapUuid}|${normUuid}|${bumpUuid}|${roughUuid}|${emUuid}|${alphaUuid}|${vc ? 1 : 0}|${fs ? 1 : 0}|${transparent ? 1 : 0}|${Number(opacity).toFixed(2)}|${at}|${side}|${dw ? 1 : 0}|${bl}|${po ? `${pof}:${pou}` : 0}|${envI}|${cc}|${ccr}`;
+  if (CACHED_MAT_POOL.has(key)) return CACHED_MAT_POOL.get(key);
+
+  const params = {
+    color: colorHex,
+    vertexColors: vc,
+    flatShading: fs,
+    transparent,
+    opacity,
+    alphaTest: at,
+    side,
+    depthWrite: dw,
+    blending: bl,
+    polygonOffset: po,
+    polygonOffsetFactor: pof,
+    polygonOffsetUnits: pou,
+  };
+  if (opts.map) params.map = opts.map;
+  if (opts.alphaMap) params.alphaMap = opts.alphaMap;
+
+  let mat;
+  if (k === 'basic') {
+    mat = new THREE.MeshBasicMaterial(params);
+  } else if (k === 'lambert') {
+    if (emissiveHex || opts.emissiveMap) {
+      params.emissive = emissiveHex;
+      params.emissiveIntensity = emissiveIntensity;
+      if (opts.emissiveMap) params.emissiveMap = opts.emissiveMap;
+    }
+    mat = new THREE.MeshLambertMaterial(params);
+  } else {
+    params.roughness = roughness;
+    params.metalness = metalness;
+    params.envMapIntensity = envI;
+    if (opts.normalMap) {
+      params.normalMap = opts.normalMap;
+      if (opts.normalScale) params.normalScale = opts.normalScale;
+    }
+    if (opts.bumpMap) {
+      params.bumpMap = opts.bumpMap;
+      params.bumpScale = opts.bumpScale ?? 0.02;
+    }
+    if (opts.roughnessMap) params.roughnessMap = opts.roughnessMap;
+    if (emissiveHex || opts.emissiveMap) {
+      params.emissive = emissiveHex;
+      params.emissiveIntensity = emissiveIntensity;
+      if (opts.emissiveMap) params.emissiveMap = opts.emissiveMap;
+    }
+    if (k === 'phys') {
+      if (cc > 0) params.clearcoat = cc;
+      if (cc > 0) params.clearcoatRoughness = ccr;
+      mat = new THREE.MeshPhysicalMaterial(params);
+    } else {
+      mat = new THREE.MeshStandardMaterial(params);
+    }
+  }
+  CACHED_MAT_POOL.set(key, mat);
+  return mat;
+}
+
+const CLOSED_SOLID_GEOS = new Set([
+  'BoxGeometry',
+  'SphereGeometry',
+  'CylinderGeometry',
+  'CapsuleGeometry',
+  'ConeGeometry',
+  'TorusGeometry',
+  'IcosahedronGeometry',
+  'DodecahedronGeometry',
+  'ExtrudeGeometry',
+]);
+
+/**
+ * Bakes static, plain-colored opaque `MeshStandardMaterial`s into vertex `color`
+ * attributes so differently colored meshes share a tiny pool of `vertexColors: true`
+ * materials and merge cleanly across colors.
+ */
+export function bakePlainColorMaterials(root, dynamicMatsSet = null) {
+  if (!root || typeof root.traverse !== 'function') return 0;
+  const defaultObc = THREE.Material.prototype.onBeforeCompile;
+  const geoRefCount = new Map();
+  const candidates = [];
+
+  root.traverse((obj) => {
+    if (!obj.isMesh && !obj.isInstancedMesh) return;
+    const g = obj.geometry;
+    if (g) geoRefCount.set(g, (geoRefCount.get(g) || 0) + 1);
+    if (obj.isSkinnedMesh || (obj.isInstancedMesh && obj.instanceColor) || obj.userData?.noBakeColor) return;
+    const m = obj.material;
+    if (!m || Array.isArray(m) || !m.isMeshStandardMaterial || m.isMeshPhysicalMaterial) return;
+    if (
+      (dynamicMatsSet && dynamicMatsSet.has(m)) ||
+      m.userData?.dynamic ||
+      m.userData?.noDedupe ||
+      m.userData?.noBakeColor ||
+      m.transparent ||
+      m.flatShading ||
+      m.map ||
+      m.normalMap ||
+      m.bumpMap ||
+      m.roughnessMap ||
+      m.emissiveMap ||
+      m.alphaMap ||
+      (m.emissive && m.emissive.getHex() > 0 && (m.emissiveIntensity ?? 1) > 0) ||
+      (m.onBeforeCompile && m.onBeforeCompile !== defaultObc)
+    ) {
+      return;
+    }
+    if (!g || !g.attributes?.position || g.attributes.position.count === 0 || g.morphAttributes?.position) return;
+    candidates.push(obj);
+  });
+
+  const bakedGeoCache = new Map();
+  const qStep = (v, step) => Math.min(1, Math.max(0, Math.round((v ?? 0) / step) * step));
+  let bakedCount = 0;
+
+  for (let i = 0; i < candidates.length; i++) {
+    const obj = candidates[i];
+    const m = obj.material;
+    const g = obj.geometry;
+    const col = m.color || new THREE.Color(0xffffff);
+    const hex = col.getHex();
+    const cacheKey = `${g.uuid}|${hex}`;
+    let bakedGeo = bakedGeoCache.get(cacheKey);
+
+    if (!bakedGeo) {
+      const refCount = geoRefCount.get(g) || 1;
+      const inPlace = refCount === 1 && !g.attributes.color;
+      bakedGeo = inPlace ? g : g.clone();
+      const count = bakedGeo.attributes.position.count;
+      const existing = bakedGeo.attributes.color;
+      const arr = new Float32Array(count * 3);
+      if (existing && existing.itemSize >= 3) {
+        const cr = col.r;
+        const cg = col.g;
+        const cb = col.b;
+        for (let k = 0; k < count; k++) {
+          arr[k * 3] = existing.getX(k) * cr;
+          arr[k * 3 + 1] = existing.getY(k) * cg;
+          arr[k * 3 + 2] = existing.getZ(k) * cb;
+        }
+      } else {
+        const cr = col.r;
+        const cg = col.g;
+        const cb = col.b;
+        for (let k = 0; k < count; k++) {
+          arr[k * 3] = cr;
+          arr[k * 3 + 1] = cg;
+          arr[k * 3 + 2] = cb;
+        }
+      }
+      bakedGeo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+      bakedGeoCache.set(cacheKey, bakedGeo);
+    }
+
+    obj.geometry = bakedGeo;
+    const side = (m.side === THREE.DoubleSide && !CLOSED_SOLID_GEOS.has(g.type) && !obj.userData?.keepDoubleSide)
+      ? THREE.DoubleSide
+      : THREE.FrontSide;
+    const rRaw = m.roughness ?? 0.5;
+    const rough = rRaw < 0.35 ? 0.25 : rRaw < 0.72 ? 0.55 : 0.85;
+    const mRaw = m.metalness ?? 0.0;
+    const metal = mRaw < 0.22 ? 0.0 : mRaw < 0.68 ? 0.45 : 0.9;
+    obj.material = getCachedMaterial('std', {
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: rough,
+      metalness: metal,
+      envMapIntensity: 1.0,
+      side,
+    });
+    bakedCount++;
+  }
+  return bakedCount;
+}
+
+/**
+ * Deduplicates static, non-dynamic materials across `root` and normalizes
+ * redundant transparency/emissive/DoubleSide flags to shrink material & program counts.
+ */
+export function deduplicateStaticMaterials(root, dynamicMatsSet = null) {
+  if (!root || typeof root.traverse !== 'function') return { before: 0, after: 0 };
+  const defaultObc = THREE.Material.prototype.onBeforeCompile;
+  const seenBefore = new Set();
+  root.traverse((obj) => {
+    if (!obj.material) return;
+    if (Array.isArray(obj.material)) {
+      for (let i = 0; i < obj.material.length; i++) if (obj.material[i]) seenBefore.add(obj.material[i]);
+    } else {
+      seenBefore.add(obj.material);
+    }
+  });
+
+  bakePlainColorMaterials(root, dynamicMatsSet);
+
+  const matNeedsDoubleSide = new Set();
+  root.traverse((obj) => {
+    if ((!obj.isMesh && !obj.isInstancedMesh) || !obj.material) return;
+    const gType = obj.geometry?.type || '';
+    const openGeo = !CLOSED_SOLID_GEOS.has(gType);
+    const ms = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (let i = 0; i < ms.length; i++) {
+      const m = ms[i];
+      if (!m) continue;
+      if (m.side === THREE.DoubleSide && (openGeo || m.transparent || m.alphaTest > 0 || obj.userData?.keepDoubleSide)) {
+        matNeedsDoubleSide.add(m);
+      }
+    }
+  });
+
+  const seenAfter = new Set();
+  const pool = new Map();
+
+  const q05 = (v) => (Math.round((v ?? 0) * 20) / 20).toFixed(2);
+  const q20 = (v) => (Math.round((v ?? 0) * 5) / 5).toFixed(1);
+  const q50 = (v) => (Math.round((v ?? 0) * 2) / 2).toFixed(1);
+  const qEnv = (v) => (Math.round((v ?? 1) * 2) / 2).toFixed(1);
+  const quantHex = (hex) => {
+    const r = Math.min(255, ((hex >> 16) & 0xff) & 0xe0);
+    const g = Math.min(255, ((hex >> 8) & 0xff) & 0xe0);
+    const b = Math.min(255, (hex & 0xff) & 0xe0);
+    return (r << 16) | (g << 8) | b;
+  };
+
+  const makeMatKey = (m) => {
+    const type = m.type || 'mat';
+    const hasTex = Boolean(m.map || m.normalMap || m.bumpMap || m.roughnessMap || m.emissiveMap);
+    const rawCol = m.color ? m.color.getHex() : 0xffffff;
+    const rawEm = m.emissive ? m.emissive.getHex() : 0;
+    const col = (!hasTex && rawEm > 0) ? quantHex(rawCol) : rawCol;
+    const em = (!hasTex && rawEm > 0) ? quantHex(rawEm) : rawEm;
+    const emI = em || m.emissiveMap ? q50(m.emissiveIntensity ?? 1) : '0.0';
+    const r = q20(m.roughness ?? 0.5);
+    const met = qStep(m.metalness ?? 0.0, 0.25).toFixed(2);
+    const envI = qEnv(m.envMapIntensity ?? 1.0);
+    const ns = m.normalScale ? `${q50(m.normalScale.x)},${q50(m.normalScale.y)}` : '';
+    return `${type}|${col}|${em}|${emI}|${r}|${met}|${envI}|${ns}|${q20(m.bumpScale ?? 0)}|${m.map?.uuid || ''}|${m.normalMap?.uuid || ''}|${m.bumpMap?.uuid || ''}|${m.roughnessMap?.uuid || ''}|${m.emissiveMap?.uuid || ''}|${m.alphaMap?.uuid || ''}|${m.vertexColors ? 1 : 0}|${m.flatShading ? 1 : 0}|${m.transparent ? 1 : 0}|${q05(m.opacity ?? 1)}|${m.alphaTest ?? 0}|${m.side}|${m.depthWrite ? 1 : 0}|${m.blending}|${m.polygonOffset ? `${m.polygonOffsetFactor}:${m.polygonOffsetUnits}` : 0}|${q20(m.clearcoat ?? 0)}|${q20(m.clearcoatRoughness ?? 0)}`;
+  };
+
+  const processMat = (m) => {
+    if (!m) return m;
+    if (
+      m.isShaderMaterial ||
+      (dynamicMatsSet && dynamicMatsSet.has(m)) ||
+      m.userData?.dynamic ||
+      m.userData?.noDedupe ||
+      (m.onBeforeCompile && m.onBeforeCompile !== defaultObc)
+    ) {
+      seenAfter.add(m);
+      return m;
+    }
+    if (m.transparent && (m.opacity ?? 1) >= 0.999 && !m.alphaMap && !m.map?.format && !m.userData?.keepTransparent) {
+      m.transparent = false;
+    }
+    if (m.emissive && m.emissiveIntensity === 0 && !m.emissiveMap) {
+      m.emissive.setHex(0x000000);
+    }
+    if (m.side === THREE.DoubleSide && !matNeedsDoubleSide.has(m)) {
+      m.side = THREE.FrontSide;
+    }
+    const key = makeMatKey(m);
+    const canon = pool.get(key);
+    if (canon) {
+      seenAfter.add(canon);
+      return canon;
+    }
+    pool.set(key, m);
+    seenAfter.add(m);
+    return m;
+  };
+
+  const qStep = (v, step) => Math.min(1, Math.max(0, Math.round((v ?? 0) / step) * step));
+  root.traverse((obj) => {
+    if (!obj.material) return;
+    if (Array.isArray(obj.material)) {
+      for (let i = 0; i < obj.material.length; i++) {
+        obj.material[i] = processMat(obj.material[i]);
+      }
+    } else {
+      obj.material = processMat(obj.material);
+    }
+  });
+
+  // Unify receiveShadow across opaque static/prop meshes (including InstancedMesh) to minimize split shader programs
+  root.traverse((obj) => {
+    if (!obj.isMesh || Array.isArray(obj.material) || !obj.material) return;
+    const m = obj.material;
+    const isLightMat = m.isMeshBasicMaterial || m.transparent || (m.emissive && m.emissive.getHex() > 0 && (m.emissiveIntensity ?? 1) > 0.35 && !m.emissiveMap);
+    const ck = typeof m.customProgramCacheKey === 'function' ? m.customProgramCacheKey() : '';
+    if (isLightMat || ck === 'chandil-rwy-inst-light' || ck === 'dj-eq-cell' || ck === 'school-win-emissive') {
+      obj.receiveShadow = false;
+    } else if (!obj.userData?.noSSAO) {
+      obj.receiveShadow = true;
+    }
+  });
+
+  return { before: seenBefore.size, after: seenAfter.size };
+}
+
+/**
+ * Computes static transforms once and disables `matrixAutoUpdate` on non-moving
+ * static meshes and groups (skipping any object in `dynamicObjectsSet` and its subtree).
+ */
+export function freezeStaticMatrices(root, dynamicObjectsSet = null) {
+  if (!root || typeof root.updateMatrixWorld !== 'function') return { frozen: 0, dynamic: 0 };
+  root.updateMatrixWorld(true);
+  let frozen = 0;
+  let dynamic = 0;
+
+  const visit = (obj) => {
+    if (obj.userData?.dynamicTree) {
+      dynamic++;
+      return;
+    }
+    const isDynNode = (dynamicObjectsSet && dynamicObjectsSet.has(obj)) || obj.userData?.dynamicMatrix;
+    if (isDynNode) {
+      dynamic++;
+    } else if (obj !== root) {
+      obj.updateMatrix();
+      obj.matrixAutoUpdate = false;
+      if (obj.isInstancedMesh && obj.instanceMatrix) {
+        obj.instanceMatrix.needsUpdate = false;
+      }
+      frozen++;
+    }
+    const ch = obj.children;
+    for (let i = 0; i < ch.length; i++) {
+      visit(ch[i]);
+    }
+  };
+  visit(root);
+  return { frozen, dynamic };
 }

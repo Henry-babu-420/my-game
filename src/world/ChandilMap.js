@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createWorldTextures, createSignTexture, createSignAtlasSlot, createAtlasSignMesh } from './Textures.js';
-import { applyWorldBoxUVs, applyWorldRoadShader, applyInteriorParallaxGlass, mergeStaticSubtree } from './PBRMaps.js';
+import { applyWorldBoxUVs, applyWorldRoadShader, applyInteriorParallaxGlass, mergeStaticSubtree, getCachedMaterial } from './PBRMaps.js';
 import { createSedanGeometry, createSuvGeometry, getCarCabinGeos, VEHICLE_SHADOW_GEO, VEHICLE_SHADOW_MAT } from '../entities/Vehicles.js';
 
 const _matBatchPos = new THREE.Vector3();
@@ -546,11 +546,12 @@ export class ChandilMap {
       mat = new THREE.MeshStandardMaterial({
         map: slot.tex,
         roughness: glowing ? 0.36 : 0.45,
-        side: THREE.DoubleSide,
+        side: THREE.FrontSide,
         emissive: glowing ? new THREE.Color(0xffffff) : new THREE.Color(0x000000),
         emissiveMap: glowing ? slot.tex : null,
         emissiveIntensity: glowing ? 0.25 : 0.0,
       });
+      if (glowing) mat.userData.dynamic = true;
       this._signAtlasMatCache.set(matKey, mat);
       if (glowing) this._glowSignMats.push(mat);
     }
@@ -813,9 +814,17 @@ export class ChandilMap {
         this.makeBox(0.66, 0.38, 0.66, 0x1a1c1f, gx, 1.32, gz, { collide: false });
         this.makeBox(0.14, 1.75, 0.14, 0x2a2f36, gx, 2.35, gz, { collide: false });
 
-        // Twin warning LED bulbs on mast (shared geometry, 1 pair of blinking materials per pedestal)
-        for (const sx of [-0.22, 0.22]) {
-          const lMat = new THREE.MeshStandardMaterial({ color: 0x3b0d0a, emissive: 0xff1e18, emissiveIntensity: 0 });
+        // Twin warning LED bulbs on mast (shared pair of dynamic blinking materials across all crossings)
+        if (!this._crossingBlinkMats) {
+          const mA = new THREE.MeshStandardMaterial({ color: 0x3b0d0a, emissive: 0xff1e18, emissiveIntensity: 0 });
+          const mB = new THREE.MeshStandardMaterial({ color: 0x3b0d0a, emissive: 0xff1e18, emissiveIntensity: 0 });
+          mA.userData.dynamic = true;
+          mB.userData.dynamic = true;
+          this._crossingBlinkMats = [mA, mB];
+        }
+        for (let si = 0; si < 2; si++) {
+          const sx = si === 0 ? -0.22 : 0.22;
+          const lMat = this._crossingBlinkMats[si];
           const bulb = new THREE.Mesh(bulbGeo, lMat);
           bulb.receiveShadow = true;
           bulb.position.set(gx + (cr.ewRoad ? 0 : sx), 3.05, gz + (cr.ewRoad ? sx : 0));
@@ -875,24 +884,24 @@ export class ChandilMap {
     ]) {
       for (let x = r.minX; x <= r.maxX; x += 12) {
         if (skipBridge(x) || isNearJunc(x, r.z)) continue;
-        pts.push([x, 0.042, r.z]);
+        pts.push([x, 0.052, r.z]);
       }
     }
     for (const x of [0, -180, 180, 280]) {
       const zEnd = x === 0 ? 128 : 328;
       for (let z = -100; z <= zEnd; z += 12) {
         if (isNearJunc(x, z)) continue;
-        pts.push([x, 0.042, z]);
+        pts.push([x, 0.052, z]);
       }
     }
-    for (let x = -156; x <= 156; x += 12) pts.push([x, DAM_CREST_Y + 0.042, -205]);
+    for (let x = -156; x <= 156; x += 12) pts.push([x, DAM_CREST_Y + 0.056, -205]);
     for (let i = 2; i < this.westGhatSegs.length - 1; i += 2) {
       const s = this.westGhatSegs[i];
-      pts.push([s.x0, s.y0 + 0.042, s.z0]);
+      pts.push([s.x0, s.y0 + 0.056, s.z0]);
     }
     for (let i = 1; i < this.eastGhatSegs.length - 1; i += 2) {
       const s = this.eastGhatSegs[i];
-      pts.push([s.x0, s.y0 + 0.042, s.z0]);
+      pts.push([s.x0, s.y0 + 0.056, s.z0]);
     }
 
     if (!pts.length) return;
@@ -992,13 +1001,27 @@ export class ChandilMap {
         if (!arr) { arr = []; chunks.set(key, arr); }
         arr.push(g);
       }
-      for (const subGeos of chunks.values()) {
+      for (const [key, subGeos] of chunks.entries()) {
         const merged = mergeGeometries(subGeos, false);
         for (const g of subGeos) g.dispose();
         if (!merged) continue;
         merged.computeBoundingSphere();
         const mesh = new THREE.Mesh(merged, mat);
-        mesh.castShadow = cast;
+        let castChunk = cast;
+        if (castChunk) {
+          const triCount = merged.attributes?.position ? merged.attributes.position.count / 3 : 0;
+          if (triCount < 60) {
+            castChunk = false;
+          } else if (key !== 'wide') {
+            const [kxStr, kzStr] = key.split(',');
+            const kx = Number(kxStr);
+            const kz = Number(kzStr);
+            if (Math.abs(kx) > 1 || Math.abs(kz) > 1) castChunk = false;
+          } else {
+            castChunk = false;
+          }
+        }
+        mesh.castShadow = castChunk;
         mesh.receiveShadow = receive;
         mesh.frustumCulled = true;
         targetParent.add(mesh);
@@ -1013,7 +1036,7 @@ export class ChandilMap {
       normalScale: new THREE.Vector2(1.15, 1.15),
       roughnessMap: this.textures.concreteRoughnessTex,
       roughness: 1.0,
-    }), true);
+    }), false);
     addMerged(this._batches.plaster, applyWorldBoxUVs(new THREE.MeshStandardMaterial({
       vertexColors: true,
       map: this.textures.plasterTex,
@@ -1047,7 +1070,7 @@ export class ChandilMap {
       roughnessMap: this.textures.corrugatedRoughnessTex,
       roughness: 0.92,
       metalness: 0.36,
-    }), 0.42, 0.32), true);
+    }), 0.42, 0.32), false);
     addMerged(this._batches.shutter, applyWorldBoxUVs(new THREE.MeshStandardMaterial({
       vertexColors: true,
       map: this.textures.shutterTex,
@@ -1064,7 +1087,7 @@ export class ChandilMap {
       roughnessMap: this.textures.woodRoughnessTex,
       roughness: 0.90,
       metalness: 0.04,
-    }), 0.55, 0.55), true);
+    }), 0.55, 0.55), false);
     if (this._batches.aoSkirt.length) {
       const mergedAO = mergeGeometries(this._batches.aoSkirt, false);
       if (mergedAO) {
@@ -1251,7 +1274,7 @@ export class ChandilMap {
       emissiveMap: this.textures.corporateGlassEmissiveTex,
       emissiveIntensity: 0.02,
     }), 0.14, 0.14);
-    addMerged(this._batches.corpGlass, this._corpGlassMat, true);
+    addMerged(this._batches.corpGlass, this._corpGlassMat, false);
 
     this._aptGlassMat = applyInteriorParallaxGlass(new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -1266,7 +1289,7 @@ export class ChandilMap {
       emissiveMap: this.textures.modernAptEmissiveTex,
       emissiveIntensity: 0.02,
     }), 0.15, 0.15);
-    addMerged(this._batches.aptGlass, this._aptGlassMat, true);
+    addMerged(this._batches.aptGlass, this._aptGlassMat, false);
 
     const addNeonBatch = (geos, hex) => {
       if (!geos.length) return;
@@ -1276,6 +1299,7 @@ export class ChandilMap {
         emissiveIntensity: 0.38,
         roughness: 0.22,
       });
+      mat.userData.dynamic = true;
       this._neonCityMats.push(mat);
       addMerged(geos, mat, false, false);
     };
@@ -1512,7 +1536,7 @@ export class ChandilMap {
       0
     );
 
-    // 3. Textured 4-Way & 3-Way T-Junctions (dry matte asphalt, flush at Y=0.025, ZERO mirror glare!)
+    // 3. Textured 4-Way & 3-Way T-Junctions (dry matte asphalt, flush at Y=0.029, ZERO Z-fighting!)
     const crossMat = applyWorldRoadShader(new THREE.MeshStandardMaterial({
       map: this.textures.junctionTex,
       normalMap: this.textures.roadNormalTex,
@@ -1522,8 +1546,8 @@ export class ChandilMap {
       metalness: 0.0,
       envMapIntensity: 0.18,
       polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     }), 'junc-cross');
     const tJuncMat = applyWorldRoadShader(new THREE.MeshStandardMaterial({
       map: this.textures.tJunctionTex,
@@ -1534,8 +1558,8 @@ export class ChandilMap {
       metalness: 0.0,
       envMapIntensity: 0.18,
       polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     }), 'junc-t');
     this._crossMat = crossMat;
     this._tJuncMat = tJuncMat;
@@ -1581,7 +1605,7 @@ export class ChandilMap {
         1,
         1,
         j.x,
-        0.025,
+        0.029,
         j.z,
         -Math.PI / 2,
         0,
@@ -1780,7 +1804,7 @@ export class ChandilMap {
     this.scene.add(riverMesh);
     this.waterMeshes.push(riverMesh);
 
-    const bankSpans = [[-150, -120], [-92, -10], [10, 131], [149, 250], [270, 330], [350, 366], [378, 515]];
+    const bankSpans = [[-150, -117.5], [-104.5, -99.5], [-93.5, -7.5], [7.5, 133.5], [146.5, 252.5], [267.5, 332.5], [347.5, 369.5], [383.5, 515]];
     for (const [zA, zB] of bankSpans) {
       const len = zB - zA;
       const midZ = (zA + zB) / 2;
@@ -1796,7 +1820,7 @@ export class ChandilMap {
 
     for (const bz of BRIDGE_ZS) {
       const width = bz === 140 || bz === -111 ? 12 : 14;
-      const segs = 16;
+      const segs = 28;
       const x0 = -121;
       const span = 54;
       const bridgePts = [];
@@ -1846,8 +1870,9 @@ export class ChandilMap {
         RIVER_X, 5.6, bz - width / 2 - 0.4, 8.5, 1.3, 0, '#182432'
       );
 
-      // Bridge Entry Wingwalls & Yellow/Black Portal Hazard Markers on both approaches
+      // Bridge Entry Wingwalls, Under-Approach Abutment Seal (strictly BELOW road deck y <= -0.08m down to -1.55m!) & Portal Markers
       for (const endX of [-121.4, -66.6]) {
+        pushColoredBox(this._batches.concrete, 2.4, 1.47, width + 1.4, 0x767c82, endX, -0.815, bz);
         for (const side of [-1, 1]) {
           const pz = bz + side * (width / 2 + 0.38);
           pushColoredBox(this._batches.concrete, 2.2, 0.96, 0.52, 0x9aa0a6, endX, 0.48, pz);
@@ -1906,6 +1931,20 @@ export class ChandilMap {
 
       const pushOrient = (list, w, h, d, col, ox, oy, oz) => {
         const g = new THREE.BoxGeometry(w, h, d);
+        const uv = g.attributes.uv;
+        const nrm = g.attributes.normal;
+        if (uv && nrm) {
+          for (let k = 0; k < uv.count; k++) {
+            const nx = Math.abs(nrm.getX(k));
+            const ny = Math.abs(nrm.getY(k));
+            const px = g.attributes.position.getX(k);
+            const py = g.attributes.position.getY(k);
+            const pz = g.attributes.position.getZ(k);
+            if (ny > 0.5) uv.setXY(k, px * 0.25, pz * 0.25);
+            else if (nx > 0.5) uv.setXY(k, pz * 0.25, py * 0.35);
+            else uv.setXY(k, px * 0.25, py * 0.35);
+          }
+        }
         g.translate(ox, oy, oz);
         g.applyQuaternion(q);
         g.translate(midX, midY, midZ);
@@ -1978,6 +2017,20 @@ export class ChandilMap {
 
       const pushOrient = (list, w, h, d, col, ox, oy, oz) => {
         const g = new THREE.BoxGeometry(w, h, d);
+        const uv = g.attributes.uv;
+        const nrm = g.attributes.normal;
+        if (uv && nrm) {
+          for (let k = 0; k < uv.count; k++) {
+            const nx = Math.abs(nrm.getX(k));
+            const ny = Math.abs(nrm.getY(k));
+            const px = g.attributes.position.getX(k);
+            const py = g.attributes.position.getY(k);
+            const pz = g.attributes.position.getZ(k);
+            if (ny > 0.5) uv.setXY(k, px * 0.25, pz * 0.25);
+            else if (nx > 0.5) uv.setXY(k, pz * 0.25, py * 0.35);
+            else uv.setXY(k, px * 0.25, py * 0.35);
+          }
+        }
         g.translate(ox, oy, oz);
         g.applyQuaternion(q);
         g.translate(midX, midY, midZ);
@@ -2034,8 +2087,8 @@ export class ChandilMap {
       const bx = p0.x - Math.cos(yaw) * 7.8;
       const bz = p0.z + Math.sin(yaw) * 7.8;
       pushColoredBox(this._batches.solid, 0.14, 1.25, 0.14, 0x3b4046, bx, p0.y + 0.65, bz);
-      this.addSign('>>>', '', bx + Math.sin(yaw) * 0.07, p0.y + 1.35, bz + Math.cos(yaw) * 0.07, 1.05, 0.62, yaw, '#e6b42e', '#111827');
-      pushColoredBox(this._batches.solid, 1.08, 0.66, 0.08, 0x222933, bx - Math.sin(yaw) * 0.04, p0.y + 1.35, bz - Math.cos(yaw) * 0.04, yaw);
+      this.addSign('>>>', '', bx - Math.sin(yaw) * 0.07, p0.y + 1.35, bz - Math.cos(yaw) * 0.07, 1.05, 0.62, yaw + Math.PI, '#e6b42e', '#111827');
+      pushColoredBox(this._batches.solid, 1.08, 0.66, 0.08, 0x222933, bx + Math.sin(yaw) * 0.04, p0.y + 1.35, bz + Math.cos(yaw) * 0.04, yaw);
     }
     for (let i = 6; i <= 40; i += 9) {
       const p0 = eastPts[i];
@@ -2258,7 +2311,7 @@ export class ChandilMap {
     this.makeBox(16.5, 0.25, 4.5, 0x263547, 44, DAM_CREST_Y + 3.9, -194.2, { collide: false });
     // Dam Crest Portal Yellow Rumble Warning Strips at Entry (-156) & Exit (+156)
     for (const dx of [-156, -154.5, -153, 153, 154.5, 156]) {
-      pushColoredBox(this._batches.solid, 0.45, 0.02, 11.2, 0xe0b238, dx, DAM_CREST_Y + 0.036, -205);
+      pushColoredBox(this._batches.solid, 0.45, 0.02, 11.2, 0xe0b238, dx, DAM_CREST_Y + 0.048, -205);
     }
     this.addSign('CHANDIL DAM VIEWPOINT', '8 GATES • PANORAMIC SKY DECK', 0, DAM_CREST_Y + 3.6, -198.5, 14, 2.8, 0, '#16202b');
 
@@ -2421,6 +2474,7 @@ export class ChandilMap {
     this.scene.add(fruitInst);
 
     this.addSign('PAPA FRUIT SHOP', 'FRESH FRUITS • EARN ₹250/SHIFT', sx + 1.5, 4.15, sz + 2.8, 6.2, 1.4, 0, '#1f3624');
+    pushColoredBox(this._batches.solid, 6.4, 1.55, 0.10, 0x222933, sx + 1.5, 4.15, sz + 2.73);
     this.makeBox(0.10, 1.15, 0.10, 0x262c34, sx - 4.4, 3.25, sz + 2.74, { collide: false });
     this.makeBox(0.10, 1.15, 0.10, 0x262c34, sx + 0.4, 3.25, sz + 2.74, { collide: false });
 
@@ -2530,6 +2584,7 @@ export class ChandilMap {
     }
 
     this.addSign('UPPER VILLA', 'COUPLE RESIDENCE • UPPER LOUNGE ACCESS', rx, 4.6, rz + 7.2, 6.2, 1.4, 0, '#1e2838');
+    pushColoredBox(this._batches.solid, 6.4, 1.55, 0.10, 0x222933, rx, 4.6, rz + 7.13);
     this.zones.push({ id: 'riya_house', name: 'Upper Villa', pos: new THREE.Vector3(rx, 0, rz + 9), radius: 8 });
     this.zones.push({ id: 'riya_room', name: 'Upper Villa Lounge', pos: new THREE.Vector3(76.5, 4.4, -36.5), radius: 5.5 });
   }
@@ -2962,14 +3017,17 @@ export class ChandilMap {
       roughnessMap: this.textures.runwayRoughnessTex,
       roughness: 0.50,
       metalness: 0.04,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     });
     const rwyPaintOpts = { collide: false, material: rwyPaintMat };
     for (let z = rwyMinZ + 38; z <= rwyMaxZ - 38; z += 16) {
-      this.makeBox(0.95, 0.05, 8.5, 0xe8ecf0, rx, 0.05, z, rwyPaintOpts);
+      this.makeBox(0.95, 0.05, 8.5, 0xe8ecf0, rx, 0.062, z, rwyPaintOpts);
     }
     for (const thrZ of [rwyMinZ + 9, rwyMaxZ - 9]) {
       for (let ex = rx - 15.5; ex <= rx + 15.5; ex += 4.4) {
-        this.makeBox(1.55, 0.05, 10.5, 0xe8ecf0, ex, 0.05, thrZ, rwyPaintOpts);
+        this.makeBox(1.55, 0.05, 10.5, 0xe8ecf0, ex, 0.062, thrZ, rwyPaintOpts);
       }
     }
     // Crisp Stenciled Threshold Runway Numbers (`18R`/`36L` at West, `18L`/`36R` at East)
@@ -2990,20 +3048,20 @@ export class ChandilMap {
       sTex.anisotropy = 4;
       const plate = new THREE.Mesh(
         new THREE.PlaneGeometry(11.5, 9.5),
-        new THREE.MeshStandardMaterial({ map: sTex, transparent: true, roughness: 0.56, metalness: 0.04, polygonOffset: true, polygonOffsetFactor: -1 })
+        new THREE.MeshStandardMaterial({ map: sTex, transparent: true, roughness: 0.56, metalness: 0.04, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })
       );
       plate.rotation.x = -Math.PI / 2;
       plate.rotation.z = rotY;
-      plate.position.set(rx, 0.056, pz);
+      plate.position.set(rx, 0.092, pz);
       (this._activeBuildGroup || this.scene).add(plate);
     };
     addRwyStencil(s > 0 ? '18L' : '18R', rwyMinZ + 22, Math.PI);
     addRwyStencil(s > 0 ? '36R' : '36L', rwyMaxZ - 22, 0);
     // Blast-Pad Yellow Chevrons at Runway Overruns
-    if (!this._chevMat) this._chevMat = new THREE.MeshStandardMaterial({ color: 0xf2b718, roughness: 0.55 });
+    if (!this._chevMat) this._chevMat = new THREE.MeshStandardMaterial({ color: 0xf2b718, roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     for (const [bz, dir] of [[rwyMinZ - 5.5, 1], [rwyMaxZ + 5.5, -1]]) {
       for (const sx of [-1, 1]) {
-        this.makeBox(10.5, 0.05, 0.95, 0xf2b718, rx + sx * 4.4, 0.05, bz, {
+        this.makeBox(10.5, 0.05, 0.95, 0xf2b718, rx + sx * 4.4, 0.062, bz, {
           rotY: sx * dir * 0.62,
           collide: false,
           material: this._chevMat,
@@ -3011,12 +3069,12 @@ export class ChandilMap {
       }
     }
     for (const aimZ of [rwyMinZ + 46, rwyMaxZ - 46]) {
-      this.makeBox(4.2, 0.052, 18.0, 0xf2f4f7, rx - 9.2, 0.05, aimZ, rwyPaintOpts);
-      this.makeBox(4.2, 0.052, 18.0, 0xf2f4f7, rx + 9.2, 0.05, aimZ, rwyPaintOpts);
+      this.makeBox(4.2, 0.052, 18.0, 0xf2f4f7, rx - 9.2, 0.062, aimZ, rwyPaintOpts);
+      this.makeBox(4.2, 0.052, 18.0, 0xf2f4f7, rx + 9.2, 0.062, aimZ, rwyPaintOpts);
     }
     for (const tdZ of [rwyMinZ + 32, rwyMinZ + 68, rwyMaxZ - 32, rwyMaxZ - 68]) {
-      this.makeBox(2.0, 0.05, 8.5, 0xe8ecf0, rx - 7.5, 0.05, tdZ, rwyPaintOpts);
-      this.makeBox(2.0, 0.05, 8.5, 0xe8ecf0, rx + 7.5, 0.05, tdZ, rwyPaintOpts);
+      this.makeBox(2.0, 0.05, 8.5, 0xe8ecf0, rx - 7.5, 0.062, tdZ, rwyPaintOpts);
+      this.makeBox(2.0, 0.05, 8.5, 0xe8ecf0, rx + 7.5, 0.062, tdZ, rwyPaintOpts);
     }
     this.makeBox(0.45, 0.05, rwyLen - 16, 0xf2b718, rx - s * 19.5, 0.05, rwyCenterZ, { collide: false });
     this.makeBox(0.45, 0.05, rwyLen - 16, 0xf2b718, rx + s * 19.5, 0.05, rwyCenterZ, { collide: false });
@@ -3060,7 +3118,6 @@ export class ChandilMap {
       lightPts.push([rx - s * (23 + k * 2.2), rwyMaxZ - 44, k < 2 ? 0xff2b2b : 0xffffff]);
     }
     const rLightMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.12, metalness: 0.15 });
-    rLightMat.customProgramCacheKey = () => 'chandil-rwy-lights';
     rLightMat.customProgramCacheKey = () => 'chandil-rwy-inst-light';
     rLightMat.onBeforeCompile = (shader) => {
       shader.fragmentShader = shader.fragmentShader.replace(
@@ -3072,8 +3129,8 @@ export class ChandilMap {
     const rBaseGeo = new THREE.CylinderGeometry(0.18, 0.22, 0.06, 6);
     const rLightInst = new THREE.InstancedMesh(rLightGeo, rLightMat, lightPts.length);
     const rBaseInst = new THREE.InstancedMesh(rBaseGeo, mullionMat, lightPts.length);
-    rLightInst.receiveShadow = true;
-    rBaseInst.receiveShadow = true;
+    rLightInst.receiveShadow = false;
+    rBaseInst.receiveShadow = false;
     const dummy = new THREE.Object3D();
     const lc = new THREE.Color();
     lightPts.forEach(([lx, lz, hex], idx) => {
@@ -3882,7 +3939,7 @@ export class ChandilMap {
         mergeGeometries(parapetParts, false),
         new THREE.MeshStandardMaterial({ color: 0x9aa2aa, roughness: 0.82 })
       );
-      paraM.castShadow = true;
+      paraM.castShadow = false;
       paraM.receiveShadow = true;
       this.scene.add(paraM);
     }
@@ -3899,7 +3956,7 @@ export class ChandilMap {
         mergeGeometries(pierParts, false),
         new THREE.MeshStandardMaterial({ color: 0x5c646d, metalness: 0.25, roughness: 0.65 })
       );
-      pierM.castShadow = true;
+      pierM.castShadow = false;
       pierM.receiveShadow = true;
       this.scene.add(pierM);
     }
@@ -5291,9 +5348,6 @@ export class ChandilMap {
     if (this.amusementPark) {
       this.amusementPark.update(dt, playerPos, sound, hud, particles, syncedTimeSec);
     }
-    if (this.f1Loop) {
-      this.f1Loop.updateBoostPadGlow?.(t);
-    }
     if (this.skyWeather && typeof this.skyWeather.setZoneLights === 'function') {
       const zoneLights = this.djClub?.getZoneLights?.(playerPos) || this.ramMandir?.getZoneLights?.(playerPos) || this.waterPark?.getZoneLights?.(playerPos) || this.amusementPark?.getZoneLights?.(playerPos) || null;
       this.skyWeather.setZoneLights(zoneLights);
@@ -5301,20 +5355,24 @@ export class ChandilMap {
     for (let i = 0; i < this.airportRadarDishes.length; i++) {
       this.airportRadarDishes[i].rotation.y += dt * 1.45;
     }
-    if (this.fishSchools.length && this.fishInst && (!playerPos || playerPos.z < -70 || Math.abs(playerPos.x + 94) < 120)) {
-      for (let i = 0; i < this.fishSchools.length; i++) {
-        const f = this.fishSchools[i];
-        const ang = t * f.speed + f.phase;
-        const fx = f.cx + Math.cos(ang) * f.rad;
-        const fz = f.cz + Math.sin(ang) * f.rad;
-        const fy = f.cy + Math.sin(ang * 2.1) * 0.45;
-        this._fishDummy.position.set(fx, fy, fz);
-        this._fishDummy.rotation.set(0, -ang + Math.sin(t * 7.5 + f.phase) * 0.14, 0);
-        this._fishDummy.scale.setScalar(f.scale);
-        this._fishDummy.updateMatrix();
-        this.fishInst.setMatrixAt(i, this._fishDummy.matrix);
+    if (this.fishSchools.length && this.fishInst) {
+      const showFish = !playerPos || playerPos.z < -75 || Math.abs(playerPos.x + 94) < 75;
+      if (this.fishInst.visible !== showFish) this.fishInst.visible = showFish;
+      if (showFish) {
+        for (let i = 0; i < this.fishSchools.length; i++) {
+          const f = this.fishSchools[i];
+          const ang = t * f.speed + f.phase;
+          const fx = f.cx + Math.cos(ang) * f.rad;
+          const fz = f.cz + Math.sin(ang) * f.rad;
+          const fy = f.cy + Math.sin(ang * 2.1) * 0.45;
+          this._fishDummy.position.set(fx, fy, fz);
+          this._fishDummy.rotation.set(0, -ang + Math.sin(t * 7.5 + f.phase) * 0.14, 0);
+          this._fishDummy.scale.setScalar(f.scale);
+          this._fishDummy.updateMatrix();
+          this.fishInst.setMatrixAt(i, this._fishDummy.matrix);
+        }
+        this.fishInst.instanceMatrix.needsUpdate = true;
       }
-      this.fishInst.instanceMatrix.needsUpdate = true;
     }
   }
 }

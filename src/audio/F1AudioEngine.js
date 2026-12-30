@@ -48,6 +48,11 @@ export class F1AudioEngine {
     this.windFilter = null;
     this.windGain = null;
 
+    // Persistent kerb / rumble strip thud oscillator (zero per-frame node allocation)
+    this.kerbOsc = null;
+    this.kerbFilter = null;
+    this.kerbGain = null;
+
     // Choreography timers & rate-limiters
     this._cutTimer = 0;
     this._blipTimer = 0;
@@ -209,6 +214,21 @@ export class F1AudioEngine {
       this.windGain.connect(this.output);
       this.windNoise.start(now);
     }
+
+    // --- Track Kerb & Chicane Rumble Buzz ---
+    this.kerbOsc = ctx.createOscillator();
+    this.kerbOsc.type = 'sawtooth';
+    this.kerbOsc.frequency.value = 48;
+    this.kerbFilter = ctx.createBiquadFilter();
+    this.kerbFilter.type = 'lowpass';
+    this.kerbFilter.frequency.value = 230;
+    this.kerbFilter.Q.value = 2.2;
+    this.kerbGain = ctx.createGain();
+    this.kerbGain.gain.setValueAtTime(0, now);
+    this.kerbOsc.connect(this.kerbFilter);
+    this.kerbFilter.connect(this.kerbGain);
+    this.kerbGain.connect(this.output);
+    this.kerbOsc.start(now);
   }
 
   _playBurst(duration, filterType, startFreq, endFreq, volume, q = 1.4) {
@@ -266,6 +286,7 @@ export class F1AudioEngine {
     if (this.ignitionCutGain) this.ignitionCutGain.gain.setTargetAtTime(1.0, now, 0.03);
     if (this.ersGain) this.ersGain.gain.setTargetAtTime(0, now, 0.045);
     if (this.windGain) this.windGain.gain.setTargetAtTime(0, now, 0.05);
+    if (this.kerbGain) this.kerbGain.gain.setTargetAtTime(0, now, 0.03);
   }
 
   triggerUpshiftPop(gear = 2) {
@@ -305,15 +326,38 @@ export class F1AudioEngine {
 
   triggerBoostWhoomp() {
     if (!this.ctx || this.muted) return;
-    // Visceral ignition WHOOMP + rising ERS turbine surge
+    // Visceral ignition WHOOMP + DRS activation chime + rising ERS turbine surge
     this._playPunchTone(92, 38, 0.19, 'triangle', 0.28);
     this._playBurst(0.24, 'bandpass', 320, 1150, 0.24, 1.1);
+    this._playPunchTone(980, 1340, 0.075, 'sine', 0.09);
   }
 
   triggerBoostCutoffPop() {
     if (!this.ctx || this.muted) return;
     this._playBurst(0.085, 'bandpass', 740, 320, 0.19, 1.7);
     this._playPunchTone(104, 48, 0.065, 'triangle', 0.14);
+  }
+
+  triggerWastegateFlutter() {
+    if (!this.ctx || this.muted) return;
+    const nowMs = performance.now();
+    if (nowMs - this._lastPopMs < 260) return;
+    this._lastPopMs = nowMs;
+    const duck = this._voiceDuckScale ?? 1.0;
+    this._playBurst(0.055, 'bandpass', 1950, 1280, 0.075 * duck, 4.2);
+    this._playPunchTone(1450, 920, 0.06, 'sine', 0.045 * duck);
+  }
+
+  playStartLightBeep(step = 1, isGo = false) {
+    if (!this.ctx || this.muted) return;
+    const duck = this._voiceDuckScale ?? 1.0;
+    if (isGo) {
+      this._playPunchTone(880, 880, 0.22, 'sine', 0.24 * duck);
+      this._playPunchTone(1174.66, 1174.66, 0.28, 'sine', 0.22 * duck);
+    } else {
+      const freq = 420 + Math.max(0, Math.min(5, step) - 1) * 38;
+      this._playPunchTone(freq, freq, 0.15, 'triangle', 0.22 * duck);
+    }
   }
 
   update(dt, state = {}) {
@@ -350,10 +394,10 @@ export class F1AudioEngine {
       blipAdd = Math.min(0.24, this._blipTimer * 2.8);
     }
 
-    // Simulated F1 4,000 -> 16,500 RPM (screams higher through 500 km/h Overdrive!)
-    const effRpmNorm = Math.min(1.16, rpmBase + blipAdd + (isBoosting ? 0.08 : 0) + overdriveNorm * 0.08);
-    const simRpm = 4000 + effRpmNorm * 10800; // 4,000 -> ~16,500 RPM
-    const f0 = 64 + (simRpm - 4000) * 0.0145;
+    // Simulated F1 6,000 -> 14,500+ RPM (screams higher through 500 km/h Overdrive!)
+    const effRpmNorm = Math.min(1.14, rpmBase + blipAdd + (isBoosting ? 0.08 : 0) + overdriveNorm * 0.08);
+    const simRpm = 6000 + effRpmNorm * 8500; // 6,000 -> 14,500+ RPM
+    const f0 = 72 + (simRpm - 6000) * 0.0175;
     const load = 0.60 + throttle * 0.40 + (isBoosting ? 0.18 : 0) + overdriveNorm * 0.15 + (blipAdd > 0 ? 0.22 : 0);
 
     this.subOsc.frequency.setTargetAtTime(f0, now, 0.022);
@@ -369,23 +413,38 @@ export class F1AudioEngine {
     const engLevel = (0.16 + effRpmNorm * 0.22) * Math.min(1.32, load) * duck;
     this.engGain.gain.setTargetAtTime(engLevel, now, 0.028);
 
-    // MGU-K / ERS + Afterburner Turbine Whine (surges intensely toward 500 km/h)
+    // MGU-K / ERS + Afterburner Turbine Whine + Braking Harvest Pitch Modulation
     const speedNorm = Math.min(1.65, speedAbs / 85);
-    const ersFreq = 1080 + effRpmNorm * 1750 + speedNorm * 460 + (isBoosting ? 540 : 0) + overdriveNorm * 580;
-    const ersLevel = (speedAbs > 4 || throttle > 0 || isBoosting)
-      ? (0.014 + speedNorm * 0.034 + (throttle > 0 ? 0.014 : 0) + (isBoosting ? 0.075 : 0) + overdriveNorm * 0.045) * duck
+    const harvesting = !!state.isHarvesting;
+    const ersFreq = 1080 + effRpmNorm * 1750 + speedNorm * 460 + (isBoosting ? 540 : 0) + overdriveNorm * 580 + (harvesting ? 340 : 0);
+    const ersLevel = (speedAbs > 4 || throttle > 0 || isBoosting || harvesting)
+      ? (0.014 + speedNorm * 0.034 + (throttle > 0 ? 0.014 : 0) + (isBoosting ? 0.075 : 0) + (harvesting ? 0.052 : 0) + overdriveNorm * 0.045) * duck
       : 0;
     this.ersOscA.frequency.setTargetAtTime(ersFreq, now, 0.04);
     this.ersOscB.frequency.setTargetAtTime(ersFreq * 1.98, now, 0.04);
     this.ersFilter.frequency.setTargetAtTime(ersFreq * 1.05, now, 0.04);
     this.ersGain.gain.setTargetAtTime(ersLevel, now, 0.04);
 
-    // Speed-mapped Aerodynamic Wind & Slipstream / Afterburner Roar (escalates toward 500 km/h)
+    // Speed-mapped Quadratic Aerodynamic Wind & Slipstream Roar (escalates toward 500 km/h)
     if (this.windGain && this.windFilter) {
-      const windCurve = Math.pow(Math.max(0, Math.min(1.65, (speedAbs - 12) / 76)), 1.38);
+      const windFrac = Math.max(0, Math.min(1.35, (speedAbs - 22) / 96));
+      const windCurve = windFrac * windFrac * 1.35;
       const slipBonus = state.slipstreaming ? 0.065 : 0;
-      this.windFilter.frequency.setTargetAtTime(380 + windCurve * 1180 + (isBoosting ? 420 : 0) + (state.slipstreaming ? 260 : 0), now, 0.06);
-      this.windGain.gain.setTargetAtTime((windCurve * 0.20 + (isBoosting ? 0.065 : 0) + overdriveNorm * 0.08 + slipBonus) * duck, now, 0.06);
+      this.windFilter.frequency.setTargetAtTime(400 + windCurve * 1240 + (isBoosting ? 420 : 0) + (state.slipstreaming ? 260 : 0), now, 0.06);
+      this.windGain.gain.setTargetAtTime((windCurve * 0.22 + (isBoosting ? 0.065 : 0) + overdriveNorm * 0.08 + slipBonus) * duck, now, 0.06);
+    }
+
+    // Track Kerb & Chicane Rumble Buzz when clipping painted rumble strips
+    if (this.kerbGain && this.kerbOsc && this.kerbFilter) {
+      const kerbOn = Boolean((state.onKerb || state.onBreaker) && speedAbs > 10);
+      if (kerbOn) {
+        const kIntensity = Math.min(1, speedAbs / 80);
+        this.kerbOsc.frequency.setTargetAtTime(38 + kIntensity * 46, now, 0.02);
+        this.kerbFilter.frequency.setTargetAtTime(180 + kIntensity * 160, now, 0.025);
+        this.kerbGain.gain.setTargetAtTime((state.onBreaker ? 0.16 : 0.12) * (0.45 + 0.55 * kIntensity) * duck, now, 0.02);
+      } else {
+        this.kerbGain.gain.setTargetAtTime(0, now, 0.04);
+      }
     }
 
     // Throttle lift-off overrun crackles & burbles when coasting down from high RPM

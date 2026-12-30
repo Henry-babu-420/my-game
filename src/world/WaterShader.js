@@ -22,6 +22,7 @@ export function createSharedWaterUniforms(textures, sky = null) {
     uMoonDir: { value: skyU ? skyU.uMoonDir.value.clone() : new THREE.Vector3(-0.5, 0.4, 0.6).normalize() },
     uDayFactor: { value: skyU ? skyU.uDayFactor.value : 1.0 },
     uGoldenFactor: { value: skyU ? skyU.uGoldenFactor.value : 0.0 },
+    uWaterQuality: { value: sky?.waterQuality ?? 0.5 },
     // Up to 4 dam boats packed as vec4(worldX, worldZ, speed, yaw)
     uBoatStates: {
       value: [
@@ -46,6 +47,9 @@ export function createSharedWaterUniforms(textures, sky = null) {
 export function syncSharedWaterUniforms(uniforms, sky, timeSec, vehicles = null) {
   if (!uniforms) return;
   uniforms.uTime.value = timeSec;
+  if (uniforms.uWaterQuality && sky && typeof sky.waterQuality === 'number') {
+    uniforms.uWaterQuality.value = sky.waterQuality;
+  }
   const skyU = sky?.skyUniforms;
   if (skyU) {
     uniforms.uSkyTop.value.copy(skyU.uTopColor.value);
@@ -100,22 +104,27 @@ float waterFoamFbm(vec2 p, float t) {
 
 // Samples waterNormalTex across 3 non-axis-aligned rotated octaves with non-harmonic scales
 vec2 sampleMultiDirNormalXZ(sampler2D nMap, vec2 xz, float t, float flowZ, float strength, float camDist) {
+  if (camDist > 210.0) return vec2(0.0);
   float distFade = exp(-camDist * 0.0085);
-  float fineFade = exp(-camDist * 0.018);
 
   // Rotations: 23 deg, 67 deg, 112 deg
   vec2 uv1 = (mat2(0.9205, -0.3907, 0.3907, 0.9205) * xz) * 0.043 + vec2(0.019, 0.013 + flowZ * 0.21) * t;
   vec2 uv2 = (mat2(0.3907, -0.9205, 0.9205, 0.3907) * xz) * 0.107 + vec2(-0.023, 0.017 + flowZ * 0.16) * t;
-  vec2 uv3 = (mat2(-0.3746, -0.9272, 0.9272, -0.3746) * xz) * 0.213 + vec2(0.014, -0.029 + flowZ * 0.12) * t;
 
   vec2 n1 = texture2D(nMap, uv1).xy * 2.0 - 1.0;
   vec2 n2 = texture2D(nMap, uv2).xy * 2.0 - 1.0;
-  vec2 n3 = texture2D(nMap, uv3).xy * 2.0 - 1.0;
 
   vec2 r1 = mat2(0.9205, 0.3907, -0.3907, 0.9205) * n1;
   vec2 r2 = mat2(0.3907, 0.9205, -0.9205, 0.3907) * n2;
-  vec2 r3 = mat2(-0.3746, 0.9272, -0.9272, -0.3746) * n3;
-  return (r1 * 0.48 * distFade + r2 * 0.34 * distFade + r3 * 0.24 * fineFade) * strength * 0.68;
+  vec2 sumR = (r1 * 0.48 + r2 * 0.34) * distFade;
+  if (camDist <= 85.0) {
+    float fineFade = exp(-camDist * 0.018);
+    vec2 uv3 = (mat2(-0.3746, -0.9272, 0.9272, -0.3746) * xz) * 0.213 + vec2(0.014, -0.029 + flowZ * 0.12) * t;
+    vec2 n3 = texture2D(nMap, uv3).xy * 2.0 - 1.0;
+    vec2 r3 = mat2(-0.3746, 0.9272, -0.9272, -0.3746) * n3;
+    sumR += r3 * 0.24 * fineFade;
+  }
+  return sumR * strength * 0.68;
 }
 
 // Analytic Rayleigh/Mie Sky + Surrounding Chandil Hills reflection
@@ -189,6 +198,7 @@ export function createOpenWaterMaterial(mode, sharedUniforms, opts = {}) {
         uMoonDir: sharedUniforms.uMoonDir,
         uDayFactor: sharedUniforms.uDayFactor,
         uGoldenFactor: sharedUniforms.uGoldenFactor,
+        uWaterQuality: sharedUniforms.uWaterQuality,
         uBoatStates: sharedUniforms.uBoatStates,
         uSwimmers: sharedUniforms.uSwimmers,
         uMode: { value: mode },
@@ -257,6 +267,7 @@ export function createOpenWaterMaterial(mode, sharedUniforms, opts = {}) {
       uniform vec3 uMoonDir;
       uniform float uDayFactor;
       uniform float uGoldenFactor;
+      uniform float uWaterQuality;
       uniform vec4 uBoatStates[4];
       uniform vec4 uSwimmers[2];
       uniform int uMode;
@@ -281,9 +292,15 @@ export function createOpenWaterMaterial(mode, sharedUniforms, opts = {}) {
         float fNoise = 0.0;
         float fineNoise = 0.5;
 
-        // 1. Multi-directional animated ripple normals with distance fading (zero horizon banding!)
+        // 1. Multi-directional animated ripple normals with quality & distance LOD
         float camDist = length(cameraPosition - vWorldPos);
-        vec2 pertXZ = sampleMultiDirNormalXZ(uNormalMap, xz, t, uFlowSpeed, uNormalStrength, camDist);
+        vec2 pertXZ = vec2(0.0);
+        if (uWaterQuality >= 0.25) {
+          pertXZ = sampleMultiDirNormalXZ(uNormalMap, xz, t, uFlowSpeed, uNormalStrength, camDist);
+        } else if (camDist <= 115.0) {
+          vec2 uvFast = xz * 0.045 + vec2(0.018, 0.014 + uFlowSpeed * 0.18) * t;
+          pertXZ = (texture2D(uNormalMap, uvFast).xy * 2.0 - 1.0) * (uNormalStrength * 0.42 * exp(-camDist * 0.012));
+        }
 
         // Extra turbulent wake & shore disturbance evaluated lazily near shorelines & boats
         float extraFoam = 0.0;
@@ -291,20 +308,22 @@ export function createOpenWaterMaterial(mode, sharedUniforms, opts = {}) {
         float shoreFoam = 0.0;
         float pierFoam = 0.0;
 
-        // Interactive concentric swimmer ripples + waterline foam collar (player & partner)
-        for (int si = 0; si < 2; si++) {
-          vec4 sw = uSwimmers[si];
-          if (sw.w > 0.5) {
-            vec2 sRel = xz - sw.xy;
-            float sDist = length(sRel);
-            if (sDist < 6.0) {
-              vec2 sDir = sDist > 0.02 ? (sRel / sDist) : vec2(0.0, 1.0);
-              float actScale = 0.38 + 0.62 * clamp(sw.z / 4.5, 0.0, 1.0);
-              float ringWave = sin(sDist * 7.5 - t * 6.2) * exp(-sDist * 0.62) * actScale;
-              pertXZ += sDir * ringWave * 0.24;
-              float collar = smoothstep(0.72, 0.16, sDist) * (0.45 + 0.55 * sin(sDist * 11.0 - t * 4.5));
-              float crest = max(0.0, ringWave) * 0.32 * smoothstep(5.5, 0.4, sDist);
-              extraFoam = max(extraFoam, max(collar * 0.55, crest));
+        // Interactive concentric swimmer ripples + waterline foam collar (skip on LOW preset)
+        if (uWaterQuality >= 0.25) {
+          for (int si = 0; si < 2; si++) {
+            vec4 sw = uSwimmers[si];
+            if (sw.w > 0.5) {
+              vec2 sRel = xz - sw.xy;
+              float sDist = length(sRel);
+              if (sDist < 6.0) {
+                vec2 sDir = sDist > 0.02 ? (sRel / sDist) : vec2(0.0, 1.0);
+                float actScale = 0.38 + 0.62 * clamp(sw.z / 4.5, 0.0, 1.0);
+                float ringWave = sin(sDist * 7.5 - t * 6.2) * exp(-sDist * 0.62) * actScale;
+                pertXZ += sDir * ringWave * 0.24;
+                float collar = smoothstep(0.72, 0.16, sDist) * (0.45 + 0.55 * sin(sDist * 11.0 - t * 4.5));
+                float crest = max(0.0, ringWave) * 0.32 * smoothstep(5.5, 0.4, sDist);
+                extraFoam = max(extraFoam, max(collar * 0.55, crest));
+              }
             }
           }
         }
@@ -335,8 +354,8 @@ export function createOpenWaterMaterial(mode, sharedUniforms, opts = {}) {
           float dJetty = min(dJettyDeck, dJettySteps);
 
           float dBoundary = min(min(dSouth, min(dWest, dEast)), min(dNorth, dJetty));
-          if (dBoundary < 2.2) {
-            fNoise = waterFoamFbm(xz * 0.65, t);
+          if (dBoundary < 2.2 && uWaterQuality >= 0.25) {
+            fNoise = (uWaterQuality >= 0.75 || camDist < 90.0) ? waterFoamFbm(xz * 0.65, t) : 0.6;
             fineNoise = vNoise2w(xz * 1.9 + vec2(t * 0.35, -t * 0.28));
             float wavePulse = 0.65 + 0.35 * sin(t * 2.1 + xz.x * 0.42 + xz.y * 0.32);
             float abutmentBand = (1.0 - smoothstep(0.08, 1.35, dBoundary)) * wavePulse;
@@ -347,7 +366,7 @@ export function createOpenWaterMaterial(mode, sharedUniforms, opts = {}) {
           shoreDepth = clamp(0.32 + dBoundary * 0.44 + (fineNoise - 0.5) * 0.35, 0.22, 13.5);
 
           // Mooring posts subtle rings only when right beside Jetty
-          if (dJetty < 2.0) {
+          if (dJetty < 2.0 && uWaterQuality >= 0.25) {
             vec2 posts[4];
             posts[0] = vec2(-150.5, -242.5);
             posts[1] = vec2(-125.5, -242.5);
@@ -363,8 +382,9 @@ export function createOpenWaterMaterial(mode, sharedUniforms, opts = {}) {
             }
           }
 
-          // Live Boat Hull Collar Shore Foam + Kelvin V-Wake & Prop Churn (for up to 4 boats)
-          for (int bi = 0; bi < 4; bi++) {
+          // Live Boat Hull Collar Shore Foam + Kelvin V-Wake & Prop Churn (skipped on LOW preset)
+          if (uWaterQuality >= 0.25) {
+            for (int bi = 0; bi < 4; bi++) {
             vec4 bs = uBoatStates[bi];
             if (bs.x > 4000.0) continue;
             vec2 rel = xz - bs.xy;
@@ -413,6 +433,7 @@ export function createOpenWaterMaterial(mode, sharedUniforms, opts = {}) {
               vec2 wakeRipple = vec2(sin(localSide * 9.0 - t * 8.0), cos(localFwd * 8.0 + t * 9.5)) * 0.12 * inWakeMask;
               pertXZ += wakeRipple;
             }
+          }
           }
         } else if (uMode == 1) {
           // --- CHANDIL DAM STILLING BASIN ---
@@ -663,7 +684,7 @@ export function attachAquaWorldWaterShader(mat, waterShaderUniforms, sharedUnifo
         '#include <normal_fragment_maps>',
         `#ifdef USE_NORMALMAP
         {
-          vec2 wpPert = sampleMultiDirNormalXZ(normalMap, vWpWorldPos.xz, uWaterTime, ${flowStrength.toFixed(2)} * 0.55, ${normalScale.toFixed(3)});
+          vec2 wpPert = sampleMultiDirNormalXZ(normalMap, vWpWorldPos.xz, uWaterTime, ${flowStrength.toFixed(2)} * 0.55, ${normalScale.toFixed(3)}, length(cameraPosition - vWpWorldPos));
           gWpWorldN = normalize(vWpWorldNormal + vec3(wpPert.x, 0.0, wpPert.y));
           normal = normalize((viewMatrix * vec4(gWpWorldN, 0.0)).xyz);
           if (!gl_FrontFacing) normal = -normal;

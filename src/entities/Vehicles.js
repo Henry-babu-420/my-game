@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { mergeStaticSubtree } from '../world/PBRMaps.js';
+import { mergeStaticSubtree, getCachedMaterial } from '../world/PBRMaps.js';
 import { buildF1HeroCar, resolveF1LiveryKey, getF1FlameSharedAssets, attachF1ExhaustFlame } from './f1HeroAssets.js';
 
 function makeVehicleShadowTex() {
@@ -1734,6 +1734,61 @@ export class ParticleFX {
     this.emit(pos, 0x55585e, 6, 4, 0.85, 1.5, 2.2);
   }
 
+  emitF1Sparks(pos, fwdX = 0, fwdZ = 1, speedAbs = 75, count = 4) {
+    const budget = this.maxActiveParticles;
+    const sparkCount = budget <= 70 ? Math.max(1, Math.floor(count * 0.5)) : count;
+    const tailScale = 4.5 + Math.min(8, speedAbs * 0.08);
+    for (let i = 0; i < sparkCount; i++) {
+      const p = this.pool[this.cursor];
+      if (!p.active && this.activeCount >= budget) return;
+      this.cursor = (this.cursor + 1) % this.pool.length;
+      if (!p.active) this.activeCount += 1;
+      p.active = true;
+      p.life = 0.22 + Math.random() * 0.14;
+      p.maxLife = p.life;
+      p.mat.color.setHex(i % 2 === 0 ? 0xffb732 : 0xffe680);
+      p.mat.opacity = 0.96;
+      p.mesh.visible = true;
+      p.mesh.position.set(
+        pos.x + (Math.random() - 0.5) * 0.42,
+        pos.y + 0.08 + Math.random() * 0.08,
+        pos.z + (Math.random() - 0.5) * 0.42
+      );
+      p.mesh.scale.setScalar(0.32 + Math.random() * 0.28);
+      p.vx = -fwdX * tailScale + (Math.random() - 0.5) * 3.8;
+      p.vy = 1.6 + Math.random() * 2.8;
+      p.vz = -fwdZ * tailScale + (Math.random() - 0.5) * 3.8;
+    }
+  }
+
+  emitTyreSmoke(pos, fwdX = 0, fwdZ = 1, count = 2) {
+    if (!this.wispPool || !this.wispPool.length) return;
+    const budget = this.maxActiveParticles;
+    const yaw = Math.atan2(fwdX, fwdZ);
+    const n = budget <= 70 ? 1 : count;
+    for (let i = 0; i < n; i++) {
+      if (this.activeCount >= budget) return;
+      const w = this.wispPool[this.wispCursor];
+      this.wispCursor = (this.wispCursor + 1) % this.wispPool.length;
+      if (!w.active) this.activeCount += 1;
+      w.active = true;
+      w.life = 0.34;
+      w.maxLife = 0.34;
+      w.baseOpacity = 0.18;
+      w.mat.color.setHex(0xe2e8f0);
+      w.mat.opacity = 0.18;
+      const side = (i % 2 === 0 ? 1 : -1) * 0.72;
+      const cosY = Math.cos(yaw);
+      const sinY = Math.sin(yaw);
+      w.mesh.visible = true;
+      w.mesh.position.set(pos.x + cosY * side, pos.y + 0.14, pos.z - sinY * side);
+      w.mesh.rotation.y = yaw;
+      w.mesh.scale.set(0.85, 1, 0.95);
+      w.vx = -sinY * 1.4 + (Math.random() - 0.5) * 1.2;
+      w.vz = -cosY * 1.4 + (Math.random() - 0.5) * 1.2;
+    }
+  }
+
   emitExplosion(pos) {
     if (!this.blastPool || !this.blastPool.length) return;
     for (let i = 0; i < 12; i++) {
@@ -2059,6 +2114,7 @@ export class Vehicle {
     this.group.add(this.chassisVisual);
 
     this.group.position.copy(pos);
+    this.group.rotation.order = 'YXZ';
     this.group.rotation.y = yaw;
     this.spawnPos = pos.clone();
     this.spawnYaw = yaw;
@@ -2102,15 +2158,29 @@ export class Vehicle {
     this.boostMeter = 100;
     this.isBoosting = false;
     this.boostIntensity = 0;
-    this.padBoostTimer = 0;
+    this.isHarvesting = false;
+    this.harvestFlashTimer = 0;
     this.slipstreaming = false;
     this.catchUpRechargeMul = 1.0;
-    this.catchUpPadBonusSec = 0.0;
     this.f1LoopRank = 0;
     this.f1LoopCount = 0;
     this._f1WeavePhase = Math.random() * Math.PI * 2;
     this._f1KerbSparkTimer = 0;
+    this._f1Pitch = 0;
+    this._f1Heave = 0;
+    this.frontWheelPivots = null;
     this._hudRef = null;
+    this._hiddenForRace = false;
+    this._savedRaceHideState = null;
+    this.drsFlapPivot = null;
+    this.f1BrakeDiscMat = null;
+    this.drsOpen = false;
+    this._drsOpenAngle = 0;
+    this._brakeHeat = 0;
+    this._kerbVibTimer = 0;
+    this._onKerb = false;
+    this._onBreaker = false;
+    this._tyreSmokeTimer = 0;
     this.autoPopActiveTimer = 0;
     this._f1PopTimer = 0;
     this._prevF1Gear = 1;
@@ -2184,22 +2254,15 @@ export class Vehicle {
   }
 
   makePaintMat(color, metalness = 0.68, roughness = 0.14, opts = {}) {
-    const key = `${color}|${metalness.toFixed(2)}|${roughness.toFixed(2)}|${opts.bumpMap ? 1 : 0}|${opts.roughnessMap ? 1 : 0}`;
-    if (PAINT_MAT_CACHE.has(key)) return PAINT_MAT_CACHE.get(key);
-    const params = {
+    return getCachedMaterial('std', {
       color,
       metalness: Math.max(0.18, metalness),
       roughness: Math.max(0.08, roughness),
       envMapIntensity: opts.envMapIntensity ?? 1.25,
-    };
-    if (opts.bumpMap) {
-      params.bumpMap = opts.bumpMap;
-      params.bumpScale = opts.bumpScale ?? 0.02;
-    }
-    if (opts.roughnessMap) params.roughnessMap = opts.roughnessMap;
-    const mat = new THREE.MeshStandardMaterial(params);
-    PAINT_MAT_CACHE.set(key, mat);
-    return mat;
+      bumpMap: opts.bumpMap,
+      bumpScale: opts.bumpScale ?? 0.02,
+      roughnessMap: opts.roughnessMap,
+    });
   }
 
   makeGlassMat() {
@@ -2232,7 +2295,6 @@ export class Vehicle {
     const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 6), mat);
     mesh.position.copy(p1).addScaledVector(dir, 0.5);
     mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
-    mesh.castShadow = true;
     parent.add(mesh);
     return mesh;
   }
@@ -2515,7 +2577,6 @@ export class Vehicle {
       bodyMesh.castShadow = true;
       bodyMesh.receiveShadow = true;
       const roofMesh = new THREE.Mesh(isSuv ? cg.suvRoofGeo : cg.sedanRoofGeo, bodyMat);
-      roofMesh.castShadow = true;
       const darkTrimMesh = new THREE.Mesh(isSuv ? cg.suvTrimGeo : cg.sedanTrimGeo, SHARED_WHEEL_WELL_MAT);
       this.chassisVisual.add(bodyMesh, roofMesh, darkTrimMesh);
 
@@ -2753,7 +2814,6 @@ export class Vehicle {
       engDeck.rotation.x = Math.PI / 2;
       engDeck.scale.set(1.24, 0.74, 1.0);
       engDeck.position.set(0, 2.36, -0.26);
-      engDeck.castShadow = true;
       this.chassisVisual.add(engDeck);
       this.heliTurbines = [];
       for (const sx of [-0.34, 0.34]) {
@@ -2846,7 +2906,6 @@ export class Vehicle {
 
       // Tapered Oval Tailboom, True Shrouded Fenestron Fin, Swept Horizontal Stabilizers & Endplate Winglets
       const tail = new THREE.Mesh(hg.tailboomGeo, hullMat);
-      tail.castShadow = true;
       const fenestronFin = new THREE.Mesh(hg.fenestronGeo, hullMat);
       fenestronFin.position.set(0, 1.88, -5.22);
       const hStab = new THREE.Mesh(hg.hStabGeo, upperMat);
@@ -2955,7 +3014,6 @@ export class Vehicle {
       // Contoured Cessna 172 Skyhawk Engine Cowling (`LatheGeometry`) + Recessed Air Intakes + Streamlined Cabin + Tapered Empennage
       const cowl = new THREE.Mesh(pg.cowlGeo, planeMat);
       cowl.position.set(0, 1.15, 2.13);
-      cowl.castShadow = true;
       for (const cx of [-0.26, 0.26]) {
         const cowlIntakeRim = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.02, 8, 16), chromeMat);
         cowlIntakeRim.position.set(cx, 1.12, 2.71);
@@ -2972,7 +3030,6 @@ export class Vehicle {
       const tailCone = new THREE.Mesh(new THREE.CylinderGeometry(0.70, 0.16, 2.72, 20), planeMat);
       tailCone.rotation.x = Math.PI / 2;
       tailCone.position.set(0, 1.18, -1.78);
-      tailCone.castShadow = true;
 
       const liveryBand = new THREE.Mesh(new THREE.CylinderGeometry(0.764, 0.71, 1.88, 20, 1, false, Math.PI * 0.38, Math.PI * 0.24), stripeMat);
       liveryBand.rotation.x = Math.PI / 2;
@@ -3008,7 +3065,6 @@ export class Vehicle {
       // Swept Cambered Airfoil High Wing + Wingtip Nav & White Strobes + Aerodynamic Tailfin
       const wing = new THREE.Mesh(pg.wingGeo, planeMat);
       wing.position.set(0, 1.94, 0.45);
-      wing.castShadow = true;
       const wingStripe = new THREE.Mesh(new THREE.BoxGeometry(10.2, 0.16, 0.24), stripeMat);
       wingStripe.position.set(0, 1.90, 0.06);
 
@@ -3146,11 +3202,9 @@ export class Vehicle {
       const wingR = new THREE.Mesh(jg.wingGeoR, jetBodyMat);
       wingR.position.set(0.55, 1.02, 0.25);
       wingR.rotation.z = 0.055;
-      wingR.castShadow = true;
       const wingL = new THREE.Mesh(jg.wingGeoL, jetBodyMat);
       wingL.position.set(-0.55, 1.02, 0.25);
       wingL.rotation.z = -0.055;
-      wingL.castShadow = true;
       const wlR = new THREE.Mesh(jg.wingletGeo, accentMat);
       wlR.position.set(6.72, 1.36, -1.95);
       wlR.rotation.z = -0.16;
@@ -3447,7 +3501,6 @@ export class Vehicle {
       tubMesh.castShadow = true;
       tubMesh.receiveShadow = true;
       const cowlMesh = new THREE.Mesh(ag.cowlGeo, greenMat);
-      cowlMesh.castShadow = true;
       cowlMesh.receiveShadow = true;
       const floorPan = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.06, 1.64), darkRubber);
       floorPan.position.set(0, 0.29, -0.02);
@@ -3659,10 +3712,8 @@ export class Vehicle {
       cabMesh.receiveShadow = true;
       const cabBackWall = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.96, 0.14), cabPaintMat);
       cabBackWall.position.set(0, 2.16, 1.02);
-      cabBackWall.castShadow = true;
       const cabRoofPanel = new THREE.Mesh(new THREE.BoxGeometry(2.28, 0.14, 2.02), cabPaintMat);
       cabRoofPanel.position.set(0, 2.60, 1.90);
-      cabRoofPanel.castShadow = true;
       const cabVisor = new THREE.Mesh(new THREE.BoxGeometry(2.28, 0.08, 0.24), cabCreamMat);
       cabVisor.position.set(0, 2.54, 2.98);
       cabVisor.rotation.x = 0.24;
@@ -3804,7 +3855,6 @@ export class Vehicle {
       // Flatbed Deck & Cargo Load + Ribbed Timber & Metal Side Planks
       const deck = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.14, 4.46), timberPlankMat);
       deck.position.set(0, 1.08, -1.32);
-      deck.castShadow = true;
       deck.receiveShadow = true;
       const cargoLoad = new THREE.Mesh(tg.cargoGeo, new THREE.MeshStandardMaterial({ color: 0x3b4d32, roughness: 0.88, normalMap: VEHICLE_PBR.canopyNorm, roughnessMap: VEHICLE_PBR.canopyRough }));
       cargoLoad.position.set(0, 1.15, -1.32);
@@ -3813,7 +3863,6 @@ export class Vehicle {
       for (const sx of [-1, 1]) {
         const sidePlankWall = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.24, 4.42), timberPlankMat);
         sidePlankWall.position.set(sx * 1.18, 1.76, -1.32);
-        sidePlankWall.castShadow = true;
         const lowerSkirt = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.42, 4.42), bedSideMat);
         lowerSkirt.position.set(sx * 1.185, 1.36, -1.32);
         const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.10, 4.46), cabPaintMat);
@@ -3895,6 +3944,21 @@ export class Vehicle {
       this.radius = 3.25;
     }
 
+    if (this.headlightLensMat) this.headlightLensMat.userData.dynamic = true;
+    if (this.taillightLensMat) this.taillightLensMat.userData.dynamic = true;
+    if (this.reverseLensMat) this.reverseLensMat.userData.dynamic = true;
+    if (this.indicatorLensMat) this.indicatorLensMat.userData.dynamic = true;
+    if (this.fogLampMat) this.fogLampMat.userData.dynamic = true;
+    if (this.sirenRed?.material) this.sirenRed.material.userData.dynamic = true;
+    if (this.sirenBlue?.material) this.sirenBlue.material.userData.dynamic = true;
+    if (this.heliBeacon?.material) this.heliBeacon.material.userData.dynamic = true;
+    if (this.jetBeaconMat) this.jetBeaconMat.userData.dynamic = true;
+    if (this.f1BrakeDiscMat) this.f1BrakeDiscMat.userData.dynamic = true;
+    if (this.flameOuterMat) this.flameOuterMat.userData.dynamic = true;
+    if (this.flameCoreMat) this.flameCoreMat.userData.dynamic = true;
+    if (this.flameHaloMat) this.flameHaloMat.userData.dynamic = true;
+    if (this.jetStrobes) for (const sm of this.jetStrobes) if (sm?.userData) sm.userData.dynamic = true;
+
     const dynExclude = new Set([
       this.mainRotor,
       this.tailRotor,
@@ -3911,6 +3975,12 @@ export class Vehicle {
       ...(this.jetFans || []),
       ...(this.rotorArms || []),
     ].filter(Boolean));
+    this.group.userData.dynamicMatrix = true;
+    this.chassisVisual.userData.dynamicMatrix = true;
+    for (const d of dynExclude) if (d?.userData) d.userData.dynamicMatrix = true;
+    for (const w of (this.wheels || [])) if (w?.userData) w.userData.dynamicMatrix = true;
+    for (const fp of (this.frontWheelPivots || [])) if (fp?.userData) fp.userData.dynamicMatrix = true;
+    if (this.f1FlameGrp?.userData) this.f1FlameGrp.userData.dynamicTree = true;
     if (this.tailRotor) mergeStaticSubtree(this.tailRotor);
     if (this.propeller) mergeStaticSubtree(this.propeller);
     if (this.steeringWheel) mergeStaticSubtree(this.steeringWheel);
@@ -4140,10 +4210,12 @@ export class Vehicle {
     this.respawnTimer = 0;
     this.isBoosting = false;
     this.boostIntensity = 0;
-    this.padBoostTimer = 0;
+    this.isHarvesting = false;
+    this.harvestFlashTimer = 0;
     this.slipstreaming = false;
     this.catchUpRechargeMul = 1.0;
-    this.catchUpPadBonusSec = 0;
+    this._f1Pitch = 0;
+    this._f1Heave = 0;
     this.boostMeter = boost;
     this.steerAngle = 0;
     this.gear = 'N';
@@ -4247,7 +4319,12 @@ export class Vehicle {
     if (this.headlightLensMat) this.headlightLensMat.emissiveIntensity = lightsOn ? 2.2 : (this.type === 'truck' || this.type === 'auto' ? 0.55 : 0.25);
     if (this.taillightLensMat) {
       const brakingLightOn = isControlled && (input.brake || (input.backward && this.speed > 0.8));
-      this.taillightLensMat.emissiveIntensity = brakingLightOn ? 2.1 : lightsOn ? 1.1 : 0.35;
+      if (this.type === 'f1' && (this.isHarvesting || brakingLightOn)) {
+        const pulse = 0.45 + 0.55 * (Math.sin(performance.now() * 0.048) > 0 ? 1.0 : 0.15);
+        this.taillightLensMat.emissiveIntensity = 1.95 * pulse;
+      } else {
+        this.taillightLensMat.emissiveIntensity = brakingLightOn ? 2.1 : lightsOn ? 1.1 : 0.35;
+      }
     }
     if (this.reverseLensMat) {
       this.reverseLensMat.emissiveIntensity = (isControlled && this.speed < -0.4) ? 1.9 : lightsOn ? 0.28 : 0.08;
@@ -4256,7 +4333,13 @@ export class Vehicle {
       this.kickstand.visible = this.driver === null && !isControlled && Math.abs(this.speed) < 0.25;
     }
     if (this.heroHelmet) {
-      this.heroHelmet.visible = this.driver !== null || isControlled || this.remoteControlled;
+      const vis = this.driver !== null || isControlled || this.remoteControlled;
+      this.heroHelmet.visible = vis;
+      if (vis) {
+        this.heroHelmet.rotation.y = this.steerAngle * 0.34;
+        this.heroHelmet.rotation.z = -this.steerAngle * 0.10;
+        this.heroHelmet.rotation.x = THREE.MathUtils.clamp(-(this.longAccel || 0) * 0.008, -0.09, 0.09);
+      }
     }
     if (this.fogLampMat) {
       this.fogLampMat.emissiveIntensity = (lightsOn || isControlled) ? 2.85 : 1.75;
@@ -4622,10 +4705,27 @@ export class Vehicle {
       }
     } else {
       if (this.remoteControlled && !isControlled) {
+        this._groundSettled = false;
         this.stepRemoteInterpolation(dt);
         for (const w of this.wheels) w.rotation.x += (this.speed / 0.38) * dt;
         if (this.type === 'f1') this._updateF1ExhaustFlame(dt, this.isBoosting ? 0.95 : 0.0);
         return;
+      }
+
+      if (
+        this._groundSettled &&
+        !isControlled &&
+        !this.driver &&
+        !this.isBoosting &&
+        Math.abs(this.speed) < 0.005 &&
+        Math.abs(this.longVel || 0) < 0.005 &&
+        Math.abs(this.steerAngle) < 0.005 &&
+        !(this._f1PopTimer > 0)
+      ) {
+        return;
+      }
+      if (isControlled || this.driver || Math.abs(this.speed) >= 0.005) {
+        this._groundSettled = false;
       }
 
       const simDt = Math.min(Math.max(dt, 0.001), 0.05);
@@ -4647,6 +4747,12 @@ export class Vehicle {
           this.steeringWheel.rotation.y = this.steerAngle;
         } else {
           this.steeringWheel.rotation.z = -this.steerAngle;
+        }
+      }
+      if (this.frontWheelPivots) {
+        const wheelSteer = this.steerAngle * 0.48;
+        for (let i = 0; i < this.frontWheelPivots.length; i++) {
+          this.frontWheelPivots[i].rotation.y = wheelSteer;
         }
       }
 
@@ -4715,11 +4821,11 @@ export class Vehicle {
           this._f1ThrottleLiftTime = 0;
         }
 
-        // Trigger C: Manual [Shift / B] Overdrive + Straight-Road Free Pad Boost Surge (up to 500 km/h!)
-        if (this.padBoostTimer > 0) this.padBoostTimer = Math.max(0, this.padBoostTimer - simDt);
+        // Trigger C: Manual [Shift / B] Overdrive + MGU-K Braking Harvesting + Slipstream & Soft Catch-Up ERS Recovery
+        if (this.harvestFlashTimer > 0) this.harvestFlashTimer = Math.max(0, this.harvestFlashTimer - simDt);
         const manualWantBoost = isControlled && !!(input.boost || input.sprint) && throttle > 0 && this.speed > 4.0;
-        const padBoostOn = isControlled && this.padBoostTimer > 0 && throttle > 0;
         let manualIgnited = false;
+        let harvestingNow = false;
 
         if (manualWantBoost && (this.isBoosting ? this.boostMeter > 0 : this.boostMeter >= 15)) {
           if (!this._f1WasBoosting) soundEngine?.f1Audio?.triggerBoostWhoomp?.();
@@ -4727,16 +4833,29 @@ export class Vehicle {
           const drainRate = this.slipstreaming ? 17 : 24;
           this.boostMeter = Math.max(0, this.boostMeter - drainRate * simDt);
         } else {
-          if (this._f1WasBoosting && !padBoostOn && isControlled && this.speed > 10.0) {
-            this._f1PopTimer = Math.max(this._f1PopTimer, 0.12);
+          if (this._f1WasBoosting && isControlled && this.speed > 10.0) {
+            this._f1PopTimer = Math.max(this._f1PopTimer, 0.14);
             soundEngine?.f1Audio?.triggerBoostCutoffPop?.();
+            soundEngine?.f1Audio?.triggerWastegateFlutter?.();
+          } else if (this._f1PrevThrottle > 0 && throttle <= 0 && absSpdPre > 38 && isControlled) {
+            soundEngine?.f1Audio?.triggerWastegateFlutter?.();
           }
-          const baseRecharge = (!isControlled || brake || throttle <= 0) ? 19 : 9;
+          const hardBraking = isControlled && (brake || (throttle < 0 && this.speed > 8.0)) && absSpdPre > 16.0;
+          let baseRecharge = throttle <= 0 ? 11.5 : 4.5;
+          if (hardBraking) {
+            const harvestRatio = THREE.MathUtils.clamp(absSpdPre / 84, 0.25, 1.35);
+            baseRecharge = 16.0 + harvestRatio * 24.0; // MGU-K Braking Harvest
+            harvestingNow = true;
+            this.harvestFlashTimer = 0.22;
+          } else if (!isControlled) {
+            baseRecharge = 18.0;
+          }
           const slipMul = this.slipstreaming ? 2.0 : 1.0;
           const catchMul = this.catchUpRechargeMul || 1.0;
           this.boostMeter = Math.min(100, this.boostMeter + baseRecharge * slipMul * catchMul * simDt);
         }
-        this.isBoosting = manualIgnited || padBoostOn;
+        this.isHarvesting = harvestingNow || this.harvestFlashTimer > 0;
+        this.isBoosting = manualIgnited;
         this._f1WasBoosting = this.isBoosting;
         this._prevF1Gear = nextGear;
         this._f1PrevThrottle = throttle;
@@ -4750,18 +4869,21 @@ export class Vehicle {
         this._updateF1ExhaustFlame(simDt, f1FlameLevel, odNorm);
       }
 
-      const f1SlipBonus = this.type === 'f1' && this.slipstreaming ? 8.5 : 0; // +30.6 km/h drafting pull
+      const f1SlipBonus = this.type === 'f1' && this.slipstreaming ? 8.0 : 0; // ~29 km/h drafting pull
+      const f1LaunchBoost = (this.type === 'f1' && Math.abs(this.speed) < 42) ? 1.18 : 1.0;
       const activeMaxFwd = this.type === 'f1'
-        ? (specs.maxFwd + 55.0 * this.boostIntensity + f1SlipBonus) // 84 + 55 = 139.0 m/s (~500 km/h)
+        ? Math.min(140.2, specs.maxFwd + 54.5 * this.boostIntensity + f1SlipBonus) // caps ~498-505 km/h
         : specs.maxFwd;
       const activeAccel = this.type === 'f1'
-        ? (specs.accel * (1 + 0.54 * this.boostIntensity + (this.slipstreaming ? 0.14 : 0)))
+        ? (specs.accel * f1LaunchBoost * (1 + 0.54 * this.boostIntensity + (this.slipstreaming ? 0.14 : 0)))
         : specs.accel;
 
       let f1SlipRatio = 0;
+      const preSpdStep = this.speed;
       if (isControlled) {
         if (brake) {
-          this.speed = THREE.MathUtils.lerp(this.speed, 0, 1 - Math.exp(-8.2 * simDt));
+          const brakeRate = this.type === 'f1' ? 9.4 : 8.2;
+          this.speed = THREE.MathUtils.lerp(this.speed, 0, 1 - Math.exp(-brakeRate * simDt));
           if (Math.abs(this.speed) < 0.08) this.speed = 0;
         } else if (throttle > 0) {
           const brakeAssist = this.speed < -0.8 ? 1.85 : 1.0;
@@ -4781,7 +4903,19 @@ export class Vehicle {
 
         const speedSign = this.speed >= 0 ? 1 : -1;
         const speedNorm = Math.min(1, Math.abs(this.speed) / specs.maxFwd);
-        const turnFactor = Math.min(1, Math.abs(this.speed) / 3.8) * (1 - speedNorm * 0.36);
+        // Progressive aero-downforce grip + trail-braking bite + mild low-gear launch wheelspin tail step
+        const trailBrakeBite = (this.type === 'f1' && (brake || (throttle < 0 && this.speed > 12)) && Math.abs(this.speed) > 18) ? 1.12 : 1.0;
+        const downforceTurn = this.type === 'f1'
+          ? Math.min(1, Math.abs(this.speed) / 3.2) * (0.96 - speedNorm * 0.22) * trailBrakeBite
+          : Math.min(1, Math.abs(this.speed) / 3.8) * (1 - speedNorm * 0.36);
+        const turnFactor = downforceTurn;
+
+        // Low-gear chicane-exit wheelspin tail step if stomping Boost + hard steering under ~95 km/h
+        if (this.type === 'f1' && this.isBoosting && throttle > 0 && Math.abs(this.speed) > 5 && Math.abs(this.speed) < 27 && Math.abs(steer) > 0.45) {
+          const spinSlip = Math.sin(this._f1WeavePhase += simDt * 18) * 0.08 * Math.sign(steer);
+          this.group.rotation.y += (steer * 0.38 + spinSlip) * simDt;
+          f1SlipRatio = Math.max(f1SlipRatio, 0.48);
+        }
 
         // Above ~340 km/h (94.4 m/s) in F1: thrilling aero weave & rear-slip cornering (always upright & contained!)
         if (this.type === 'f1' && Math.abs(this.speed) > 94.4) {
@@ -4797,17 +4931,50 @@ export class Vehicle {
           }
         } else {
           this.group.rotation.y += steer * specs.turn * turnFactor * speedSign * simDt;
+          if (this.type === 'f1' && Math.abs(steer) > 0.45 && Math.abs(this.speed) > 42) {
+            f1SlipRatio = THREE.MathUtils.clamp(((Math.abs(this.speed) - 42) / 52) * Math.abs(steer) * 0.55, 0, 0.75);
+          }
         }
         this.audioFlags.braking = !!(brake || (throttle < 0 && this.speed > 4.5)) && Math.abs(this.speed) > 4;
+        if (this.type === 'f1' && this.audioFlags.braking && Math.abs(this.speed) > 25) {
+          f1SlipRatio = Math.max(f1SlipRatio, 0.52);
+        }
         this.audioFlags.turning = Math.abs(steer) > 0.2 && Math.abs(this.speed) > 12;
       } else {
         this.speed *= Math.pow(0.92, simDt * 60);
         if (Math.abs(this.speed) < 0.05) this.speed = 0;
       }
+      this.longAccel = THREE.MathUtils.clamp((this.speed - preSpdStep) / simDt, -42, 42);
 
-      // Keep every chassis and vehicle completely upright & rigidly seated on its wheels (zero tilt/heave/arch gaps)
-      this.chassisVisual.rotation.set(0, 0, 0);
-      this.chassisVisual.position.set(0, 0, 0);
+      if (this.type === 'f1') {
+        this.drsOpen = !!(isControlled && (this.isBoosting || (this.slipstreaming && Math.abs(this.speed) > 38)) && !brake);
+        const targetDrsRot = this.drsOpen ? 0.34 : 0.0;
+        this._drsOpenAngle = THREE.MathUtils.lerp(this._drsOpenAngle, targetDrsRot, 1 - Math.exp(-18 * simDt));
+        if (this.drsFlapPivot) this.drsFlapPivot.rotation.x = this._drsOpenAngle;
+
+        const isHardBrake = isControlled && (brake || (throttle < 0 && this.speed > 10)) && Math.abs(this.speed) > 18;
+        if (isHardBrake) {
+          const heatRate = THREE.MathUtils.clamp(Math.abs(this.speed) / 65, 0.35, 1.45);
+          this._brakeHeat = Math.min(1.0, this._brakeHeat + simDt * 2.1 * heatRate);
+        } else {
+          this._brakeHeat = Math.max(0.0, this._brakeHeat - simDt * (0.45 + Math.abs(this.speed) * 0.015));
+        }
+        if (this.f1BrakeDiscMat) this.f1BrakeDiscMat.emissiveIntensity = this._brakeHeat * 1.85;
+
+        // Restrained taut F1-only chassis load transfer: squat on launch/boost, crisp nose-dive under hard braking, subtle aero compression
+        // Disabled at crawl speed (< 1.5 m/s) so parked/reversing at 2 km/h sits 100% flush with road normal
+        const dynActive = Math.abs(this.speed) >= 1.5 ? 1.0 : 0.0;
+        const pitchTarget = dynActive * THREE.MathUtils.clamp(-this.longAccel * 0.00042 - (this.fovKickTimer > 0 ? 0.005 : 0), -0.015, 0.015);
+        const heaveTarget = THREE.MathUtils.clamp((Math.abs(this.speed) - 55) / 85, 0, 1) * -0.012;
+        this._f1Pitch = THREE.MathUtils.lerp(this._f1Pitch, pitchTarget, 1 - Math.exp(-16 * simDt));
+        this._f1Heave = THREE.MathUtils.lerp(this._f1Heave, heaveTarget, 1 - Math.exp(-12 * simDt));
+        this.chassisVisual.rotation.set(this._f1Pitch, 0, 0);
+        this.chassisVisual.position.set(0, this._f1Heave, 0);
+      } else {
+        // Keep all non-F1 vehicles completely upright & rigid (zero tilt/heave/arch gaps)
+        this.chassisVisual.rotation.set(0, 0, 0);
+        this.chassisVisual.position.set(0, 0, 0);
+      }
       this.group.rotation.z = 0;
       this.leanAngle = 0;
       this.longVel = this.speed;
@@ -4837,9 +5004,12 @@ export class Vehicle {
       this.audioFlags.gear = this.gear;
       this.audioFlags.throttlePedal = this.throttlePedal;
       this.audioFlags.isBoosting = f1FlameLevel > 0.05;
+      this.audioFlags.isHarvesting = !!this.isHarvesting;
       this.audioFlags.slipstreaming = !!this.slipstreaming;
       this.audioFlags.popActive = this._f1PopTimer > 0;
       this.audioFlags.steer = isControlled ? steer : 0;
+      this.audioFlags.onKerb = !!this._onKerb;
+      this.audioFlags.onBreaker = !!this._onBreaker;
       this.audioFlags.airBrake = this.type === 'truck' && this.audioFlags.braking && absSpd < 3.5;
 
       const fwd = this._fwd.set(Math.sin(this.group.rotation.y), 0, Math.cos(this.group.rotation.y));
@@ -4960,12 +5130,33 @@ export class Vehicle {
 
       if (this.type === 'f1' && isControlled) {
         if (this._f1KerbSparkTimer > 0) this._f1KerbSparkTimer = Math.max(0, this._f1KerbSparkTimer - simDt);
-        map.f1Loop?.checkBoostPadHit?.(this, performance.now(), this.catchUpPadBonusSec || 0, this._hudRef, soundEngine);
-        if (f1SlipRatio > 0.35 && this._f1KerbSparkTimer <= 0) {
-          this._f1KerbSparkTimer = 0.18;
-          this._tmp.copy(this.group.position).addScaledVector(fwd, -1.5).setY(this.group.position.y + 0.2);
-          particleFx?.emitCrash?.(this._tmp);
+        if (this._kerbVibTimer > 0) this._kerbVibTimer = Math.max(0, this._kerbVibTimer - simDt);
+        if (this._tyreSmokeTimer > 0) this._tyreSmokeTimer = Math.max(0, this._tyreSmokeTimer - simDt);
+
+        const kb = map.f1Loop?.isOnKerbOrBreaker?.(this.group.position.x, this.group.position.z, this.group.position.y);
+        this._onKerb = Boolean(kb?.onKerb && absSpd > 10);
+        this._onBreaker = Boolean(kb?.onBreaker && absSpd > 10);
+        if (this._onKerb || this._onBreaker) {
+          this._kerbVibTimer = 0.09;
+          if (absSpd > 69.4 && this._f1KerbSparkTimer <= 0) {
+            this._f1KerbSparkTimer = 0.085;
+            this._tmp.copy(this.group.position).addScaledVector(fwd, -1.65).setY(this.group.position.y + 0.14);
+            particleFx?.emitF1Sparks?.(this._tmp, fwd.x, fwd.z, absSpd, 4);
+          }
         }
+        if (this.audioFlags.braking && absSpd > 28 && this._tyreSmokeTimer <= 0) {
+          this._tyreSmokeTimer = 0.07;
+          this._tmp.copy(this.group.position).addScaledVector(fwd, -1.42).setY(this.group.position.y);
+          particleFx?.emitTyreSmoke?.(this._tmp, fwd.x, fwd.z, 2);
+        }
+        if (f1SlipRatio > 0.35 && this._f1KerbSparkTimer <= 0 && absSpd > 69.4) {
+          this._f1KerbSparkTimer = 0.14;
+          this._tmp.copy(this.group.position).addScaledVector(fwd, -1.55).setY(this.group.position.y + 0.14);
+          particleFx?.emitF1Sparks?.(this._tmp, fwd.x, fwd.z, absSpd, 3);
+        }
+      } else {
+        this._onKerb = false;
+        this._onBreaker = false;
       }
 
       if (hitWall) {
@@ -4988,19 +5179,46 @@ export class Vehicle {
       }
 
       const targetY = map.getSurfaceHeight(this.group.position.x, this.group.position.z, this.group.position.y);
-      if (targetY >= this.group.position.y - 0.55 && targetY <= this.group.position.y + 0.85) {
-        this.group.position.y = targetY;
-      } else {
-        this.group.position.y = THREE.MathUtils.lerp(this.group.position.y, targetY, 1 - Math.exp(-16 * simDt));
-      }
-
-      const aheadY = map.getSurfaceHeight(
-        this.group.position.x + fwd.x * 1.5,
-        this.group.position.z + fwd.z * 1.5,
-        this.group.position.y
+      const wheelSpan = this.type === 'truck' ? 2.4 : 1.45;
+      const sampleHintY = targetY + 0.55;
+      let hFront = map.getSurfaceHeight(
+        this.group.position.x + fwd.x * wheelSpan,
+        this.group.position.z + fwd.z * wheelSpan,
+        sampleHintY
       );
-      const slope = Math.atan2(targetY - aheadY, 1.5);
-      this.group.rotation.x = THREE.MathUtils.clamp(THREE.MathUtils.lerp(this.group.rotation.x, slope * 0.9, 1 - Math.exp(-10 * simDt)), -0.42, 0.42);
+      let hBack = map.getSurfaceHeight(
+        this.group.position.x - fwd.x * wheelSpan,
+        this.group.position.z - fwd.z * wheelSpan,
+        sampleHintY
+      );
+      if (!Number.isFinite(hFront) || Math.abs(hFront - targetY) > 0.85) hFront = targetY;
+      if (!Number.isFinite(hBack) || Math.abs(hBack - targetY) > 0.85) hBack = targetY;
+      const desiredY = this.type === 'f1' ? Math.max(targetY, (hFront + hBack) * 0.5) : targetY;
+      if (desiredY >= this.group.position.y - 0.55 && desiredY <= this.group.position.y + 0.85) {
+        this.group.position.y = desiredY;
+      } else {
+        this.group.position.y = THREE.MathUtils.lerp(this.group.position.y, desiredY, 1 - Math.exp(-16 * simDt));
+      }
+      // In YXZ order around local +X, negative rotation.x pitches the +Z nose UPWARD when uphill (hFront > hBack)
+      const maxPitch = this.type === 'f1' ? 0.24 : 0.36;
+      const slope = -Math.atan2(hFront - hBack, wheelSpan * 2);
+      const targetPitch = THREE.MathUtils.clamp(slope, -maxPitch, maxPitch);
+      this.group.rotation.x = THREE.MathUtils.clamp(
+        THREE.MathUtils.lerp(this.group.rotation.x, targetPitch, 1 - Math.exp(-12 * simDt)),
+        -maxPitch,
+        maxPitch
+      );
+      if (
+        !isControlled &&
+        !this.driver &&
+        !this.isBoosting &&
+        Math.abs(this.speed) < 0.005 &&
+        Math.abs(this.steerAngle) < 0.005 &&
+        Math.abs(desiredY - this.group.position.y) < 0.005 &&
+        Math.abs(targetPitch - this.group.rotation.x) < 0.005
+      ) {
+        this._groundSettled = true;
+      }
 
       // Subtle ground-skimming air wisps at high speed (> 90 km/h, never opaque circles)
       if (isControlled && absSpd > 25 && (this.type === 'f1' || this.type === 'car' || this.type === 'suv' || this.type === 'police' || this.type === 'bike')) {
@@ -5014,20 +5232,20 @@ export class Vehicle {
         }
       }
 
-      // F1 High-Speed Rear-Wingtip Vortex Vapour Trails (> ~185 km/h = 51.4 m/s, amplified on Boost)
-      if (isControlled && this.type === 'f1' && absSpd > 51.4) {
+      // F1 High-Speed Rear-Wingtip Vortex Vapour Trails (> ~185 km/h or drafting slipstream > ~140 km/h, amplified on Boost)
+      if (isControlled && this.type === 'f1' && (absSpd > 51.4 || (this.slipstreaming && absSpd > 38))) {
         this._f1VortexTimer += simDt;
-        const vInterval = this.isBoosting ? 0.024 : 0.036;
+        const vInterval = this.isBoosting ? 0.024 : (this.slipstreaming ? 0.028 : 0.036);
         if (this._f1VortexTimer >= vInterval) {
           this._f1VortexTimer = 0;
           const right = this._right.set(fwd.z, 0, -fwd.x);
-          const vInt = THREE.MathUtils.clamp((absSpd - 51.4) / 36, 0.15, 1.0);
+          const vInt = THREE.MathUtils.clamp((absSpd - 38) / 48, 0.18, 1.0);
           for (const sx of [-0.79, 0.79]) {
             this._tmp.copy(this.group.position)
               .addScaledVector(right, sx)
               .addScaledVector(fwd, -2.26);
             this._tmp.y = targetY + 0.94;
-            particleFx.emitWingVortex(this._tmp, this.group.rotation.y, vInt, this.isBoosting);
+            particleFx.emitWingVortex(this._tmp, this.group.rotation.y, vInt, this.isBoosting || this.slipstreaming);
           }
         }
       }

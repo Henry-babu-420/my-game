@@ -694,11 +694,9 @@ export class AirportTrafficSystem {
       wingR = new THREE.Mesh(this._sweptWingGeoR, wingMat);
       wingR.position.set(0.92, 1.48, 0.72);
       wingR.rotation.z = 0.062;
-      wingR.castShadow = true;
       wingL = new THREE.Mesh(this._sweptWingGeoL, wingMat);
       wingL.position.set(-0.92, 1.48, 0.72);
       wingL.rotation.z = -0.062;
-      wingL.castShadow = true;
       const wlR = new THREE.Mesh(this._wingletGeo, tailMat);
       wlR.position.set(11.65, 2.12, -2.95);
       wlR.rotation.z = -0.18;
@@ -781,17 +779,21 @@ export class AirportTrafficSystem {
         blade.rotation.y = 0.34;
         fanGrp.add(blade);
       }
+      mergeStaticSubtree(fanGrp);
       fans.push(fanGrp);
       group.add(fanGrp);
     }
 
     const beaconMat = new THREE.MeshStandardMaterial({ color: 0xff3b1f, emissive: 0xff3b1f, emissiveIntensity: 2.6 });
+    beaconMat.userData.dynamic = true;
     const beacon = new THREE.Mesh(SHARED_AIR_GEOS.beaconSphere, beaconMat);
     beacon.position.set(0, 3.74, 0.8);
     const tailStrobeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xe6f2ff, emissiveIntensity: 2.4 });
+    tailStrobeMat.userData.dynamic = true;
     const tailStrobe = new THREE.Mesh(SHARED_AIR_GEOS.navSphere, tailStrobeMat);
     tailStrobe.position.set(0, 6.82, -12.6);
     const noseSpotMat = new THREE.MeshStandardMaterial({ color: 0xfff5d6, emissive: 0xfff0c0, emissiveIntensity: 1.8 });
+    noseSpotMat.userData.dynamic = true;
     const noseSpot = new THREE.Mesh(SHARED_AIR_GEOS.beaconSphere, noseSpotMat);
     noseSpot.position.set(0, 1.05, 8.85);
     const lightCone = new THREE.Mesh(SHARED_AIR_GEOS.lightCone, lightBeamMat);
@@ -832,8 +834,16 @@ export class AirportTrafficSystem {
     };
     const mainGearLPivot = buildMainGearLeg(-2.45);
     const mainGearRPivot = buildMainGearLeg(2.45);
+    mergeStaticSubtree(noseGearPivot);
+    mergeStaticSubtree(mainGearLPivot);
+    mergeStaticSubtree(mainGearRPivot);
+    wheelMeshes.length = 0;
 
     group.add(flapR, flapL, spoilerR, spoilerL, beacon, tailStrobe, noseSpot, lightCone, gearGrp);
+    group.userData.dynamicMatrix = true;
+    for (const d of [flapR, flapL, spoilerR, spoilerL, gearGrp, noseGearPivot, mainGearLPivot, mainGearRPivot, ...fans]) {
+      if (d?.userData) d.userData.dynamicMatrix = true;
+    }
     this.scene.add(group);
     return {
       group, cabinInteriorGrp, gearGrp, noseGearPivot, mainGearLPivot, mainGearRPivot, wheelMeshes,
@@ -960,6 +970,7 @@ export class AirportTrafficSystem {
     );
     pSearchCone.rotation.x = -Math.PI / 2 - 0.40;
     pSearchCone.position.set(0, -1.6, 8.2);
+    pSearchCone.visible = false;
     g.add(tailBand, pSearchCone);
 
     // Rescue Hoist Boom on Starboard Cabin
@@ -972,7 +983,6 @@ export class AirportTrafficSystem {
     g.add(hoistArm, hoistDrum);
 
     const tailBoom = new THREE.Mesh(this._pHeliTailboomGeo, bodyMat);
-    tailBoom.castShadow = true;
     const fenFin = new THREE.Mesh(this._pHeliFenestronGeo, bodyMat);
     fenFin.position.set(0, 1.88, -5.05);
     const hStab = new THREE.Mesh(this._pHeliHStabGeo, trimMat);
@@ -1004,6 +1014,7 @@ export class AirportTrafficSystem {
       arm.add(bl, tp);
       mainRotor.add(arm);
     }
+    mergeStaticSubtree(mainRotor);
 
     const tailRotor = new THREE.Group();
     tailRotor.position.set(0, 2.02, -5.29);
@@ -1012,19 +1023,24 @@ export class AirportTrafficSystem {
       tBlade.rotation.x = (tb * Math.PI) / 3;
       tailRotor.add(tBlade);
     }
+    mergeStaticSubtree(tailRotor);
 
     const navR = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), hm.navRMat);
     navR.position.set(-1.10, 1.64, -4.15);
     const navG = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), hm.navGMat);
     navG.position.set(1.10, 1.64, -4.15);
     const patrolBeaconMat = new THREE.MeshStandardMaterial({ color: 0xff3b1f, emissive: 0xff3b1f, emissiveIntensity: 2.8 });
+    patrolBeaconMat.userData.dynamic = true;
     const patrolBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), patrolBeaconMat);
     patrolBeacon.position.set(0, 3.30, -5.65);
 
     g.add(hull, cowl, canopy, noseCam, searchGlow, tailBoom, fenFin, hStab, mainRotor, tailRotor, navR, navG, patrolBeacon);
     mergeStaticSubtree(g, new Set([mainRotor, tailRotor, pSearchCone, patrolBeacon]));
+    g.userData.dynamicMatrix = true;
+    mainRotor.userData.dynamicMatrix = true;
+    tailRotor.userData.dynamicMatrix = true;
     this.scene.add(g);
-    return { group: g, mainRotor, tailRotor, patrolBeaconMat };
+    return { group: g, mainRotor, tailRotor, patrolBeaconMat, searchCone: pSearchCone };
   }
 
   _spawnAllFlights() {
@@ -1411,7 +1427,10 @@ export class AirportTrafficSystem {
             f.routeDist = 0;
             f.phase = 'cruise';
             f.phaseT = 0;
-            if (particles) particles.emitRoadDust(new THREE.Vector3(src.runwayX, 0.2, liftoffZ));
+            if (particles) {
+              this._tmpVec.set(src.runwayX, 0.2, liftoffZ);
+              particles.emitRoadDust(this._tmpVec);
+            }
           }
         }
       } else if (f.phase === 'cruise') {
@@ -1536,8 +1555,10 @@ export class AirportTrafficSystem {
             if (!f.touchdownEmitted) {
               f.touchdownEmitted = true;
               if (particles) {
-                particles.emitRoadDust(new THREE.Vector3(dst.runwayX - 2.3, 0.2, f.pos.z));
-                particles.emitRoadDust(new THREE.Vector3(dst.runwayX + 2.3, 0.2, f.pos.z));
+                this._tmpVec.set(dst.runwayX - 2.3, 0.2, f.pos.z);
+                particles.emitRoadDust(this._tmpVec);
+                this._tmpVec.set(dst.runwayX + 2.3, 0.2, f.pos.z);
+                particles.emitRoadDust(this._tmpVec);
               }
             }
           }
@@ -1700,6 +1721,10 @@ export class AirportTrafficSystem {
         h.mainRotor.rotation.y += 32 * dt;
         h.tailRotor.rotation.x += 40 * dt;
         if (h.patrolBeaconMat) h.patrolBeaconMat.emissiveIntensity = strobeOn ? 3.8 : 0.35;
+      }
+      if (h.searchCone) {
+        const isNight = !!(this.map?.skyWeather?.isNight?.());
+        h.searchCone.visible = showHeli && isNight;
       }
       if (playerPos) {
         const d = Math.sqrt(heliDistSq);

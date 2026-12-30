@@ -349,15 +349,13 @@ export class SkyWeather {
     this._cloudDummy = new THREE.Object3D();
     scene.add(this.cloudInst);
 
+    this.disablePointLights = false;
+    this.maxPointLights = 1;
+    this.waterQuality = 0.5;
     // 3. Physically Balanced Key/Sky/Bounce PBR Light Rig
     // Cool Azure Sky Hemisphere (cool blue-tinted shadows) vs Natural Earth Bounce
-    this.hemiLight = new THREE.HemisphereLight(0x68aeff, 0x4a4e3d, 0.74);
+    this.hemiLight = new THREE.HemisphereLight(0x68aeff, 0x4a4e3d, 0.86);
     scene.add(this.hemiLight);
-
-    // Cool opposite-azimuth sky bounce fill for dark facades & cliffs
-    this.fillLight = new THREE.DirectionalLight(0x7eb6f8, 0.28);
-    this.fillLight.position.set(-90, 55, 80);
-    scene.add(this.fillLight);
 
     // Warm Golden-White Key Sunlight with Tightened Light-Space-Snapped PCFSoftShadowMap
     this.sunLight = new THREE.DirectionalLight(0xffefd2, 2.65);
@@ -426,6 +424,7 @@ export class SkyWeather {
   }
 
   registerStreetLight(x, y, z, bulbMat) {
+    if (bulbMat?.userData) bulbMat.userData.dynamic = true;
     this.streetLampMarkers.push({ x, y, z, bulbMat });
   }
 
@@ -599,23 +598,22 @@ export class SkyWeather {
       this.sunLight.color.setHex(0x89b2ed);
     }
 
-    this.hemiLight.intensity = 0.42 + dayFactor * 0.36;
-    this.hemiLight.color.setHex(0x1f355e).lerp(this._tmpColA.setHex(0x72beff), dayFactor).lerp(this._tmpColB.setHex(0xaec8e8), goldenFactor * 0.25);
-    this.hemiLight.groundColor.setHex(0x191817).lerp(this._tmpColA.setHex(0x4e5642), dayFactor);
-
-    this.fillLight.position.set(ax - lightDir.x * 95, 52, az - lightDir.z * 95);
-    this.fillLight.intensity = 0.14 + dayFactor * 0.16;
-    this.fillLight.color.setHex(0x324b78).lerp(this._tmpColA.setHex(0x7eb6f8), dayFactor);
+    this.hemiLight.intensity = 0.50 + dayFactor * 0.42;
+    this.hemiLight.color.setHex(0x233b68).lerp(this._tmpColA.setHex(0x76c2ff), dayFactor).lerp(this._tmpColB.setHex(0xaec8e8), goldenFactor * 0.25);
+    this.hemiLight.groundColor.setHex(0x1b1a18).lerp(this._tmpColA.setHex(0x525a46), dayFactor);
 
     this.starMat.opacity = THREE.MathUtils.clamp((0.24 - dayFactor) * 3.8, 0, 0.92);
     this.stars.position.set(ax, 0, az);
 
     // Pool ONLY 2 global PointLights cleanly between nearby Zone interiors (DJ Club / Ram Mandir) or Night Streetlights!
     const nightOn = this.isNight();
-    if (this._zoneLightOverride) {
+    if (this.disablePointLights || this.maxPointLights <= 0) {
+      for (const pl of this.pooledLights) pl.visible = false;
+      for (const sl of this.streetLampMarkers) sl.bulbMat.emissiveIntensity = nightOn ? 3.2 : 0;
+    } else if (this._zoneLightOverride) {
       for (let i = 0; i < this.pooledLights.length; i++) {
         const pl = this.pooledLights[i];
-        const spec = this._zoneLightOverride[i];
+        const spec = i < this.maxPointLights ? this._zoneLightOverride[i] : null;
         if (spec) {
           pl.visible = true;
           pl.position.set(spec.x, spec.y, spec.z);
@@ -654,7 +652,7 @@ export class SkyWeather {
       this.pooledLights[1].color.setHex(0xffcf87);
       this.pooledLights[1].intensity = 1.35;
       this.pooledLights[1].distance = 36;
-      this.pooledLights[1].visible = !!best2;
+      this.pooledLights[1].visible = this.maxPointLights > 1 && !!best2;
       if (best2) this.pooledLights[1].position.set(best2.x, best2.y, best2.z);
     }
   }

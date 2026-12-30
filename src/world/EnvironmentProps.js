@@ -516,26 +516,26 @@ export function buildEnvironmentProps(map) {
 
     const tierClusters = species === 1
       ? [
-          [0.0, 5.4, 0.0, 1.48, 1.05, foliagePalette[(idx + 1) % 5]],
-          [0.95, 5.0, 0.55, 1.25, 0.90, foliagePalette[idx % 5]],
-          [-0.90, 5.1, -0.50, 1.28, 0.92, foliagePalette[(idx + 3) % 5]],
-          [0.45, 6.4, -0.65, 1.20, 0.96, foliagePalette[(idx + 2) % 5]],
-          [0.0, 7.5, 0.0, 1.08, 1.05, foliagePalette[(idx + 2) % 5]],
+          [0.0, 4.75, 0.0, 1.48, 1.05, foliagePalette[(idx + 1) % 5]],
+          [0.85, 4.45, 0.48, 1.26, 0.92, foliagePalette[idx % 5]],
+          [-0.82, 4.55, -0.45, 1.28, 0.92, foliagePalette[(idx + 3) % 5]],
+          [0.38, 5.55, -0.55, 1.20, 0.96, foliagePalette[(idx + 2) % 5]],
+          [0.0, 6.25, 0.0, 1.10, 1.02, foliagePalette[(idx + 2) % 5]],
         ]
       : species === 2
         ? [
-            [0.0, 5.2, 0.0, 1.72, 0.74, foliagePalette[idx % 5]],
-            [1.65, 4.9, 0.75, 1.46, 0.66, foliagePalette[(idx + 4) % 5]],
-            [-1.55, 4.8, -0.70, 1.48, 0.68, foliagePalette[(idx + 2) % 5]],
-            [0.72, 5.0, -1.55, 1.40, 0.66, foliagePalette[(idx + 1) % 5]],
-            [0.10, 6.1, 0.10, 1.38, 0.70, foliagePalette[(idx + 4) % 5]],
+            [0.0, 4.35, 0.0, 1.72, 0.78, foliagePalette[idx % 5]],
+            [1.42, 4.20, 0.68, 1.48, 0.72, foliagePalette[(idx + 4) % 5]],
+            [-1.38, 4.15, -0.64, 1.48, 0.72, foliagePalette[(idx + 2) % 5]],
+            [0.64, 4.25, -1.35, 1.42, 0.70, foliagePalette[(idx + 1) % 5]],
+            [0.08, 5.15, 0.08, 1.40, 0.74, foliagePalette[(idx + 4) % 5]],
           ]
         : [
-            [0.0, 5.0, 0.0, 1.76, 0.94, foliagePalette[(idx + 1) % 5]],
-            [1.55, 4.5, 0.80, 1.46, 0.86, foliagePalette[idx % 5]],
-            [-1.45, 4.6, -0.75, 1.50, 0.88, foliagePalette[(idx + 3) % 5]],
-            [-0.65, 5.8, 0.85, 1.36, 0.88, foliagePalette[(idx + 1) % 5]],
-            [0.15, 6.5, -0.15, 1.32, 0.90, foliagePalette[(idx + 2) % 5]],
+            [0.0, 4.20, 0.0, 1.76, 0.96, foliagePalette[(idx + 1) % 5]],
+            [1.35, 3.95, 0.72, 1.48, 0.88, foliagePalette[idx % 5]],
+            [-1.28, 4.05, -0.68, 1.50, 0.88, foliagePalette[(idx + 3) % 5]],
+            [-0.58, 4.95, 0.75, 1.38, 0.90, foliagePalette[(idx + 1) % 5]],
+            [0.12, 5.45, -0.12, 1.32, 0.92, foliagePalette[(idx + 2) % 5]],
           ];
 
     for (let k = 0; k < 5; k++) {
@@ -594,14 +594,15 @@ export function buildEnvironmentProps(map) {
       rz = -260 + rand() * 720;
     }
     const allowRiver = Math.abs(rx - RIVER_X) < 18;
-    if (!isZoneClearForNature(map, rx, rz, 11.4, allowRiver)) continue;
+    if (!isZoneClearForNature(map, rx, rz, 14.0, allowRiver)) continue;
+    if (map.f1Loop?.isOnF1Corridor?.(rx, rz, 15.0)) continue;
     if (treeCoords.some(([tx, tz]) => Math.hypot(tx - rx, tz - rz) < 4.5)) continue;
 
     const ry = Math.max(0, map.getMountainHeight ? map.getMountainHeight(rx, rz) : 0);
     const sx = 0.65 + rand() * 1.45;
     const sy = 0.48 + rand() * 0.95;
     const sz = 0.65 + rand() * 1.35;
-    dummy.position.set(rx, ry + sy * 0.14, rz);
+    dummy.position.set(rx, ry - sy * 0.12, rz);
     dummy.rotation.set((rand() - 0.5) * 0.28, rand() * Math.PI * 2, (rand() - 0.5) * 0.28);
     dummy.scale.set(sx, sy, sz);
     dummy.updateMatrix();

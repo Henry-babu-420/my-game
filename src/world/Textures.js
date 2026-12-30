@@ -856,40 +856,44 @@ export function createWorldTextures() {
 }
 
 const SIGN_TEX_CACHE = new Map();
-const SIGN_ATLAS_W = 2048;
-const SIGN_ATLAS_H = 2048;
+const SIGN_ATLAS_W = 1024;
+const SIGN_ATLAS_H = 1024;
 const SIGN_ATLAS_COLS = 4;
 const SIGN_ATLAS_ROWS = 12;
-const SIGN_CELL_W = 512;
-const SIGN_CELL_H = 170;
-const SIGN_DRAW_H = 160;
+const SIGN_CELL_W = 256;
+const SIGN_CELL_H = 85;
+const SIGN_DRAW_H = 80;
 const SIGN_ATLASES = [];
 const SIGN_ATLAS_SLOT_CACHE = new Map();
 
 function drawSignFace(ctx, ox, oy, text, bgColor, textColor, subText, padY = 0) {
+  ctx.save();
+  ctx.translate(ox, oy);
+  ctx.scale(0.5, 0.5);
   ctx.fillStyle = bgColor;
-  ctx.fillRect(ox, oy - padY, SIGN_CELL_W, SIGN_DRAW_H + padY * 2);
+  ctx.fillRect(0, -padY * 2, 512, 160 + padY * 4);
   ctx.strokeStyle = 'rgba(255,255,255,0.35)';
   ctx.lineWidth = 6;
-  ctx.strokeRect(ox + 8, oy + 8, 496, 144);
+  ctx.strokeRect(8, 8, 496, 144);
 
   ctx.fillStyle = textColor;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = 'bold 34px "Segoe UI", Arial, sans-serif';
-  ctx.fillText(text, ox + 256, oy + (subText ? 62 : 80), 476);
+  ctx.fillText(text, 256, subText ? 62 : 80, 476);
 
   if (subText) {
     ctx.font = '600 20px "Segoe UI", Arial, sans-serif';
     ctx.fillStyle = '#d6a44e';
-    ctx.fillText(subText, ox + 256, oy + 108, 476);
+    ctx.fillText(subText, 256, 108, 476);
   }
+  ctx.restore();
 }
 
 export function createSignTexture(text, bgColor = '#1c2633', textColor = '#f4f6f8', subText = '') {
   const key = `${text}|${bgColor}|${textColor}|${subText}`;
   if (SIGN_TEX_CACHE.has(key)) return SIGN_TEX_CACHE.get(key);
-  const c = makeCanvas(512, 160);
+  const c = makeCanvas(256, 80);
   const ctx = c.getContext('2d');
   drawSignFace(ctx, 0, 0, text, bgColor, textColor, subText, 0);
   const tex = new THREE.CanvasTexture(c);
@@ -932,8 +936,8 @@ export function createSignAtlasSlot(text, bgColor = '#1c2633', textColor = '#f4f
   const col = slotIdx % SIGN_ATLAS_COLS;
   const row = Math.floor(slotIdx / SIGN_ATLAS_COLS);
   const ox = col * SIGN_CELL_W;
-  const oy = row * SIGN_CELL_H + 5;
-  drawSignFace(atlas.ctx, ox, oy, text, bgColor, textColor, subText, 5);
+  const oy = row * SIGN_CELL_H + 2;
+  drawSignFace(atlas.ctx, ox, oy, text, bgColor, textColor, subText, 2);
   atlas.tex.needsUpdate = true;
 
   // 2px inset prevents mipmap bleeding from neighboring sign cells (CanvasTexture flipY = true)
@@ -981,7 +985,7 @@ export function createAtlasSignMesh(w, h, text, bgColor = '#1c2633', textColor =
 }
 
 export function createDynamicSignTexture(text, bgColor = '#1c2633', textColor = '#f4f6f8', subText = '') {
-  const c = makeCanvas(512, 160);
+  const c = makeCanvas(256, 80);
   const ctx = c.getContext('2d');
   if (ctx) drawSignFace(ctx, 0, 0, text, bgColor, textColor, subText, 0);
   const tex = new THREE.CanvasTexture(c);

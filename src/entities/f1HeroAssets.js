@@ -911,6 +911,8 @@ export function getF1HeroResources(shared = {}) {
     map: discTex,
     metalness: 0.45,
     roughness: 0.46,
+    emissive: 0xff3b00,
+    emissiveIntensity: 0,
     envMap: envFallback,
     envMapIntensity: 0.75,
   });
@@ -1268,10 +1270,10 @@ export function getF1HeroGeos() {
     { z: 0.78, yBot: 0.12, yTop: 0.59, rx: 0.29, botScale: 0.78, shoulderScale: 1.05 },
     { z: 1.18, yBot: 0.15, yTop: 0.52, rx: 0.23, botScale: 0.76, shoulderScale: 1.02 },
     { z: 1.56, yBot: 0.17, yTop: 0.43, rx: 0.18, botScale: 0.78, shoulderScale: 0.98 },
-    { z: 1.98, yBot: 0.18, yTop: 0.34, rx: 0.135, botScale: 0.82, shoulderScale: 0.96 },
-    { z: 2.36, yBot: 0.17, yTop: 0.27, rx: 0.095, botScale: 0.86, shoulderScale: 0.96 },
-    { z: 2.58, yBot: 0.17, yTop: 0.23, rx: 0.056, botScale: 0.92, shoulderScale: 0.96 },
-    { z: 2.70, yBot: 0.185, yTop: 0.215, rx: 0.022, botScale: 0.95, shoulderScale: 0.98 },
+    { z: 1.98, yBot: 0.19, yTop: 0.34, rx: 0.135, botScale: 0.82, shoulderScale: 0.96 },
+    { z: 2.36, yBot: 0.195, yTop: 0.28, rx: 0.095, botScale: 0.86, shoulderScale: 0.96 },
+    { z: 2.58, yBot: 0.20, yTop: 0.25, rx: 0.056, botScale: 0.92, shoulderScale: 0.96 },
+    { z: 2.70, yBot: 0.215, yTop: 0.24, rx: 0.022, botScale: 0.95, shoulderScale: 0.98 },
   ], 22, 'auto');
 
   // 2. Sculpted Downwash Coke-Bottle Sidepods with Deep Undercut Venturi Channels
@@ -1606,34 +1608,34 @@ export function buildF1HeroCar(veh, liveryKeyOrName = 'f1-01', shared = {}) {
   rainLeds.position.set(0, 0.29, -2.204);
   veh.chassisVisual.add(rainBezel, rainLeds);
 
-  // 6. 4-Element Cambered Front Wing + Slot-Gap Brackets + Nose Pylons + Diveplanes
+  // 6. 4-Element Cambered Front Wing + Slot-Gap Brackets + Nose Pylons + Diveplanes (symmetric x=0, ground-clearance safe)
   const fwMain = new THREE.Mesh(G.fwMainGeo, R.carbonMat);
-  fwMain.position.set(0, 0.115, 2.60);
+  fwMain.position.set(0, 0.155, 2.56);
   fwMain.castShadow = true;
   const fwF1 = new THREE.Mesh(remapSolidUV(G.fwFlap1Geo, 0.045, 0.022), L.paintMat);
-  fwF1.position.set(0, 0.145, 2.47);
+  fwF1.position.set(0, 0.185, 2.43);
   fwF1.rotation.x = -0.14;
   const fwF2 = new THREE.Mesh(remapSolidUV(G.fwFlap2Geo, 0.045, 0.022), L.paintMat);
-  fwF2.position.set(0, 0.178, 2.36);
+  fwF2.position.set(0, 0.218, 2.32);
   fwF2.rotation.x = -0.24;
   const fwF3 = new THREE.Mesh(remapSolidUV(G.fwFlap3Geo, 0.018, 0.022), L.paintMat);
-  fwF3.position.set(0, 0.208, 2.27);
+  fwF3.position.set(0, 0.248, 2.23);
   fwF3.rotation.x = -0.32;
   veh.chassisVisual.add(fwMain, fwF1, fwF2, fwF3);
 
   for (const sx of [-1, 1]) {
-    const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.15, 0.24), R.carbonMat);
-    pylon.position.set(sx * 0.082, 0.16, 2.42);
+    const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.14, 0.24), R.carbonMat);
+    pylon.position.set(sx * 0.082, 0.205, 2.38);
     const fwEp = new THREE.Mesh(remapSolidUV(G.fwEndplateGeo, 0.045, 0.022), L.paintMat);
-    fwEp.position.set(sx * 0.97, 0.11, 2.44);
+    fwEp.position.set(sx * 0.97, 0.15, 2.40);
     fwEp.rotation.z = sx * 0.10;
     const diveplane = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.014, 0.17), R.carbonMat);
-    diveplane.position.set(sx * 1.00, 0.195, 2.42);
+    diveplane.position.set(sx * 1.00, 0.235, 2.38);
     diveplane.rotation.x = -0.18;
     veh.chassisVisual.add(pylon, fwEp, diveplane);
     for (const bx of [0.32, 0.68]) {
       const brk = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.072, 0.22), R.carbonMat);
-      brk.position.set(sx * bx, 0.162, 2.42);
+      brk.position.set(sx * bx, 0.202, 2.38);
       veh.chassisVisual.add(brk);
     }
   }
@@ -1646,13 +1648,16 @@ export function buildF1HeroCar(veh, liveryKeyOrName = 'f1-01', shared = {}) {
   rwMain.position.set(0, 0.87, -2.12);
   rwMain.rotation.x = -0.14;
   rwMain.castShadow = true;
+  const drsPivot = new THREE.Group();
+  drsPivot.position.set(0, 0.97, -2.23);
   const rwDrs = new THREE.Mesh(remapSolidUV(G.rwDrsGeo, 0.045, 0.022), L.paintMat);
-  rwDrs.position.set(0, 0.97, -2.23);
   rwDrs.rotation.x = -0.44;
   rwDrs.castShadow = true;
   const rwDrsTrim = new THREE.Mesh(remapSolidUV(new THREE.BoxGeometry(1.48, 0.016, 0.05), 0.018, 0.022), L.paintMat);
-  rwDrsTrim.position.set(0, 1.00, -2.27);
+  rwDrsTrim.position.set(0, 0.03, -0.04);
   rwDrsTrim.rotation.x = -0.44;
+  drsPivot.add(rwDrs, rwDrsTrim);
+  veh.drsFlapPivot = drsPivot;
 
   const drsPod = new THREE.Mesh(new THREE.CapsuleGeometry(0.026, 0.16, 4, 8), R.carbonMat);
   drsPod.rotation.x = Math.PI / 2;
@@ -1670,7 +1675,7 @@ export function buildF1HeroCar(veh, liveryKeyOrName = 'f1-01', shared = {}) {
     rwAccent.position.set(sx, 0.91, -2.16);
     veh.chassisVisual.add(rwEp, rwAccent);
   }
-  veh.chassisVisual.add(beamWing, rwMain, rwDrs, rwDrsTrim, drsPod);
+  veh.chassisVisual.add(beamWing, rwMain, drsPivot, drsPod);
 
   // 8. F1 Butterfly Steering Wheel (LED shift lights + rotary dials) & Driver Helmet + Harness
   veh.steeringWheel = new THREE.Group();
@@ -1711,6 +1716,8 @@ export function buildF1HeroCar(veh, liveryKeyOrName = 'f1-01', shared = {}) {
 
   // 9. Airfoil Carbon Wishbones, Pushrods, Track-Rods, Clevis Collars, Forged 12-Spoke Rims & Ceramic Brakes
   const wg = buildHeroWheelGeos(G, L.cfg.nutHex);
+  const carDiscMat = R.discMat.clone();
+  veh.f1BrakeDiscMat = carDiscMat;
   const discGeo = new THREE.CylinderGeometry(0.165, 0.165, 0.028, 16);
   discGeo.rotateZ(Math.PI / 2);
   const ductGeo = new THREE.BoxGeometry(0.052, 0.25, 0.21);
@@ -1741,7 +1748,7 @@ export function buildF1HeroCar(veh, liveryKeyOrName = 'f1-01', shared = {}) {
 
     const bDuct = new THREE.Mesh(ductGeo, R.carbonMat);
     bDuct.position.set(hubX + sx * 0.02, wy, wz);
-    const bDisc = new THREE.Mesh(discGeo, R.discMat);
+    const bDisc = new THREE.Mesh(discGeo, carDiscMat);
     bDisc.position.set(hubX + sx * 0.055, wy, wz);
     const bCal = new THREE.Mesh(remapSolidUV(new THREE.BoxGeometry(0.042, 0.095, 0.072), 0.045, 0.022), L.paintMat);
     bCal.position.set(hubX + sx * 0.055, wy + 0.075, wz - 0.095);
@@ -1770,8 +1777,17 @@ export function buildF1HeroCar(veh, liveryKeyOrName = 'f1-01', shared = {}) {
     wGrp.add(lockCollar, centerLock);
 
     mergeStaticSubtree(wGrp);
-    wGrp.position.set(wx, wy, wz);
-    veh.group.add(wGrp);
+    if (!isRear) {
+      const steerPivot = new THREE.Group();
+      steerPivot.position.set(wx, wy, wz);
+      steerPivot.add(wGrp);
+      veh.group.add(steerPivot);
+      if (!veh.frontWheelPivots) veh.frontWheelPivots = [];
+      veh.frontWheelPivots.push(steerPivot);
+    } else {
+      wGrp.position.set(wx, wy, wz);
+      veh.group.add(wGrp);
+    }
     veh.wheels.push(wGrp);
   }
 

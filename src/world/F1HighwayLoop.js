@@ -252,64 +252,122 @@ export function createSeamlessHighwayMaterialSet(isF1 = false) {
   });
 }
 
-function makeBoostPadChevronTex() {
+function makeGridBoxTex() {
   const c = document.createElement('canvas');
   c.width = 128;
   c.height = 256;
   const ctx = c.getContext('2d');
   if (ctx) {
     ctx.clearRect(0, 0, 128, 256);
-    const bg = ctx.createLinearGradient(0, 256, 0, 0);
-    bg.addColorStop(0.0, 'rgba(6, 182, 212, 0.16)');
-    bg.addColorStop(0.5, 'rgba(14, 165, 233, 0.34)');
-    bg.addColorStop(1.0, 'rgba(249, 115, 22, 0.22)');
-    ctx.fillStyle = bg;
-    ctx.fillRect(8, 6, 112, 244);
-
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.85)';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(10, 8, 108, 240);
-
-    // 3 sharp directional chevrons pointing forward (+Z / +Y canvas inverted -> draw tip at top!)
-    const cols = ['#38bdf8', '#7dd3fc', '#fb923c'];
-    for (let k = 0; k < 3; k++) {
-      const cy = 196 - k * 66;
-      ctx.strokeStyle = cols[k];
-      ctx.lineWidth = 14;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.moveTo(26, cy + 28);
-      ctx.lineTo(64, cy - 12);
-      ctx.lineTo(102, cy + 28);
-      ctx.stroke();
-    }
+    // Matte FIA white U-bracket grid box + front yellow stop-line bar
+    ctx.fillStyle = 'rgba(241, 245, 249, 0.86)';
+    ctx.fillRect(10, 16, 12, 198);
+    ctx.fillRect(106, 16, 12, 198);
+    ctx.fillRect(10, 16, 108, 12);
+    ctx.fillStyle = 'rgba(234, 179, 8, 0.92)';
+    ctx.fillRect(24, 24, 80, 9);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
-function makeDRSMarkerTex() {
+function makeMatteDRSPaintTex() {
   const c = document.createElement('canvas');
-  c.width = 128;
+  c.width = 256;
   c.height = 128;
   const ctx = c.getContext('2d');
   if (ctx) {
-    ctx.clearRect(0, 0, 128, 128);
-    ctx.strokeStyle = '#f97316';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(8, 8, 112, 112);
-    ctx.fillStyle = '#fef08a';
-    ctx.font = 'bold 34px Arial, sans-serif';
+    ctx.clearRect(0, 0, 256, 128);
+    // Flat matte F1 white transverse detection/activation line + stenciled DRS letters (zero arcade glow!)
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.78)';
+    for (let x = 12; x < 244; x += 28) {
+      ctx.fillRect(x, 12, 18, 9);
+    }
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.74)';
+    ctx.font = 'bold 54px "Segoe UI", Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('DRS', 64, 52);
-    ctx.fillStyle = '#38bdf8';
-    ctx.font = 'bold 18px Arial, sans-serif';
-    ctx.fillText('500 KM/H', 64, 90);
+    ctx.fillText('DRS', 128, 76);
   }
   const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeBrakingSkidTex() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 128, 256);
+    const g = ctx.createLinearGradient(0, 256, 0, 0);
+    g.addColorStop(0.0, 'rgba(10, 11, 14, 0.0)');
+    g.addColorStop(0.25, 'rgba(10, 11, 14, 0.56)');
+    g.addColorStop(0.75, 'rgba(10, 11, 14, 0.68)');
+    g.addColorStop(1.0, 'rgba(10, 11, 14, 0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(16, 0, 26, 256);
+    ctx.fillRect(86, 0, 26, 256);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeBrakingBoardTex(meters) {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 192;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#f1f5f9';
+    ctx.fillRect(0, 0, 128, 192);
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(4, 4, 120, 184);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(4, 144, 120, 44);
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 58px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(meters), 64, 78);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 20px "Segoe UI", Arial, sans-serif';
+    ctx.fillText('METERS', 64, 166);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function makeCatchFenceTex() {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 64, 64);
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.85)';
+    ctx.lineWidth = 2.0;
+    for (let i = -64; i <= 128; i += 16) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + 64, 64);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(i + 64, 0);
+      ctx.lineTo(i, 64);
+      ctx.stroke();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 1);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -613,6 +671,7 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
   const _hintLoop = { idx: -1 };
   const _hintWest = { idx: -1 };
   const _hintEast = { idx: -1 };
+  const _kerbProbe = { onKerb: false, onBreaker: false };
 
   // 1. Seamless Asphalt Ribbons (loopMesh sits slightly higher at +0.036m so F1 through-lanes stay continuous!)
   const loopGeo = buildRibbonGeo(loopPts, f1Width, 1 / 22, true, 0.036);
@@ -653,22 +712,31 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
   sfMesh.position.set(520, 6.25, -160);
   scene.add(sfMesh);
 
-  // Staggered 2x2 Painted Starting Grid Boxes behind Start/Finish Gantry
-  const gridBoxGeo = new THREE.PlaneGeometry(2.6, 5.2);
+  // Staggered 2x2+1 Painted Starting Grid U-Boxes + Yellow Stopping Lines behind Start/Finish Gantry
+  const gridBoxGeo = new THREE.PlaneGeometry(2.8, 5.6);
   gridBoxGeo.rotateX(-Math.PI / 2);
-  const gridBoxMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.88, transparent: true, opacity: 0.35 });
-  for (const [gxBox, gzBox] of [[516.8, -166.0], [523.2, -170.5], [516.8, -176.0], [523.2, -180.5]]) {
+  const gridBoxMat = new THREE.MeshBasicMaterial({
+    map: makeGridBoxTex(),
+    transparent: true,
+    opacity: 0.90,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  for (const [gxBox, gzBox] of [[516.8, -166.0], [523.2, -170.5], [516.8, -176.0], [523.2, -180.5], [516.8, -186.0]]) {
     const gb = new THREE.Mesh(gridBoxGeo, gridBoxMat);
     gb.position.set(gxBox, 6.245, gzBox);
+    gb.castShadow = false;
     scene.add(gb);
   }
 
-  // Helpers to check junction cutouts (NO barriers or poles ever placed inside 32m junction throats!)
+  // Helpers to check junction cutouts (NO barriers or poles ever placed inside junction throats!)
   const isInJunctionCutout = (x, z) => (
-    Math.hypot(x - westSplitPt.x, z - westSplitPt.z) < 25 ||
+    Math.hypot(x - westSplitPt.x, z - westSplitPt.z) < 26 ||
     Math.hypot(x - 280, z + 140) < 30 ||
-    Math.hypot(x + 635, z + 310) < 32 ||
-    Math.hypot(x - 520, z + 310) < 32
+    Math.hypot(x + 635, z + 310) < 38 ||
+    Math.hypot(x - 520, z + 310) < 38
   );
 
   // 2. Concrete Roadbed Decks, Beveled Jersey Barriers, F1 Rumble Kerbs & Props
@@ -683,6 +751,7 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
 
   const addDeckAndFurniture = (pts, width, isLoop) => {
     const hw = width * 0.5;
+    const connCutoffIdx = Math.floor(0.72 * (pts.length - 1));
     for (let i = 0; i < pts.length - 1; i++) {
       const p0 = pts[i];
       const p1 = pts[i + 1];
@@ -710,15 +779,33 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
       }
 
       const openJunc = isInJunctionCutout(mx, mz);
-      if (!openJunc) {
-        // Profiled Weathered Jersey barriers (wider sloped base + narrower top cap) outside asphalt edge
+      const cosY = Math.cos(yaw);
+      const sinY = Math.sin(yaw);
+      const skipSideBarrier = (sideSign) => {
+        const ox = sideSign * (hw + 0.48);
+        const bx = mx + cosY * ox;
+        const bz = mz - sinY * ox;
+        if (isLoop) {
+          // Only open the CONNECTOR-FACING barrier at West (-623.5, -310) & East (508.5, -310); keep outer cliff barriers continuous!
+          if (Math.hypot(bx + 623.5, bz + 310) < 35 && bx > -635) return true;
+          if (Math.hypot(bx - 508.5, bz + 310) < 35 && bx < 520) return true;
+          return false;
+        }
+        if (i >= connCutoffIdx) return true;
+        if (Math.hypot(mx - westSplitPt.x, mz - westSplitPt.z) < 22) return true;
+        if (Math.hypot(mx - 280, mz + 140) < 26) return true;
+        return false;
+      };
+      if (!skipSideBarrier(-1)) {
         pushColoredBox(concreteParts, 0.68, 0.34, len3d, 0x7a8088, q, mx, my + 0.16, mz, -(hw + 0.48), 0, 0);
         pushColoredBox(concreteParts, 0.36, 0.58, len3d, 0x9da4ad, q, mx, my + 0.62, mz, -(hw + 0.48), 0, 0);
+      }
+      if (!skipSideBarrier(1)) {
         pushColoredBox(concreteParts, 0.68, 0.34, len3d, 0x7a8088, q, mx, my + 0.16, mz, hw + 0.48, 0, 0);
         pushColoredBox(concreteParts, 0.36, 0.58, len3d, 0x9da4ad, q, mx, my + 0.62, mz, hw + 0.48, 0, 0);
       }
 
-      // F1 Red-and-White Rumble Kerbs seated flush on inner shoulder
+      // F1 Red-and-White Rumble Kerbs seated flush on inner shoulder + Dark Astroturf Runoff Aprons
       if (isLoop && !openJunc) {
         const pPrev = pts[(i - 1 + pts.length - 1) % (pts.length - 1)];
         const yawPrev = Math.atan2(p0.x - pPrev.x, p0.z - pPrev.z);
@@ -729,6 +816,7 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
           const kerbCol = (i % 2 === 0) ? 0xd92626 : 0xf1f5f9;
           const sideSign = dYaw > 0 ? 1 : -1;
           pushColoredBox(kerbParts, 1.1, 0.12, len3d, kerbCol, q, mx, my + 0.045, mz, sideSign * (hw - 0.55), 0, 0);
+          pushColoredBox(kerbParts, 0.95, 0.08, len3d, 0x26352c, q, mx, my + 0.035, mz, -sideSign * (hw - 0.45), 0, 0);
           if (i % 3 === 0) {
             const cx = mx - sideSign * Math.cos(yaw) * (hw + 1.35);
             const cz = mz + sideSign * Math.sin(yaw) * (hw + 1.35);
@@ -807,7 +895,13 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
   const dummy = new THREE.Object3D();
   if (pierTransforms.length) {
     const pierGeo = new THREE.CylinderGeometry(0.95, 1.18, 1.0, 8);
-    const pierInst = new THREE.InstancedMesh(pierGeo, concreteMat, pierTransforms.length);
+    const pierMat = new THREE.MeshStandardMaterial({
+      color: 0x7c8289,
+      map: map.textures.concreteTex,
+      roughness: 0.90,
+      metalness: 0.04,
+    });
+    const pierInst = new THREE.InstancedMesh(pierGeo, pierMat, pierTransforms.length);
     pierInst.receiveShadow = true;
     for (let i = 0; i < pierTransforms.length; i++) {
       const p = pierTransforms[i];
@@ -952,13 +1046,16 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     rockShell.receiveShadow = true;
     scene.add(rockShell);
 
-    // Open concrete portals + properly backed outward-facing signs
+    // Open concrete portals + grounded embankment abutments (never floating with sky beneath on elevated viaducts!)
     for (const endIdx of [0, tPts.length - 1]) {
       const ep = tPts[endIdx];
       const yaw = td.axis === 'x' ? Math.PI * 0.5 : 0;
       const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0));
-      pushColoredBox(portalParts, 2.8, 9.4, 3.0, 0x868c94, q, ep.x, ep.y + 4.7, ep.z, -13.6, 0, 0);
-      pushColoredBox(portalParts, 2.8, 9.4, 3.0, 0x868c94, q, ep.x, ep.y + 4.7, ep.z, 13.6, 0, 0);
+      const baseH = ep.y > 0.5 ? ep.y + 1.5 : 0;
+      const pillarH = 9.4 + baseH;
+      const pillarCY = ep.y + 9.4 - pillarH * 0.5;
+      pushColoredBox(portalParts, 3.0, pillarH, 3.2, 0x868c94, q, ep.x, pillarCY, ep.z, -13.6, 0, 0);
+      pushColoredBox(portalParts, 3.0, pillarH, 3.2, 0x868c94, q, ep.x, pillarCY, ep.z, 13.6, 0, 0);
       pushColoredBox(portalParts, 30.0, 2.2, 3.1, 0x7b8189, q, ep.x, ep.y + 9.2, ep.z, 0, 0, 0);
       pushColoredBox(portalParts, 24.4, 0.55, 0.25, 0xe6b42e, q, ep.x, ep.y + 8.05, ep.z, 0, 0, 1.55);
 
@@ -968,6 +1065,35 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
       const sx = ep.x + Math.sin(signRot) * 1.65;
       const sz = ep.z + Math.cos(signRot) * 1.65;
       addBackedSign(map, td.name, 'CLEARANCE 5.5m • LIGHTS ON', sx, ep.y + 9.2, sz, 11.5, 1.6, signRot, '#1b2838');
+    }
+
+    // Side rock/concrete embankment retaining walls along elevated tunnels so outer shoulders drop solidly to y = -1.5m
+    if (td.floorY > 1.0) {
+      const yaw = td.axis === 'x' ? Math.PI * 0.5 : 0;
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0));
+      for (let i = 0; i < tPts.length - 1; i++) {
+        const p0 = tPts[i];
+        const p1 = tPts[i + 1];
+        const mx = (p0.x + p1.x) * 0.5;
+        const my = (p0.y + p1.y) * 0.5;
+        const mz = (p0.z + p1.z) * 0.5;
+        const segLen = Math.hypot(p1.x - p0.x, p1.z - p0.z) + 0.4;
+        const wallH = my + 1.9;
+        const wallCY = my + 0.4 - wallH * 0.5;
+        pushColoredBox(portalParts, 2.4, wallH, segLen, 0x6f757d, q, mx, wallCY, mz, -13.6, 0, 0);
+        pushColoredBox(portalParts, 2.4, wallH, segLen, 0x6f757d, q, mx, wallCY, mz, 13.6, 0, 0);
+      }
+      // Solid ground-level wingwall colliders outside viaduct deck so ground cars can't drive inside hollow rock overburden
+      const midX = td.axis === 'x' ? (td.minX + td.maxX) * 0.5 : td.centerX;
+      const midZ = td.axis === 'z' ? (td.minZ + td.maxZ) * 0.5 : td.centerZ;
+      const spanLen = td.axis === 'x' ? (td.maxX - td.minX) : (td.maxZ - td.minZ);
+      for (const sgn of [-1, 1]) {
+        if (td.axis === 'z') {
+          map.addCollider(midX + sgn * 14.5, midZ, 3.6, spanLen, -1.5, td.floorY + 1.0, 'tunnel_abutment');
+        } else {
+          map.addCollider(midX, midZ + sgn * 14.5, spanLen, 3.6, -1.5, td.floorY + 1.0, 'tunnel_abutment');
+        }
+      }
     }
 
     for (let i = 1; i < tPts.length; i += 2) {
@@ -1017,18 +1143,67 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
   pushColoredBox(gantryParts, 0.9, 9.6, 0.9, 0x333c48, gq, gx - 12.2, gy + 4.8, gz);
   pushColoredBox(gantryParts, 0.9, 9.6, 0.9, 0x333c48, gq, gx + 12.2, gy + 4.8, gz);
   pushColoredBox(gantryParts, 25.3, 1.5, 1.2, 0x1e293b, gq, gx, gy + 8.8, gz);
+  // Suspended FIA 5-Pod Start Gantry Housing (bottom at gy+7.55m -> clean 7.55m clearance over track!)
+  pushColoredBox(gantryParts, 7.6, 0.56, 0.96, 0x0f172a, gq, gx, gy + 7.83, gz);
   const gm = new THREE.Mesh(mergeGeometries(gantryParts, false), kerbMat);
+  gm.castShadow = false;
   scene.add(gm);
   for (const g of gantryParts) g.dispose();
-  addBackedSign(map, 'CHANDIL F1 PERIMETER CIRCUIT', 'START / FINISH • 22m HIGHWAY LOOP', gx, gy + 8.8, gz - 0.70, 16, 1.6, Math.PI, '#15202e');
-  addBackedSign(map, 'CHANDIL F1 PERIMETER CIRCUIT', 'START / FINISH • 22m HIGHWAY LOOP', gx, gy + 8.8, gz + 0.70, 16, 1.6, 0, '#15202e');
+  addBackedSign(map, 'CHANDIL F1 PERIMETER CIRCUIT', 'START / FINISH • FIA GRADE-1 LOOP', gx, gy + 8.8, gz - 0.70, 16, 1.6, Math.PI, '#15202e');
+  addBackedSign(map, 'CHANDIL F1 PERIMETER CIRCUIT', 'START / FINISH • FIA GRADE-1 LOOP', gx, gy + 8.8, gz + 0.70, 16, 1.6, 0, '#15202e');
+
+  // 5-Red-Light Start Signal Bulbs on Forward & Rear Pod Faces (synced with GRID_COUNTDOWN!)
+  const gantryRedMats = [];
+  const gantryBulbGeo = new THREE.CylinderGeometry(0.17, 0.17, 0.08, 12);
+  gantryBulbGeo.rotateX(Math.PI / 2);
+  for (let p = 0; p < 5; p++) {
+    const px = gx - 2.6 + p * 1.3;
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0x2b0a0a,
+      emissive: 0xdc2626,
+      emissiveIntensity: 0.0,
+      roughness: 0.25,
+    });
+    mat.userData.dynamic = true;
+    gantryRedMats.push(mat);
+    for (const fz of [-0.50, 0.50]) {
+      const m = new THREE.Mesh(gantryBulbGeo, mat);
+      m.position.set(px, gy + 7.83, gz + fz);
+      m.castShadow = false;
+      m.userData.noSSAO = true;
+      scene.add(m);
+    }
+  }
+  const gantryGoMat = new THREE.MeshStandardMaterial({
+    color: 0x0b2615,
+    emissive: 0x22c55e,
+    emissiveIntensity: 0.0,
+    roughness: 0.25,
+  });
+  gantryGoMat.userData.dynamic = true;
+  const gantryGoBarGeo = new THREE.BoxGeometry(6.8, 0.09, 1.04);
+  const gantryGoMesh = new THREE.Mesh(gantryGoBarGeo, gantryGoMat);
+  gantryGoMesh.position.set(gx, gy + 8.12, gz);
+  gantryGoMesh.castShadow = false;
+  gantryGoMesh.userData.noSSAO = true;
+  scene.add(gantryGoMesh);
+
+  const setGantryLights = (redLights = 0, isGo = false) => {
+    for (let i = 0; i < gantryRedMats.length; i++) {
+      const on = !isGo && i < redLights;
+      gantryRedMats[i].color.setHex(on ? 0xef4444 : 0x2b0a0a);
+      gantryRedMats[i].emissiveIntensity = on ? 2.4 : 0.0;
+    }
+    gantryGoMat.color.setHex(isGo ? 0x22c55e : 0x0b2615);
+    gantryGoMat.emissiveIntensity = isGo ? 1.85 : 0.0;
+  };
 
   // 6. Road-Hugging Corner Fillet Polygons + Layered Curved Markings (ZERO lane-blocking barriers!)
   const createJunctionAsphaltMat = (isF1Tone = false) => {
     const c = document.createElement('canvas');
     c.width = 512; c.height = 512;
     const jctx = c.getContext('2d');
-    jctx.fillStyle = isF1Tone ? '#292e36' : '#32373f';
+    jctx.fillStyle = isF1Tone ? '#252930' : '#31363e';
     jctx.fillRect(0, 0, 512, 512);
     let s = isF1Tone ? 9191 : 7373;
     const jr = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
@@ -1062,15 +1237,21 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     depthWrite: false,
   });
 
+  // Drivable barycentric surface triangles for ALL junction fillet aprons so cars/players never fall through!
+  const junctionFilletTris = [];
+
   const buildJunctionPolygonMesh = (contourXZ, yFn, mat, addSkirt = false) => {
     const vec2s = contourXZ.map(([x, z]) => new THREE.Vector2(x, z));
     const tris = THREE.ShapeUtils.triangulateShape(vec2s, []);
     const pos = [];
     const uv = [];
     const idx = [];
+    const ys = [];
     for (let i = 0; i < vec2s.length; i++) {
       const p = vec2s[i];
-      pos.push(p.x, yFn(p.x, p.y), p.y);
+      const py = yFn(p.x, p.y);
+      ys.push(py);
+      pos.push(p.x, py, p.y);
       uv.push(p.x * 0.05, p.y * 0.05);
     }
     for (const [a, b, c] of tris) {
@@ -1079,6 +1260,15 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
       const bx = vec2s[c].x - vec2s[a].x, bz = vec2s[c].y - vec2s[a].y;
       if (ax * bz - az * bx < 0) idx.push(a, b, c);
       else idx.push(a, c, b);
+      junctionFilletTris.push({
+        ax: vec2s[a].x, ay: ys[a], az: vec2s[a].y,
+        bx: vec2s[b].x, by: ys[b], bz: vec2s[b].y,
+        cx: vec2s[c].x, cy: ys[c], cz: vec2s[c].y,
+        minX: Math.min(vec2s[a].x, vec2s[b].x, vec2s[c].x) - 0.6,
+        maxX: Math.max(vec2s[a].x, vec2s[b].x, vec2s[c].x) + 0.6,
+        minZ: Math.min(vec2s[a].y, vec2s[b].y, vec2s[c].y) - 0.6,
+        maxZ: Math.max(vec2s[a].y, vec2s[b].y, vec2s[c].y) + 0.6,
+      });
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -1121,40 +1311,76 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     for (let i = 0; i < pts3.length - 1; i++) {
       if (dashed && i % 2 === 1) continue;
       const p0 = pts3[i], p1 = pts3[i + 1];
-      const len = Math.hypot(p1.x - p0.x, p1.z - p0.z);
-      const yaw = Math.atan2(p1.x - p0.x, p1.z - p0.z);
+      const x0 = Array.isArray(p0) ? p0[0] : p0.x;
+      const y0 = Array.isArray(p0) ? p0[1] : p0.y;
+      const z0 = Array.isArray(p0) ? p0[2] : p0.z;
+      const x1 = Array.isArray(p1) ? p1[0] : p1.x;
+      const y1 = Array.isArray(p1) ? p1[1] : p1.y;
+      const z1 = Array.isArray(p1) ? p1[2] : p1.z;
+      if (!Number.isFinite(x0) || !Number.isFinite(y0) || !Number.isFinite(z0) ||
+          !Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(z1)) continue;
+      const len = Math.hypot(x1 - x0, z1 - z0);
+      if (len <= 0.01) continue;
+      const yaw = Math.atan2(x1 - x0, z1 - z0);
       const g = new THREE.PlaneGeometry(width, len + 0.08);
       g.rotateX(-Math.PI / 2);
       g.rotateY(yaw);
-      g.translate((p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5 + 0.045, (p0.z + p1.z) * 0.5);
+      g.translate((x0 + x1) * 0.5, (y0 + y1) * 0.5 + 0.045, (z0 + z1) * 0.5);
       markGeos.push(g);
     }
   };
 
-  // A. West Connector <-> F1 Loop Flared Corner Fillets (below loopMesh 6.036m, curved barriers strictly outside edges!)
-  buildJunctionPolygonMesh([
-    [-625, -336], [-620, -322], [-610, -314], [-600, -310],
-    [-600, -293], [-610, -295], [-620, -290], [-625, -280],
-  ], () => 6.018, juncF1Mat, false);
-  pushMarkCurve([[-624.8, 6.02, -336], [-620.5, 6.02, -322], [-610.5, 6.02, -313.5], [-600, 6.02, -310]], 0.28, false);
-  pushMarkCurve([[-624.8, 6.02, -280], [-619.5, 6.02, -290], [-610.0, 6.02, -294.5], [-600, 6.02, -293.5]], 0.28, false);
-  pushMarkCurve([[-624.5, 6.03, -330], [-620, 6.03, -314], [-611, 6.03, -305], [-600, 6.03, -302]], 0.24, true);
+  // Guaranteed World-Orientation-Safe Side Edge Sampler (wantSouth=true ALWAYS picks +Z side, wantSouth=false ALWAYS picks -Z side!)
+  const sampleCurveNorthSouthEdge = (curve, t, wantSouth, offsetM) => {
+    const p = curve.getPoint(t);
+    const tang = curve.getTangent(t);
+    tang.y = 0;
+    if (tang.lengthSq() > 1e-6) tang.normalize();
+    const px = tang.z;
+    const pz = -tang.x;
+    const wantZ = wantSouth ? 1 : -1;
+    const sign = (pz * wantZ) >= 0 ? 1 : -1;
+    return [p.x + px * sign * offsetM, p.z + pz * sign * offsetM, p.y];
+  };
 
-  // B. East Connector <-> F1 Loop Flared Corner Fillets (exact surface height 7.618m, strictly outside East Connector lanes!)
-  buildJunctionPolygonMesh([
-    [510, -338], [510, -278],
-    [504, -290], [496, -292], [488, -293],
-    [486, -303], [496, -312], [506, -320],
-  ], (px, pz) => {
-    const sy = querySegHeight(eastConnSegs, px, pz, 22);
-    return sy >= 0 ? Math.min(7.618, sy + 0.015) : 7.618;
-  }, juncF1Mat, false);
-  pushMarkCurve([[509.8, 7.62, -338], [506, 7.62, -320], [496, 7.62, -312], [488, 7.62, -303]], 0.28, false);
-  pushMarkCurve([[509.8, 7.62, -278], [504, 7.62, -290], [496, 7.62, -292], [488, 7.62, -293]], 0.28, false);
-  pushMarkCurve([[509.5, 7.63, -330], [505, 7.63, -314], [498, 7.63, -305], [488, 7.63, -298]], 0.24, true);
+  // Exact t where addDeckAndFurniture stops placing straight connector barriers
+  const connArcStartT = Math.floor(0.72 * 48) / 48; // 0.729166...
 
-  // Outer Corner Concrete Curbs & Retaining Toe (strictly OUTSIDE drivable lanes -> NEVER crosses asphalt!)
+  // A. West Connector <-> F1 Loop Flared Corner Fillets (non-crossing, North-to-North & South-to-South!)
+  const wA_n0 = sampleCurveNorthSouthEdge(westConnCurve, connArcStartT, false, 8.05);
+  const wA_n1 = sampleCurveNorthSouthEdge(westConnCurve, 0.84, false, 8.8);
+  const wA_n2 = sampleCurveNorthSouthEdge(westConnCurve, 0.94, false, 11.2);
+  const wA_s2 = sampleCurveNorthSouthEdge(westConnCurve, 0.94, true, 11.2);
+  const wA_s1 = sampleCurveNorthSouthEdge(westConnCurve, 0.84, true, 8.8);
+  const wA_s0 = sampleCurveNorthSouthEdge(westConnCurve, connArcStartT, true, 8.05);
+  buildJunctionPolygonMesh([
+    [-625, -342],
+    [wA_n2[0], wA_n2[1]], [wA_n1[0], wA_n1[1]], [wA_n0[0], wA_n0[1]],
+    [wA_s0[0], wA_s0[1]], [wA_s1[0], wA_s1[1]], [wA_s2[0], wA_s2[1]],
+    [-625, -278],
+  ], () => 6.026, juncF1Mat, false);
+  pushMarkCurve([[-624.8, 6.03, -342], [wA_n2[0], 6.03, wA_n2[1]], [wA_n1[0], 6.03, wA_n1[1]], [wA_n0[0], 6.03, wA_n0[1]]], 0.28, false);
+  pushMarkCurve([[-624.8, 6.03, -278], [wA_s2[0], 6.03, wA_s2[1]], [wA_s1[0], 6.03, wA_s1[1]], [wA_s0[0], 6.03, wA_s0[1]]], 0.28, false);
+
+  // B. East Connector <-> F1 Loop Flared Corner Fillets (flat at 7.624m matching loop/connector elevation, ZERO crossed edges!)
+  const eB_n0 = sampleCurveNorthSouthEdge(eastConnCurve, connArcStartT, false, 8.05);
+  const eB_n1 = sampleCurveNorthSouthEdge(eastConnCurve, 0.84, false, 8.8);
+  const eB_n2 = sampleCurveNorthSouthEdge(eastConnCurve, 0.94, false, 11.2);
+  const eB_s2 = sampleCurveNorthSouthEdge(eastConnCurve, 0.94, true, 11.2);
+  const eB_s1 = sampleCurveNorthSouthEdge(eastConnCurve, 0.84, true, 8.8);
+  const eB_s0 = sampleCurveNorthSouthEdge(eastConnCurve, connArcStartT, true, 8.05);
+  buildJunctionPolygonMesh([
+    [510, -342],
+    [eB_n2[0], eB_n2[1]], [eB_n1[0], eB_n1[1]], [eB_n0[0], eB_n0[1]],
+    [eB_s0[0], eB_s0[1]], [eB_s1[0], eB_s1[1]], [eB_s2[0], eB_s2[1]],
+    [510, -278],
+  ], () => 7.624, juncF1Mat, false);
+  pushMarkCurve([[509.8, 7.63, -342], [eB_n2[0], 7.63, eB_n2[1]], [eB_n1[0], 7.63, eB_n1[1]], [eB_n0[0], 7.63, eB_n0[1]]], 0.28, false);
+  pushMarkCurve([[509.8, 7.63, -278], [eB_s2[0], 7.63, eB_s2[1]], [eB_s1[0], 7.63, eB_s1[1]], [eB_s0[0], 7.63, eB_s0[1]]], 0.28, false);
+
+  // Outer Corner Concrete Curbs & Retaining Toe (strictly OUTSIDE North-to-North & South-to-South verges -> ZERO road crossbars!)
   const cornerBarrierParts = [];
+  const cornerBarrierSegments = []; // Tracked for static sanity verification
   const pushBarrierArc = (pts3, yVal) => {
     for (let i = 0; i < pts3.length - 1; i++) {
       const [x0, z0] = pts3[i], [x1, z1] = pts3[i + 1];
@@ -1163,16 +1389,29 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
       const bq = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0));
       pushColoredBox(cornerBarrierParts, 0.65, 0.34, len, 0x7a8088, bq, (x0 + x1) * 0.5, yVal + 0.16, (z0 + z1) * 0.5);
       pushColoredBox(cornerBarrierParts, 0.36, 0.58, len, 0x9da4ad, bq, (x0 + x1) * 0.5, yVal + 0.62, (z0 + z1) * 0.5);
+      cornerBarrierSegments.push({ x0, z0, x1, z1 });
     }
   };
-  // West Loop <-> West Connector outer corner barriers (strictly outside ±8m connector & -624 F1 Loop!)
-  pushBarrierArc([[-624.5, -338], [-621, -323], [-611, -315], [-598, -311.5]], 6.0);
-  pushBarrierArc([[-624.5, -278], [-620, -289], [-610, -294], [-598, -292.5]], 6.0);
-  // East Loop <-> East Connector outer corner barriers (strictly outside SE z=-291.5 & NW z=-304.5!)
-  pushBarrierArc([[509.5, -340], [506, -321], [496, -313], [485, -304.5]], 7.6);
-  pushBarrierArc([[509.5, -276], [504, -289], [496, -291], [485, -291.5]], 7.6);
-  // Left cliff concrete retaining toe-wall along West F1 Loop shoulder (-646.8, -350..-270)
-  pushBarrierArc([[-646.8, -350], [-646.8, -270]], 6.0);
+  // West Loop <-> West Connector outer flared corner barriers (flush continuation from connArcStartT, strictly outside BOTH roads!)
+  const wB_n0 = sampleCurveNorthSouthEdge(westConnCurve, connArcStartT, false, 8.48);
+  const wB_n1 = sampleCurveNorthSouthEdge(westConnCurve, 0.82, false, 9.6);
+  const wB_n2 = [Math.max(-622.8, wB_n1[0] - 8.5), Math.min(-332, wB_n1[1] - 11.0)];
+  const wB_s0 = sampleCurveNorthSouthEdge(westConnCurve, connArcStartT, true, 8.48);
+  const wB_s1 = sampleCurveNorthSouthEdge(westConnCurve, 0.82, true, 9.6);
+  const wB_s2 = [Math.max(-622.8, wB_s1[0] - 8.5), Math.max(-284, wB_s1[1] + 9.0)];
+  pushBarrierArc([[-623.5, -345], wB_n2, [Math.max(-621.0, wB_n1[0]), wB_n1[1]], [wB_n0[0], wB_n0[1]]], 6.0);
+  pushBarrierArc([[-623.5, -275], wB_s2, [Math.max(-621.0, wB_s1[0]), wB_s1[1]], [wB_s0[0], wB_s0[1]]], 6.0);
+
+  // East Loop <-> East Connector outer flared corner barriers (flush continuation from connArcStartT, strictly x <= 508.5!)
+  const eB_barNW0 = sampleCurveNorthSouthEdge(eastConnCurve, connArcStartT, false, 8.48);
+  const eB_barNW1 = sampleCurveNorthSouthEdge(eastConnCurve, 0.82, false, 9.6);
+  const eB_barNW2 = [Math.min(506.8, eB_barNW1[0] + 10.0), Math.min(-326, eB_barNW1[1] - 13.0)];
+  const eB_barSE0 = sampleCurveNorthSouthEdge(eastConnCurve, connArcStartT, true, 8.48);
+  const eB_barSE1 = sampleCurveNorthSouthEdge(eastConnCurve, 0.82, true, 9.6);
+  const eB_barSE2 = [Math.min(506.8, eB_barSE1[0] + 10.0), Math.max(-281, eB_barSE1[1] + 6.0)];
+  pushBarrierArc([[508.5, -345], eB_barNW2, [Math.min(504.5, eB_barNW1[0]), eB_barNW1[1]], [eB_barNW0[0], eB_barNW0[1]]], 7.6);
+  pushBarrierArc([[508.5, -275], eB_barSE2, [Math.min(504.5, eB_barSE1[0]), eB_barSE1[1]], [eB_barSE0[0], eB_barSE0[1]]], 7.6);
+
   if (cornerBarrierParts.length) {
     const cbm = new THREE.Mesh(mergeGeometries(cornerBarrierParts, false), concreteMat);
     cbm.receiveShadow = true;
@@ -1180,7 +1419,22 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     for (const g of cornerBarrierParts) g.dispose();
   }
 
-  // C. West Dam Y-Junction: Clean flush Y-split decals along outer shoulder fork (no jagged slab!)
+  // C. West Dam Y-Junction: Continuous flared asphalt fillet + flush Y-split decals (ZERO fall-through!)
+  const wC_n0 = sampleCurveNorthSouthEdge(westConnCurve, 0.01, false, 8.0);
+  const wC_n1 = sampleCurveNorthSouthEdge(westConnCurve, 0.16, false, 8.0);
+  const wC_s1 = sampleCurveNorthSouthEdge(westConnCurve, 0.16, true, 8.0);
+  const wC_s0 = sampleCurveNorthSouthEdge(westConnCurve, 0.01, true, 8.0);
+  buildJunctionPolygonMesh([
+    [westSplitPt.x + 6.5, westSplitPt.z + 6.2],
+    [wC_s0[0], wC_s0[1]],
+    [wC_s1[0], wC_s1[1]],
+    [wC_n1[0], wC_n1[1]],
+    [wC_n0[0], wC_n0[1]],
+    [westSplitPt.x + 7.5, westSplitPt.z - 6.8],
+  ], (px, pz) => {
+    const cy = querySegHeight(westConnSegs, px, pz, 20);
+    return cy >= 0 ? cy + 0.015 : westSplitPt.y + 0.015;
+  }, juncExprMat, false);
   pushMarkCurve([
     [westSplitPt.x - 4, westSplitPt.y + 0.042, westSplitPt.z + 6],
     [westSplitPt.x - 8, westSplitPt.y + 0.042, westSplitPt.z - 2],
@@ -1227,17 +1481,20 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     for (const g of markGeos) g.dispose();
   }
 
-  // 7. Cliffside Rock Outcrops strictly OFF-ASPHALT (>= halfWidth + 14m away & cleared against ALL segments!)
+  // 7. Cliffside Rock Outcrops strictly ON TERRAIN & FAR OFF-ASPHALT (>= 25m clear of ALL roads/junctions!)
   for (let i = 0; i < 14; i++) {
     const t = (i + 0.5) / 14;
     const p = eastConnCurve.getPoint(t);
     const tang = eastConnCurve.getTangent(t);
     const side = i % 2 === 0 ? 1 : -1;
-    const rx = p.x + (-tang.z) * side * 24.0;
-    const rz = p.z + (tang.x) * side * 24.0;
-    if (querySegHeight(eastConnSegs, rx, rz, 18.0) >= 0) continue;
-    if (querySegHeight(loopSegs, rx, rz, 20.0) >= 0) continue;
-    rockTransforms.push({ x: rx, y: Math.max(0, p.y - 0.5), z: rz, s: 1.7 + (i % 3) * 0.6, yaw: i * 1.1 });
+    const rx = p.x + (-tang.z) * side * 31.0;
+    const rz = p.z + (tang.x) * side * 31.0;
+    if (isInJunctionCutout(rx, rz)) continue;
+    if (querySegHeight(eastConnSegs, rx, rz, 24.0) >= 0) continue;
+    if (querySegHeight(westConnSegs, rx, rz, 24.0) >= 0) continue;
+    if (querySegHeight(loopSegs, rx, rz, 24.0) >= 0) continue;
+    const terrY = Math.max(0, map.getMountainHeight ? map.getMountainHeight(rx, rz) : 0);
+    rockTransforms.push({ x: rx, y: terrY - 0.25, z: rz, s: 1.7 + (i % 3) * 0.6, yaw: i * 1.1 });
     placementObstacles.push({ x: rx, z: rz, kind: 'rock' });
   }
   if (rockTransforms.length) {
@@ -1262,10 +1519,10 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     scene.add(rockInst);
   }
 
-  // Anchored Wide-Span Steel Portal Gantry at West Y-Junction (44m span -> BOTH pillars outside road, readable on BOTH faces!)
+  // Anchored Wide-Span Steel Portal Gantry at West Y-Junction (48m span -> BOTH pillars strictly outside road shoulders!)
   {
     const wyRot = Math.PI * 0.30;
-    const wSpan = 44.0;
+    const wSpan = 48.0;
     const wGx = westSplitPt.x - 1.5;
     const wGz = westSplitPt.z + 1.5;
     const wGy = westSplitPt.y + 8.2;
@@ -1295,7 +1552,7 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     const ecYaw = Math.atan2(ecTan.x, ecTan.z);
     const eC = Math.cos(ecYaw);
     const eS = Math.sin(ecYaw);
-    const eSpan = 20.5;
+    const eSpan = 22.0;
     const eGy = ecPt.y + 7.8;
     map.makeBox(0.45, eGy + 0.8, 0.45, 0x333c48, ecPt.x - eC * (eSpan * 0.5), (eGy + 0.8) * 0.5, ecPt.z + eS * (eSpan * 0.5), { collide: true, tag: 'gantry_pole' });
     map.makeBox(0.45, eGy + 0.8, 0.45, 0x333c48, ecPt.x + eC * (eSpan * 0.5), (eGy + 0.8) * 0.5, ecPt.z - eS * (eSpan * 0.5), { collide: true, tag: 'gantry_pole' });
@@ -1317,6 +1574,7 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     { id: 'S4', name: 'NE Dalma Tunnel', x: 195, z: -675, r: 22 },
   ];
   const speedTrap = { x: 520, z: 18, r: 20 };
+  const bestSectorMs = [0, 0, 0, 0];
   let bestLapMs = 0;
   try {
     const saved = Number(localStorage.getItem('chandil_f1_best_ms'));
@@ -1326,7 +1584,9 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     active: false,
     lap: 1,
     lapStartMs: 0,
-    sectorIdx: 0, // 0..3 (must hit S1..S4 or >=2 sectors before Start/Finish completes a lap)
+    sectorStartMs: 0,
+    sectorColors: ['none', 'none', 'none', 'none'],
+    sectorIdx: 0, // 0..3 (must hit S1..S4 or >=3 sectors before Start/Finish completes a lap)
     sectorsHit: 0,
     topKmh: 0,
     lastTrapKmh: 0,
@@ -1402,105 +1662,172 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     const gx = pt.x + rx * lateral;
     const gz = pt.z + rz * lateral;
     const segY = querySegHeight(loopSegs, gx, gz, 12.0);
-    const surfY = map?.getSurfaceHeight ? map.getSurfaceHeight(gx, gz, pt.y + 1.5) : -1;
-    const gy = surfY >= 0 ? surfY : (segY >= 0 ? segY : pt.y);
+    const gy = segY >= 0 ? segY : pt.y;
     return { x: gx, y: gy, z: gz, yaw: Math.atan2(tang.x, tang.z), u };
   };
 
-  // Straight-Road Glowing Boost Pads & High-Risk DRS Dare Zones (positioned strictly before braking zones & after chicane exits!)
-  const boostPadSpecs = [
-    { name: 'East Straight S/F', x: 520, z: -118, lateral: 0.0, isDare: false },
-    { name: 'East Trap DRS Dare', x: 520, z: 195, lateral: 4.2, isDare: true },
-    { name: 'East Tunnel Exit', x: 520, z: 275, lateral: -3.6, isDare: false },
-    { name: 'South Valley Straight', x: 200, z: 465, lateral: 0.0, isDare: false },
-    { name: 'South Ridge DRS Dare', x: -230, z: 465, lateral: -4.2, isDare: true },
-    { name: 'West Canyon Straight', x: -635, z: 185, lateral: 3.4, isDare: false },
-    { name: 'West Dam Straight', x: -635, z: -155, lateral: 0.0, isDare: false },
-    { name: 'NW Hairpin DRS Dare', x: -635, z: -435, lateral: -4.2, isDare: true },
-    { name: 'North Dam Straight', x: -95, z: -675, lateral: 0.0, isDare: false },
-    { name: 'NE Chicane DRS Dare', x: 335, z: -675, lateral: 4.2, isDare: true },
-  ];
-  const boostPads = boostPadSpecs.map((spec, idx) => {
-    const u = findClosestLoopU(spec.x, spec.z);
-    const pose = getPoseAtU(u, spec.lateral);
-    return {
-      idx,
-      name: spec.name,
-      isDare: spec.isDare,
-      x: pose.x,
-      y: pose.y,
-      z: pose.z,
-      yaw: pose.yaw,
-      u: pose.u,
-      radius: 4.2,
-    };
-  });
-
-  const padTex = makeBoostPadChevronTex();
-  const padGeo = new THREE.PlaneGeometry(4.4, 9.2);
-  padGeo.rotateX(-Math.PI / 2);
-  const padMat = new THREE.MeshBasicMaterial({
-    map: padTex,
-    transparent: true,
-    opacity: 0.92,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  });
-  const padInst = new THREE.InstancedMesh(padGeo, padMat, boostPads.length);
-  padInst.userData.noSSAO = true;
-  const darePads = boostPads.filter((p) => p.isDare);
-  const padDummy = new THREE.Object3D();
-  for (let i = 0; i < boostPads.length; i++) {
-    const bp = boostPads[i];
-    padDummy.position.set(bp.x, bp.y + 0.038, bp.z);
-    padDummy.rotation.set(0, bp.yaw + Math.PI, 0);
-    padDummy.scale.set(1, 1, 1);
-    padDummy.updateMatrix();
-    padInst.setMatrixAt(i, padDummy.matrix);
+  // Real FIA Grade-1 Track Surface Markings, Braking Skid Marks & Painted Matte DRS Lines (ZERO Boost Pads!)
+  // 1. Subtle Rubberized Racing-Line Marbling around circuit
+  {
+    const rlTransforms = [];
+    for (let i = 0; i < loopPts.length - 1; i += 2) {
+      const p0 = loopPts[i];
+      const p1 = loopPts[(i + 1) % (loopPts.length - 1)];
+      if (isInJunctionCutout(p0.x, p0.z)) continue;
+      const yaw = Math.atan2(p1.x - p0.x, p1.z - p0.z);
+      const len = Math.hypot(p1.x - p0.x, p1.z - p0.z) * 1.9;
+      rlTransforms.push({ x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 0.037, z: (p0.z + p1.z) * 0.5, yaw, len });
+    }
+    if (rlTransforms.length) {
+      const rlGeo = new THREE.PlaneGeometry(5.2, 1.0);
+      rlGeo.rotateX(-Math.PI / 2);
+      const rlMat = new THREE.MeshBasicMaterial({
+        color: 0x101216,
+        transparent: true,
+        opacity: 0.22,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      });
+      const rlInst = new THREE.InstancedMesh(rlGeo, rlMat, rlTransforms.length);
+      rlInst.castShadow = false;
+      rlInst.userData.noSSAO = true;
+      for (let i = 0; i < rlTransforms.length; i++) {
+        const r = rlTransforms[i];
+        dummy.position.set(r.x, r.y, r.z);
+        dummy.rotation.set(0, r.yaw, 0);
+        dummy.scale.set(1, 1, r.len);
+        dummy.updateMatrix();
+        rlInst.setMatrixAt(i, dummy.matrix);
+      }
+      rlInst.instanceMatrix.needsUpdate = true;
+      rlInst.computeBoundingSphere();
+      scene.add(rlInst);
+    }
   }
-  padInst.instanceMatrix.needsUpdate = true;
-  padInst.computeBoundingSphere();
-  scene.add(padInst);
 
-  if (darePads.length) {
-    const drsTex = makeDRSMarkerTex();
-    const drsGeo = new THREE.PlaneGeometry(4.6, 4.6);
-    drsGeo.rotateX(-Math.PI / 2);
-    const drsMat = new THREE.MeshBasicMaterial({
-      map: drsTex,
+  // 2. Painted Matte DRS Activation Lines + Road Stencils on Clean Straights (Visual Marker ONLY — Manual [Shift/B] ERS!)
+  const drsZoneCoords = [
+    { x: 520, z: -115 },
+    { x: 520, z: 215 },
+    { x: 200, z: 465 },
+    { x: -635, z: -155 },
+    { x: -95, z: -675 },
+  ];
+  {
+    const drsPaintGeo = new THREE.PlaneGeometry(16.0, 5.4);
+    drsPaintGeo.rotateX(-Math.PI / 2);
+    const drsPaintMat = new THREE.MeshBasicMaterial({
+      map: makeMatteDRSPaintTex(),
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.78,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
-    const drsInst = new THREE.InstancedMesh(drsGeo, drsMat, darePads.length);
+    const drsInst = new THREE.InstancedMesh(drsPaintGeo, drsPaintMat, drsZoneCoords.length);
+    drsInst.castShadow = false;
     drsInst.userData.noSSAO = true;
-    for (let i = 0; i < darePads.length; i++) {
-      const dp = darePads[i];
-      const backPose = getPoseAtU(dp.u - 16.0 / loopLen, dp.isDare ? (dp.idx === 1 || dp.idx === 9 ? 4.2 : -4.2) : 0);
-      padDummy.position.set(backPose.x, backPose.y + 0.036, backPose.z);
-      padDummy.rotation.set(0, backPose.yaw + Math.PI, 0);
-      padDummy.updateMatrix();
-      drsInst.setMatrixAt(i, padDummy.matrix);
+    for (let i = 0; i < drsZoneCoords.length; i++) {
+      const dz = drsZoneCoords[i];
+      const u = findClosestLoopU(dz.x, dz.z);
+      const pose = getPoseAtU(u, 0);
+      dummy.position.set(pose.x, pose.y + 0.039, pose.z);
+      dummy.rotation.set(0, pose.yaw + Math.PI, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      drsInst.setMatrixAt(i, dummy.matrix);
     }
     drsInst.instanceMatrix.needsUpdate = true;
     drsInst.computeBoundingSphere();
     scene.add(drsInst);
   }
 
-  // 8. Realistic F1 Alternating Left <-> Right Chicanes on BOTH Main Straights (low draw calls, clear >= 9.5m gates!)
+  // 3. Elevated Viaduct Semi-Transparent Catch-Fence Uprights, Top Rails & Hardware-Cutout Mesh (2 low-cost InstancedMeshes!)
+  {
+    const fenceSegs = [];
+    for (let i = 0; i < loopPts.length - 1; i += 2) {
+      const p0 = loopPts[i];
+      const p1 = loopPts[(i + 2) % (loopPts.length - 1)];
+      const mx = (p0.x + p1.x) * 0.5;
+      const my = (p0.y + p1.y) * 0.5;
+      const mz = (p0.z + p1.z) * 0.5;
+      if (my < 4.5 || isInJunctionCutout(mx, mz)) continue;
+      // Skip tunnel interiors
+      let inTun = false;
+      for (const td of tunnelDefs) {
+        if (mx >= td.minX - 6 && mx <= td.maxX + 6 && mz >= td.minZ - 6 && mz <= td.maxZ + 6) {
+          inTun = true;
+          break;
+        }
+      }
+      if (inTun) continue;
+      const yaw = Math.atan2(p1.x - p0.x, p1.z - p0.z);
+      const len = Math.hypot(p1.x - p0.x, p1.z - p0.z) + 0.2;
+      const rx = Math.cos(yaw);
+      const rz = -Math.sin(yaw);
+      for (const side of [-1, 1]) {
+        fenceSegs.push({
+          x: mx + side * rx * 11.46,
+          y: my + 1.65,
+          z: mz + side * rz * 11.46,
+          yaw: yaw + Math.PI * 0.5,
+          len,
+          postX: p0.x + side * rx * 11.46,
+          postY: my + 1.62,
+          postZ: p0.z + side * rz * 11.46,
+        });
+      }
+    }
+    if (fenceSegs.length) {
+      const meshGeo = new THREE.PlaneGeometry(1.0, 1.55);
+      const meshMat = new THREE.MeshBasicMaterial({
+        map: makeCatchFenceTex(),
+        alphaTest: 0.35,
+        side: THREE.DoubleSide,
+      });
+      const fenceInst = new THREE.InstancedMesh(meshGeo, meshMat, fenceSegs.length);
+      fenceInst.castShadow = false;
+      const fPostGeo = new THREE.BoxGeometry(0.09, 1.65, 0.09);
+      const fPostMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.72, metalness: 0.45 });
+      const fPostInst = new THREE.InstancedMesh(fPostGeo, fPostMat, fenceSegs.length);
+      fPostInst.castShadow = false;
+      for (let i = 0; i < fenceSegs.length; i++) {
+        const fs = fenceSegs[i];
+        dummy.position.set(fs.x, fs.y, fs.z);
+        dummy.rotation.set(0, fs.yaw, 0);
+        dummy.scale.set(fs.len, 1, 1);
+        dummy.updateMatrix();
+        fenceInst.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(fs.postX, fs.postY, fs.postZ);
+        dummy.rotation.set(0, fs.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        fPostInst.setMatrixAt(i, dummy.matrix);
+      }
+      fenceInst.instanceMatrix.needsUpdate = true;
+      fPostInst.instanceMatrix.needsUpdate = true;
+      fenceInst.computeBoundingSphere();
+      fPostInst.computeBoundingSphere();
+      scene.add(fenceInst, fPostInst);
+    }
+  }
+
+  // 8. Realistic F1 Alternating Left <-> Right Chicanes across ALL 4 Straights (East, South, West, North; clear >= 9.5m gates!)
   // sideSign = -1 anchors barrier to Driver's RIGHT (-rx) leaving open LEFT corridor; +1 anchors to LEFT (+rx) leaving open RIGHT corridor
   const chicaneSpecs = [
-    { id: 'E1', groupName: 'East Straight Chicane', x: 520, z: -44, sideSign: -1 }, // Flick Left (+X)
-    { id: 'E2', groupName: 'East Straight Chicane', x: 520, z: -10, sideSign: 1 },  // Flick Right (-X)
+    { id: 'E1', groupName: 'East Straight Chicane', x: 520, z: -44, sideSign: -1 },   // Flick Left (+X)
+    { id: 'E2', groupName: 'East Straight Chicane', x: 520, z: -10, sideSign: 1 },    // Flick Right (-X)
+    { id: 'S1', groupName: 'South Valley Chicane', x: -355, z: 464, sideSign: -1 },   // Flick Left (Southward)
+    { id: 'S2', groupName: 'South Valley Chicane', x: -395, z: 463, sideSign: 1 },    // Flick Right -> Exit
     { id: 'W1', groupName: 'West Back Straight Chicane', x: -635, z: 10, sideSign: 1 },   // Flick Right (+X)
     { id: 'W2', groupName: 'West Back Straight Chicane', x: -635, z: -24, sideSign: -1 }, // Flick Left (-X)
     { id: 'W3', groupName: 'West Back Straight Chicane', x: -635, z: -58, sideSign: 1 },  // Flick Right -> Exit
+    { id: 'N1', groupName: 'North Panorama Chicane', x: 18, z: -677, sideSign: 1 },   // Flick Right
+    { id: 'N2', groupName: 'North Panorama Chicane', x: 56, z: -676, sideSign: -1 },  // Flick Left -> Tunnel Approach
   ];
 
   const chicaneObstacles = [];
@@ -1706,8 +2033,122 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     scene.add(bolInst, colInst);
   }
 
-  // 150 / 100 / 50 Braking Distance Marker Boards strictly OUTSIDE outer guardrails before each Chicane entry
-  const entryChicanes = [chicaneObstacles[0], chicaneObstacles[2]]; // E1 and W1
+  // Heavy Twin Tyre Braking Skid Marks approaching Chicanes (E1, S1, W1, N1) + Sharp Hairpins
+  {
+    const entryChicaneList = chicaneObstacles.filter((c) => c.id.endsWith('1'));
+    const skidPoseList = [];
+    for (const ec of entryChicaneList) {
+      for (const distOff of [76, 44]) {
+        const sp = getPoseAtU(ec.u - distOff / loopLen, 0);
+        skidPoseList.push(sp);
+      }
+    }
+    for (const [hx, hz] of [[-585, -605], [500, -560], [490, 425], [-555, 445]]) {
+      const hu = findClosestLoopU(hx, hz);
+      skidPoseList.push(getPoseAtU(hu - 48 / loopLen, -1.6));
+    }
+    const skidGeo = new THREE.PlaneGeometry(2.3, 28.0);
+    skidGeo.rotateX(-Math.PI / 2);
+    const skidMat = new THREE.MeshBasicMaterial({
+      map: makeBrakingSkidTex(),
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const skidInst = new THREE.InstancedMesh(skidGeo, skidMat, skidPoseList.length);
+    skidInst.castShadow = false;
+    skidInst.userData.noSSAO = true;
+    for (let i = 0; i < skidPoseList.length; i++) {
+      const sp = skidPoseList[i];
+      dummy.position.set(sp.x, sp.y + 0.039, sp.z);
+      dummy.rotation.set(0, sp.yaw + Math.PI, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      skidInst.setMatrixAt(i, dummy.matrix);
+    }
+    skidInst.instanceMatrix.needsUpdate = true;
+    skidInst.computeBoundingSphere();
+    scene.add(skidInst);
+  }
+
+  // FIA Compact Trackside Marshal / Digital LED Flag Panels (InstancedMesh, zero bloom blowout!)
+  {
+    const marshalSpots = [];
+    for (let m = 0; m < 14; m++) {
+      const mu = m / 14;
+      const mp = getPoseAtU(mu, 0);
+      if (isInJunctionCutout(mp.x, mp.z)) continue;
+      const nearChicane = chicaneObstacles.some((c) => Math.hypot(c.cx - mp.x, c.cz - mp.z) < 120);
+      const mpTang = loopCurve.getTangentAt(mp.u);
+      mpTang.y = 0;
+      if (mpTang.lengthSq() > 1e-6) mpTang.normalize();
+      const side = (m % 2 === 0) ? 1 : -1;
+      marshalSpots.push({
+        x: mp.x + mpTang.z * (side * 12.25),
+        y: mp.y,
+        z: mp.z - mpTang.x * (side * 12.25),
+        yaw: Math.atan2(mpTang.x, mpTang.z) + (side > 0 ? Math.PI * 0.15 : -Math.PI * 0.15),
+        amber: nearChicane,
+      });
+    }
+    if (marshalSpots.length) {
+      const mPostGeo = new THREE.BoxGeometry(0.14, 2.35, 0.14);
+      const mPanelGeo = new THREE.BoxGeometry(0.85, 0.85, 0.12);
+      const mLedGeo = new THREE.BoxGeometry(0.68, 0.68, 0.14);
+      const mPostMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.72 });
+      const mLedMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x22c55e, emissiveIntensity: 0.65, roughness: 0.35 });
+      const mPostInst = new THREE.InstancedMesh(mPostGeo, mPostMat, marshalSpots.length);
+      const mPanelInst = new THREE.InstancedMesh(mPanelGeo, mPostMat, marshalSpots.length);
+      const mLedInst = new THREE.InstancedMesh(mLedGeo, mLedMat, marshalSpots.length);
+      mPostInst.castShadow = false;
+      mPanelInst.castShadow = false;
+      mLedInst.castShadow = false;
+      const greenCol = new THREE.Color(0x22c55e);
+      const amberCol = new THREE.Color(0xf59e0b);
+      for (let i = 0; i < marshalSpots.length; i++) {
+        const ms = marshalSpots[i];
+        dummy.position.set(ms.x, ms.y + 1.18, ms.z);
+        dummy.rotation.set(0, ms.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        mPostInst.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(ms.x, ms.y + 2.45, ms.z);
+        dummy.updateMatrix();
+        mPanelInst.setMatrixAt(i, dummy.matrix);
+        mLedInst.setMatrixAt(i, dummy.matrix);
+        mLedInst.setColorAt(i, ms.amber ? amberCol : greenCol);
+      }
+      mPostInst.instanceMatrix.needsUpdate = true;
+      mPanelInst.instanceMatrix.needsUpdate = true;
+      mLedInst.instanceMatrix.needsUpdate = true;
+      if (mLedInst.instanceColor) mLedInst.instanceColor.needsUpdate = true;
+      mPostInst.computeBoundingSphere();
+      mPanelInst.computeBoundingSphere();
+      mLedInst.computeBoundingSphere();
+      scene.add(mPostInst, mPanelInst, mLedInst);
+    }
+  }
+
+  // Crisp Vertical 150 / 100 / 50m Black-on-White Braking Distance Boards (FrontSide + Dark Backing + Grounded Breakaway Posts)
+  const entryChicanes = chicaneObstacles.filter((c) => c.id.endsWith('1'));
+  const brakeBoardTex = {
+    150: makeBrakingBoardTex(150),
+    100: makeBrakingBoardTex(100),
+    50: makeBrakingBoardTex(50),
+  };
+  const brakeBoardGeo = new THREE.PlaneGeometry(1.30, 2.00);
+  const brakeBoardBackGeo = new THREE.BoxGeometry(1.38, 2.08, 0.08);
+  const brakeBackMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.78 });
+  const brakeBoardMats = {
+    150: new THREE.MeshStandardMaterial({ map: brakeBoardTex[150], roughness: 0.45, side: THREE.FrontSide }),
+    100: new THREE.MeshStandardMaterial({ map: brakeBoardTex[100], roughness: 0.45, side: THREE.FrontSide }),
+    50: new THREE.MeshStandardMaterial({ map: brakeBoardTex[50], roughness: 0.45, side: THREE.FrontSide }),
+  };
+
   for (const ec of entryChicanes) {
     for (const distM of [150, 100, 50]) {
       const bPose = getPoseAtU(ec.u - distM / loopLen, 0);
@@ -1721,23 +2162,21 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
         const mx = bPose.x + bRx * (side * 12.65);
         const mz = bPose.z + bRz * (side * 12.65);
         brakePostTransforms.push({ x: mx, y: bPose.y, z: mz });
-        addBackedSign(
-          map,
-          `${distM}m`,
-          'CHICANE BRAKING',
-          mx,
-          bPose.y + 2.35,
-          mz,
-          1.85,
-          1.25,
-          bYaw + Math.PI,
-          '#0f172a'
-        );
+        const faceYaw = bYaw + Math.PI;
+        const boardMesh = new THREE.Mesh(brakeBoardGeo, brakeBoardMats[distM]);
+        boardMesh.position.set(mx, bPose.y + 2.15, mz);
+        boardMesh.rotation.y = faceYaw;
+        boardMesh.castShadow = false;
+        const backBox = new THREE.Mesh(brakeBoardBackGeo, brakeBackMat);
+        backBox.position.set(mx - Math.sin(faceYaw) * 0.055, bPose.y + 2.15, mz - Math.cos(faceYaw) * 0.055);
+        backBox.rotation.y = faceYaw;
+        backBox.castShadow = false;
+        scene.add(boardMesh, backBox);
       }
     }
   }
   if (brakePostTransforms.length) {
-    const bpGeo = new THREE.CylinderGeometry(0.08, 0.09, 2.4, 6);
+    const bpGeo = new THREE.CylinderGeometry(0.06, 0.07, 1.15, 6);
     const bpMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7, metalness: 0.4 });
     const bpInst = new THREE.InstancedMesh(bpGeo, bpMat, brakePostTransforms.length);
     bpInst.castShadow = false;
@@ -1745,7 +2184,7 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
       const bp = brakePostTransforms[i];
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(1, 1, 1);
-      dummy.position.set(bp.x, bp.y + 1.2, bp.z);
+      dummy.position.set(bp.x, bp.y + 0.575, bp.z);
       dummy.updateMatrix();
       bpInst.setMatrixAt(i, dummy.matrix);
     }
@@ -1880,48 +2319,19 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     queryEastConnHeight: (x, z, hw = 8.4) => querySegHeight(eastConnSegs, x, z, hw, eastConnGrid, _hintEast),
     tunnelBoxes,
     placementObstacles,
+    cornerBarrierSegments,
     chicaneObstacles,
     checkpoints,
     speedTrap,
-    boostPads,
     loopLength: loopLen,
     sfU,
+    setGantryLights,
     consumeChicaneHit() {
       if (!lastChicaneHit.active) return null;
       lastChicaneHit.active = false;
       return lastChicaneHit;
     },
     resolveChicaneCollisions,
-    updateBoostPadGlow(nowSec = performance.now() * 0.001) {
-      padMat.opacity = 0.78 + Math.sin(nowSec * 6.0) * 0.16;
-    },
-    checkBoostPadHit(veh, nowMs = performance.now(), catchUpExtraSec = 0, hud = null, sound = null) {
-      if (!veh || veh.type !== 'f1' || veh.destroyed) return null;
-      if (!veh._padCooldowns) veh._padCooldowns = new Float64Array(boostPads.length);
-      const px = veh.group.position.x;
-      const py = veh.group.position.y;
-      const pz = veh.group.position.z;
-      for (let i = 0; i < boostPads.length; i++) {
-        if (nowMs < veh._padCooldowns[i]) continue;
-        const bp = boostPads[i];
-        if (Math.abs(py - bp.y) > 2.4) continue;
-        if (Math.hypot(px - bp.x, pz - bp.z) <= bp.radius) {
-          veh._padCooldowns[i] = nowMs + 4000; // 4.0s per-pad cooldown per car
-          const baseDur = bp.isDare ? 3.2 : 2.6;
-          veh.padBoostTimer = Math.max(veh.padBoostTimer || 0, baseDur + catchUpExtraSec);
-          veh.boostMeter = Math.min(100, (veh.boostMeter || 0) + 35);
-          veh.fovKickTimer = Math.max(veh.fovKickTimer || 0, 0.35);
-          sound?.f1Audio?.triggerBoostWhoomp?.();
-          if (hud) {
-            hud.toast(bp.isDare
-              ? `🔥 DRS DARE ZONE (${bp.name})! +35% Nitro • 500 km/h Surge!`
-              : `⚡ BOOST PAD (${bp.name})! +35% Nitro`, 2100);
-          }
-          return bp;
-        }
-      }
-      return null;
-    },
     getGridPose(slotIndex = 0) {
       const row = Math.floor(slotIndex / 2);
       const isRight = slotIndex % 2 === 1;
@@ -1942,6 +2352,8 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
       lapState.active = false;
       lapState.sectorsHit = 0;
       lapState.sectorIdx = 0;
+      lapState.sectorStartMs = 0;
+      lapState.sectorColors = ['none', 'none', 'none', 'none'];
       lapState.offLoopTimer = 0;
       lapState.lastStartCrossMs = 0;
     },
@@ -1951,7 +2363,8 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
         if (lapState.active) lapState.active = false;
         return;
       }
-      const onLoop = querySegHeight(loopSegs, playerPos.x, playerPos.z, 15.0, loopGrid, _hintLoop) >= 0;
+      const loopY = querySegHeight(loopSegs, playerPos.x, playerPos.z, 15.0, loopGrid, _hintLoop);
+      const onLoop = loopY >= 0 && Math.abs(playerPos.y - loopY) <= 3.5;
       const driving = Boolean(vehicle && vehicle.type !== 'plane' && vehicle.type !== 'jet' && vehicle.type !== 'heli');
       const nowMs = performance.now();
 
@@ -1968,28 +2381,48 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
           }
         }
 
-        // Sector checkpoints
+        // Sector checkpoints + F1 Purple / Green / Yellow sector split evaluation
         const nextCp = checkpoints[lapState.sectorIdx];
         if (lapState.active && nextCp && Math.hypot(playerPos.x - nextCp.x, playerPos.z - nextCp.z) < nextCp.r) {
+          const sIdx = lapState.sectorIdx;
+          const splitMs = Math.round(nowMs - (lapState.sectorStartMs || lapState.lapStartMs));
+          lapState.sectorStartMs = nowMs;
+          const prevBest = bestSectorMs[sIdx];
+          if (!prevBest || splitMs < prevBest) {
+            bestSectorMs[sIdx] = splitMs;
+            lapState.sectorColors[sIdx] = !prevBest ? 'green' : 'purple';
+          } else {
+            lapState.sectorColors[sIdx] = 'yellow';
+          }
           lapState.sectorsHit++;
           lapState.sectorIdx = (lapState.sectorIdx + 1) % checkpoints.length;
           hud.toast(`🏁 Sector ${lapState.sectorsHit}/4 (${nextCp.name})`);
         }
 
         // Start/Finish Gantry at (520, -160)
-        const nearSF = Math.hypot(playerPos.x - 520, playerPos.z + 160) < 18;
+        const nearSF = Math.hypot(playerPos.x - 520, playerPos.z + 160) < 18 && Math.abs(playerPos.y - 6.2) < 3.5;
         if (nearSF && nowMs - lapState.lastStartCrossMs > 8000) {
           lapState.lastStartCrossMs = nowMs;
           if (!lapState.active) {
             lapState.active = true;
             lapState.lap = 1;
             lapState.lapStartMs = nowMs;
+            lapState.sectorStartMs = nowMs;
+            lapState.sectorColors = ['none', 'none', 'none', 'none'];
             lapState.sectorIdx = 0;
             lapState.sectorsHit = 0;
             lapState.topKmh = kmh;
             lapState.lastTrapKmh = 0;
             hud.toast('🏎️ F1 Lap 1 Started! Clockwise through 4 Tunnels!');
           } else if (lapState.sectorsHit >= 3) {
+            const finalSplitMs = Math.round(nowMs - (lapState.sectorStartMs || lapState.lapStartMs));
+            const prevS4 = bestSectorMs[3];
+            if (!prevS4 || finalSplitMs < prevS4) {
+              bestSectorMs[3] = finalSplitMs;
+              lapState.sectorColors[3] = !prevS4 ? 'green' : 'purple';
+            } else {
+              lapState.sectorColors[3] = 'yellow';
+            }
             const lapMs = Math.round(nowMs - lapState.lapStartMs);
             const isBest = !bestLapMs || lapMs < bestLapMs;
             if (isBest) {
@@ -2009,6 +2442,7 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
             }
             lapState.lap += 1;
             lapState.lapStartMs = nowMs;
+            lapState.sectorStartMs = nowMs;
             lapState.sectorIdx = 0;
             lapState.sectorsHit = 0;
             lapState.topKmh = kmh;
@@ -2022,15 +2456,79 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
         }
       }
 
+      const progress = (((findClosestLoopU(playerPos.x, playerPos.z) - sfU) % 1) + 1) % 1;
+      const elapsedMs = lapState.active ? Math.max(0, nowMs - lapState.lapStartMs) : 0;
+      let deltaMs = null;
+      if (lapState.active && bestLapMs > 0 && elapsedMs > 1200) {
+        const expectedMs = progress * bestLapMs;
+        deltaMs = Math.round(elapsedMs - expectedMs);
+      }
       hud.updateF1Hud?.(lapState.active ? {
         lap: lapState.lap,
         sector: `${Math.min(4, lapState.sectorsHit + 1)}/4`,
-        elapsedMs: nowMs - lapState.lapStartMs,
+        sectorColors: lapState.sectorColors,
+        elapsedMs,
         bestMs: bestLapMs,
+        deltaMs,
         topKmh: lapState.lastTrapKmh || lapState.topKmh,
         pos: vehicle?.f1LoopRank || 0,
         total: vehicle?.f1LoopCount || 0,
       } : null);
+    },
+    isOnKerbOrBreaker(x, z, y = 0) {
+      let onBreaker = false;
+      if (x >= chicaneMinX && x <= chicaneMaxX && z >= chicaneMinZ && z <= chicaneMaxZ) {
+        for (let i = 0; i < chicaneObstacles.length; i++) {
+          const ch = chicaneObstacles[i];
+          if (Math.abs(y - ch.cy) > 2.2) continue;
+          const dx = x - ch.cx;
+          const dz = z - ch.cz;
+          if (dx * dx + dz * dz < 14 * 14) {
+            onBreaker = true;
+            break;
+          }
+        }
+      }
+      let onKerb = false;
+      const grid = loopGrid;
+      if (x >= grid.minX - 12 && x <= grid.maxX + 12 && z >= grid.minZ - 12 && z <= grid.maxZ + 12) {
+        const cs = grid.cellSize;
+        const gx0 = Math.floor((x - 13) / cs);
+        const gx1 = Math.floor((x + 13) / cs);
+        const gz0 = Math.floor((z - 13) / cs);
+        const gz1 = Math.floor((z + 13) / cs);
+        const stamp = ++grid.stamp;
+        const seen = grid.seen;
+        let bestD = 99;
+        let bestH = -1;
+        for (let gx = gx0; gx <= gx1; gx++) {
+          for (let gz = gz0; gz <= gz1; gz++) {
+            const list = grid.buckets.get(`${gx},${gz}`);
+            if (!list) continue;
+            for (let b = 0; b < list.length; b++) {
+              const i = list[b];
+              if (seen[i] === stamp) continue;
+              seen[i] = stamp;
+              const s = loopSegs[i];
+              const vx = s.x1 - s.x0;
+              const vz = s.z1 - s.z0;
+              const lenSq = vx * vx + vz * vz;
+              const u = lenSq > 0.001 ? THREE.MathUtils.clamp(((x - s.x0) * vx + (z - s.z0) * vz) / lenSq, 0, 1) : 0;
+              const d = Math.hypot(x - (s.x0 + u * vx), z - (s.z0 + u * vz));
+              if (d < bestD) {
+                bestD = d;
+                bestH = s.y0 + u * (s.y1 - s.y0);
+              }
+            }
+          }
+        }
+        if (bestD >= 9.35 && bestD <= 11.45 && Math.abs(y - bestH) <= 2.2) {
+          onKerb = true;
+        }
+      }
+      _kerbProbe.onKerb = onKerb;
+      _kerbProbe.onBreaker = onBreaker;
+      return _kerbProbe;
     },
     getCorridorClearance(x, z) {
       let bestD = 999;
@@ -2082,12 +2580,57 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
       if (wy >= 0 && (wy < 2.5 || currentY >= wy - 3.2)) best = Math.max(best, wy);
       const ey = querySegHeight(eastConnSegs, x, z, 8.4, eastConnGrid, _hintEast);
       if (ey >= 0 && (ey < 2.5 || currentY >= ey - 3.2)) best = Math.max(best, ey);
+      for (let i = 0; i < junctionFilletTris.length; i++) {
+        const t = junctionFilletTris[i];
+        if (x < t.minX || x > t.maxX || z < t.minZ || z > t.maxZ) continue;
+        const v0x = t.cx - t.ax, v0z = t.cz - t.az;
+        const v1x = t.bx - t.ax, v1z = t.bz - t.az;
+        const v2x = x - t.ax, v2z = z - t.az;
+        const dot00 = v0x * v0x + v0z * v0z;
+        const dot01 = v0x * v1x + v0z * v1z;
+        const dot02 = v0x * v2x + v0z * v2z;
+        const dot11 = v1x * v1x + v1z * v1z;
+        const dot12 = v1x * v2x + v1z * v2z;
+        const denom = dot00 * dot11 - dot01 * dot01;
+        if (Math.abs(denom) < 1e-8) continue;
+        const inv = 1 / denom;
+        const u = (dot11 * dot02 - dot01 * dot12) * inv;
+        const v = (dot00 * dot12 - dot01 * dot02) * inv;
+        if (u >= -0.06 && v >= -0.06 && u + v <= 1.06) {
+          const uc = Math.min(1, Math.max(0, u));
+          const vc = Math.min(1, Math.max(0, v));
+          const wc = Math.max(0, 1 - uc - vc);
+          const sum = uc + vc + wc || 1;
+          const triY = (wc * t.ay + vc * t.by + uc * t.cy) / sum;
+          if (triY < 2.5 || currentY >= triY - 3.6) {
+            best = Math.max(best, triY);
+          }
+        }
+      }
       return best;
     },
     isOnF1Corridor(x, z, margin = 0) {
       if (querySegHeight(loopSegs, x, z, 11.0 + margin, loopGrid, _hintLoop) >= 0) return true;
       if (querySegHeight(westConnSegs, x, z, 8.0 + margin, westConnGrid, _hintWest) >= 0) return true;
       if (querySegHeight(eastConnSegs, x, z, 8.0 + margin, eastConnGrid, _hintEast) >= 0) return true;
+      for (let i = 0; i < junctionFilletTris.length; i++) {
+        const t = junctionFilletTris[i];
+        if (x < t.minX - margin || x > t.maxX + margin || z < t.minZ - margin || z > t.maxZ + margin) continue;
+        const v0x = t.cx - t.ax, v0z = t.cz - t.az;
+        const v1x = t.bx - t.ax, v1z = t.bz - t.az;
+        const v2x = x - t.ax, v2z = z - t.az;
+        const dot00 = v0x * v0x + v0z * v0z;
+        const dot01 = v0x * v1x + v0z * v1z;
+        const dot02 = v0x * v2x + v0z * v2z;
+        const dot11 = v1x * v1x + v1z * v1z;
+        const dot12 = v1x * v2x + v1z * v2z;
+        const denom = dot00 * dot11 - dot01 * dot01;
+        if (Math.abs(denom) < 1e-8) continue;
+        const inv = 1 / denom;
+        const u = (dot11 * dot02 - dot01 * dot12) * inv;
+        const v = (dot00 * dot12 - dot01 * dot02) * inv;
+        if (u >= -0.06 && v >= -0.06 && u + v <= 1.06) return true;
+      }
       return false;
     },
     isInsideTunnel(x, z) {
@@ -2147,8 +2690,13 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
           }
         }
         if (bestIdx >= 0 && y >= bestH - 1.2 && y <= bestH + 2.8) {
-          if (isInJunctionCutout(bestCx, bestCz)) return;
-          if (!isLoop && (bestIdx < 4 || bestIdx > segs.length - 5)) return;
+          if (isInJunctionCutout(bestCx, bestCz)) {
+            // Keep outer cliff guardrail protected at West/East mouths while leaving connector side 100% open
+            const isOuterCliffWest = isLoop && bestCx < -630 && pos.x < -636;
+            const isOuterCliffEast = isLoop && bestCx > 515 && pos.x > 521;
+            if (!isOuterCliffWest && !isOuterCliffEast) return;
+          }
+          if (!isLoop && (bestIdx < 4 || bestIdx >= Math.floor(0.72 * (segs.length)))) return;
           const maxInside = hw - Math.max(1.25, radius * 0.75);
           if (bestD > maxInside && bestD > 0.001) {
             const pull = maxInside / bestD;

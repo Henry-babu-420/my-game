@@ -1899,7 +1899,7 @@ export class SoundEngine {
     if (typeof Audio === 'undefined') return null;
     if (!this.ramBhajanAudio) {
       this.ramBhajanAudio = new Audio('./audio/ram_bhajan.mp3');
-      this.ramBhajanAudio.preload = 'none';
+      this.ramBhajanAudio.preload = 'metadata';
       this.ramBhajanAudio.loop = true;
     }
     return this.ramBhajanAudio;

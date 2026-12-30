@@ -237,22 +237,31 @@ export class LightingEngine {
 
   _getTargetPixelRatio() {
     const raw = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1;
-    if (this.graphicsPreset === 'low') return 1.0;
+    if (this.graphicsPreset === 'low') return Math.min(raw, 0.9);
     if (this.graphicsPreset === 'high') return Math.min(raw, this._dprFastClamp ? 1.25 : 1.5);
-    const cap = (this._dprFastClamp || this._lowFpsFallback) ? 1.0 : 1.25;
-    return Math.min(raw, cap);
+    return Math.min(raw, 1.0);
+  }
+
+  _getBloomScale() {
+    return this.graphicsPreset === 'high' ? 0.5 : 0.35;
   }
 
   setGraphicsPreset(preset) {
     const p = (preset === 'low' || preset === 'high') ? preset : 'med';
     this.graphicsPreset = p;
     this._lowFpsFallback = (p === 'low');
+    if (this.sky) {
+      this.sky.disablePointLights = (p === 'low');
+      this.sky.maxPointLights = p === 'high' ? 2 : p === 'med' ? 1 : 0;
+      this.sky.waterQuality = p === 'low' ? 0.0 : p === 'high' ? 1.0 : 0.5;
+    }
     this.setGraphicsMode(p === 'low' ? 'smooth' : 'unified');
     this.configureSoftSunShadows();
     this._applyPixelRatioIfChanged();
     if (this.renderer?.shadowMap) {
-      this.renderer.shadowMap.autoUpdate = (p === 'high');
-      this.renderer.shadowMap.needsUpdate = true;
+      this.renderer.shadowMap.enabled = (p !== 'low');
+      this.renderer.shadowMap.autoUpdate = false;
+      this.renderer.shadowMap.needsUpdate = (p !== 'low');
     }
     return this.graphicsPreset;
   }
@@ -271,7 +280,11 @@ export class LightingEngine {
       this.composer.setSize(w, h);
     }
     if (this.bloomPass) {
-      this.bloomPass.resolution.set(Math.max(256, Math.floor(w * 0.5)), Math.max(144, Math.floor(h * 0.5)));
+      const s = this._getBloomScale();
+      const bw = Math.max(192, Math.floor(w * s));
+      const bh = Math.max(108, Math.floor(h * s));
+      this.bloomPass.resolution.set(bw, bh);
+      if (typeof this.bloomPass.setSize === 'function') this.bloomPass.setSize(bw, bh);
     }
     if (this.fxaaPass) {
       this.fxaaPass.material.uniforms.resolution.value.set(1 / (w * dpr), 1 / (h * dpr));
@@ -283,10 +296,10 @@ export class LightingEngine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = this.graphicsPreset !== 'low';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.shadowMap.autoUpdate = this.graphicsPreset === 'high';
-    this.renderer.shadowMap.needsUpdate = true;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = this.graphicsPreset !== 'low';
     this._activeDpr = this._getTargetPixelRatio();
     this.renderer.setPixelRatio(this._activeDpr);
   }
@@ -294,12 +307,16 @@ export class LightingEngine {
   configureSoftSunShadows() {
     const sun = this.sky.sunLight;
     if (!sun) return;
-    sun.castShadow = true;
-    const targetRes = this.graphicsPreset === 'low'
-      ? 512
-      : this.graphicsPreset === 'high'
-        ? 1536
-        : 1024;
+    const lowMode = this.graphicsPreset === 'low';
+    sun.castShadow = !lowMode;
+    if (this.renderer?.shadowMap) {
+      this.renderer.shadowMap.enabled = !lowMode;
+      this.renderer.shadowMap.autoUpdate = false;
+    }
+    if (lowMode) return;
+    sun.shadow.camera.near = 16;
+    sun.shadow.camera.far = this.graphicsPreset === 'high' ? 200 : 175;
+    const targetRes = this.graphicsPreset === 'high' ? 1280 : 768;
     if (sun.shadow.mapSize.x !== targetRes || sun.shadow.mapSize.y !== targetRes) {
       sun.shadow.mapSize.set(targetRes, targetRes);
       if (sun.shadow.map) {
@@ -307,9 +324,7 @@ export class LightingEngine {
         sun.shadow.map = null;
       }
     }
-    sun.shadow.camera.near = 16;
-    sun.shadow.camera.far = this.graphicsPreset === 'low' ? 190 : 220;
-    const d = this.graphicsPreset === 'low' ? 56 : this.graphicsPreset === 'high' ? 84 : 70;
+    const d = this.graphicsPreset === 'high' ? 68 : 48;
     if (sun.shadow.camera.right !== d) {
       sun.shadow.camera.left = -d;
       sun.shadow.camera.right = d;
@@ -319,9 +334,8 @@ export class LightingEngine {
     }
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.055;
-    sun.shadow.radius = this.graphicsPreset === 'low' ? 1.0 : 1.5;
+    sun.shadow.radius = this.graphicsPreset === 'high' ? 1.5 : 1.15;
     if (this.renderer?.shadowMap) {
-      this.renderer.shadowMap.autoUpdate = this.graphicsPreset === 'high';
       this.renderer.shadowMap.needsUpdate = true;
     }
   }
@@ -379,8 +393,9 @@ export class LightingEngine {
     this.composer.addPass(mainRenderPass);
 
     // Unified fast Half-Res Selective HDR Bloom (threshold >= 0.90 isolates emissive lamps/neon/diyas/lasers only)
-    const bw = Math.max(256, Math.floor(w * 0.5));
-    const bh = Math.max(144, Math.floor(h * 0.5));
+    const bs = this._getBloomScale();
+    const bw = Math.max(192, Math.floor(w * bs));
+    const bh = Math.max(108, Math.floor(h * bs));
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(bw, bh), 0.18, 0.36, 1.65);
     this.bloomPass.highPassUniforms.smoothWidth.value = 0.24;
     this.bloomPass.materialHighPassFilter.fragmentShader = /* glsl */`
@@ -460,8 +475,9 @@ export class LightingEngine {
       this.composer.setSize(width, height);
     }
     if (this.bloomPass) {
-      const bw = Math.max(256, Math.floor(width * 0.5));
-      const bh = Math.max(144, Math.floor(height * 0.5));
+      const bs = this._getBloomScale();
+      const bw = Math.max(192, Math.floor(width * bs));
+      const bh = Math.max(108, Math.floor(height * bs));
       this.bloomPass.resolution.set(bw, bh);
       if (typeof this.bloomPass.setSize === 'function') this.bloomPass.setSize(bw, bh);
     }
@@ -481,6 +497,25 @@ export class LightingEngine {
       programs: this.renderer.info.programs?.length || 0,
       geometries: this.renderer.info.memory.geometries,
       textures: this.renderer.info.memory.textures,
+    };
+  }
+
+  getPerfStats() {
+    const s = this.getSceneRenderStats();
+    let lights = 0;
+    this.scene?.traverse((o) => {
+      if (o.isLight && o.visible && o.intensity > 0) lights++;
+    });
+    return {
+      calls: s.calls,
+      triangles: s.triangles,
+      geometries: s.geometries,
+      textures: s.textures,
+      lights,
+      shadowAutoUpdate: Boolean(this.renderer?.shadowMap?.autoUpdate),
+      pixelRatio: Number((this._activeDpr || 1).toFixed(2)),
+      preset: this.graphicsPreset || 'med',
+      composerActive: Boolean(this.graphicsMode !== 'smooth' && this.composer),
     };
   }
 
@@ -509,8 +544,10 @@ export class LightingEngine {
     };
   }
 
-  _syncPostFXForLighting(isNight, underwater = false) {
+  _syncPostFXForLighting(isNight, underwater = false, insideClub = false) {
     if (this.bloomPass) {
+      const wantBloom = this.graphicsMode !== 'smooth' && !this._autoDegradedBloom && (this.graphicsPreset === 'high' || isNight || insideClub);
+      this.bloomPass.enabled = wantBloom;
       this.bloomPass.threshold = underwater ? 1.95 : isNight ? 1.18 : 1.65;
       this.bloomPass.strength = underwater ? 0.12 : isNight ? 0.42 : 0.18;
       this.bloomPass.radius = isNight ? 0.42 : 0.34;
@@ -563,6 +600,9 @@ export class LightingEngine {
       }
     }
 
+    const insideClub = Boolean(
+      playerPos && playerPos.x >= -274 && playerPos.x <= -210 && playerPos.z >= 162 && playerPos.z <= 230 && playerPos.y < 9.5
+    );
     const isNight = this.sky.isNight();
     if (this.hdriDayTex && this.hdriNightTex) {
       if (this.lastHDRINight !== isNight) {
@@ -571,14 +611,11 @@ export class LightingEngine {
       }
       this.scene.environmentIntensity = underwater ? 0.42 : isNight ? 0.56 : 0.88;
     }
-    this._syncPostFXForLighting(isNight, underwater);
+    this._syncPostFXForLighting(isNight, underwater, insideClub);
 
     if (this.renderer) {
       this.renderer.toneMappingExposure = underwater ? 0.90 : isNight ? 1.18 : 1.08;
       if (this.renderer.shadowMap) {
-        const insideClub = Boolean(
-          playerPos && playerPos.x >= -274 && playerPos.x <= -210 && playerPos.z >= 162 && playerPos.z <= 230 && playerPos.y < 9.5
-        );
         const sunActive = (this.sky?.sunLight?.intensity ?? 1) > 0.02;
         if (dt > 0 && dt < 0.25) {
           this._perfFrameAccum += dt;
@@ -594,24 +631,24 @@ export class LightingEngine {
             }
           }
         }
+        const lowMode = this.graphicsPreset === 'low';
         const sun = this.sky?.sunLight;
         if (sun) {
-          sun.castShadow = !insideClub && sunActive;
+          sun.castShadow = !lowMode && !insideClub && sunActive;
         }
+        this.renderer.shadowMap.enabled = !lowMode && !insideClub;
+        this.renderer.shadowMap.autoUpdate = false;
         const nightState = this.sky?.isNight?.() ? 1 : 0;
         const stateChanged = (this._wasInsideClub && !insideClub) || (nightState !== this._lastSunState);
         this._lastSunState = nightState;
         this._wasInsideClub = insideClub;
 
-        if (this.graphicsPreset === 'high') {
-          this.renderer.shadowMap.autoUpdate = true;
-        } else {
-          this.renderer.shadowMap.autoUpdate = false;
+        if (!lowMode && !insideClub) {
           this._shadowFrame += 1;
-          const interval = this.graphicsPreset === 'low' ? 3 : 2;
-          const moveThreshSq = this.graphicsPreset === 'low' ? 6.25 : 2.25;
+          const moveThreshSq = this.graphicsPreset === 'high' ? 1.5 : 2.25;
           const movedSq = playerPos ? this._lastShadowPos.distanceToSquared(playerPos) : 0;
-          if (stateChanged || (this._shadowFrame % interval === 0) || movedSq >= moveThreshSq) {
+          const animPulse = movingFast && (this._shadowFrame % (this.graphicsPreset === 'high' ? 2 : 3) === 0);
+          if (stateChanged || movedSq >= moveThreshSq || animPulse) {
             if (playerPos) this._lastShadowPos.copy(playerPos);
             this.renderer.shadowMap.needsUpdate = true;
           }

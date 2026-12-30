@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createAtlasSignMesh, createDynamicSignTexture, updateDynamicSignTexture } from './Textures.js';
-import { applyWorldBoxUVs, mergeStaticSubtree } from './PBRMaps.js';
+import { applyWorldBoxUVs, mergeStaticSubtree, bakePlainColorMaterials, freezeStaticMatrices } from './PBRMaps.js';
 import { CharacterRig } from '../entities/CharacterRig.js';
 import { attachAquaWorldWaterShader, createSharedWaterUniforms } from './WaterShader.js';
 
@@ -888,6 +888,7 @@ export function buildWaterPark(map) {
   const wavePaddles = [];
   const caissonPlumes = [];
   const plumeMat = new THREE.MeshStandardMaterial({ color: 0xe6fbff, emissive: 0xbae6fd, emissiveIntensity: 0.35, transparent: true, opacity: 0.62, depthWrite: false, roughness: 0.2 });
+  plumeMat.userData.dynamic = true;
   for (let b = 0; b < 4; b++) {
     const bx = 196.5 + b * 8.3;
     pushBox(5.8, 2.0, 0.6, 0x0f172a, bx, 0.2, 246.95);
@@ -942,6 +943,7 @@ export function buildWaterPark(map) {
     opacity: 0.64,
     depthWrite: false,
   });
+  swashMat.userData.dynamic = true;
   const swashMesh = new THREE.Mesh(swashGeo, swashMat);
   swashMesh.position.set(wx(wpCx), 0.07, wz(198.4));
   swashMesh.userData.noSSAO = true;
@@ -1251,7 +1253,7 @@ export function buildWaterPark(map) {
       opacity: sd.enclosed ? 0.88 : 1.0,
       side: THREE.DoubleSide,
     });
-    chuteMat.customProgramCacheKey = () => `wet-fiberglass-${sd.enclosed ? 'tube' : 'open'}`;
+    chuteMat.customProgramCacheKey = () => 'wet-fiberglass';
     chuteMat.onBeforeCompile = (shader) => {
       shader.uniforms.uWaterTime = waterShaderUniforms.uWaterTime;
       shader.vertexShader = shader.vertexShader
@@ -1279,7 +1281,7 @@ export function buildWaterPark(map) {
         );
     };
     const troughMesh = new THREE.Mesh(troughGeo, chuteMat);
-    troughMesh.castShadow = true;
+    troughMesh.castShadow = false;
     troughMesh.receiveShadow = true;
     root.add(troughMesh);
 
@@ -1720,6 +1722,8 @@ export function buildWaterPark(map) {
   dumpDeluge.position.set(wx(fCx), 3.7, wz(fCz + 1.2));
   dumpDeluge.visible = false;
   const dumpRippleMat = new THREE.MeshStandardMaterial({ color: 0xf0fdff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+  dumpDelugeMat.userData.dynamic = true;
+  dumpRippleMat.userData.dynamic = true;
   const dumpRipple = new THREE.Mesh(new THREE.RingGeometry(1.2, 2.5, 24), dumpRippleMat);
   dumpRipple.rotation.x = -Math.PI / 2;
   dumpRipple.position.set(wx(fCx), 0.06, wz(fCz + 1.2));
@@ -1745,6 +1749,7 @@ export function buildWaterPark(map) {
   rdInnerGrate.rotation.x = Math.PI / 2;
   rdInnerGrate.position.set(wx(rdCx), 0.165, wz(rdCz));
   const rdRingMat = new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x06b6d4, emissiveIntensity: 1.8, roughness: 0.18 });
+  rdRingMat.userData.dynamic = true;
   const rdRing = new THREE.Mesh(new THREE.TorusGeometry(rdRadius - 0.14, 0.095, 8, 40), rdRingMat);
   rdRing.rotation.x = Math.PI / 2;
   rdRing.position.set(wx(rdCx), 0.17, wz(rdCz));
@@ -1861,7 +1866,7 @@ export function buildWaterPark(map) {
   const rdSplashCount = 36;
   const rdSplashGeo = new THREE.RingGeometry(0.10, 0.18, 12);
   rdSplashGeo.rotateX(-Math.PI / 2);
-  const rdSplashInst = new THREE.InstancedMesh(rdSplashGeo, new THREE.MeshStandardMaterial({ color: 0xe0f2fe, emissive: 0x38bdf8, emissiveIntensity: 0.6, transparent: true, opacity: 0.65, side: THREE.DoubleSide }), rdSplashCount);
+  const rdSplashInst = new THREE.InstancedMesh(rdSplashGeo, new THREE.MeshStandardMaterial({ color: 0xe0f2fe, emissive: 0x38bdf8, emissiveIntensity: 0.6, transparent: true, opacity: 0.65, depthWrite: false }), rdSplashCount);
   const rdSplashes = [];
   for (let i = 0; i < rdSplashCount; i++) {
     const a = (i * 2.39996);
@@ -2217,7 +2222,21 @@ export function buildWaterPark(map) {
     ...swimmers.map((s) => s.group),
     ...ripplePool.map((r) => r.mesh),
   ]);
+  bakePlainColorMaterials(root, wpExclude);
   mergeStaticSubtree(root, wpExclude);
+  for (const dynObj of wpExclude) {
+    if (dynObj?.userData) dynObj.userData.dynamicMatrix = true;
+  }
+  for (const sw of swimmers) {
+    if (sw?.group?.userData) sw.group.userData.dynamicTree = true;
+  }
+  for (const sc of surfCrests) {
+    if (sc?.mesh?.material?.userData) sc.mesh.material.userData.dynamic = true;
+  }
+  for (const rp of ripplePool) {
+    if (rp?.mat?.userData) rp.mat.userData.dynamic = true;
+  }
+  freezeStaticMatrices(root, wpExclude);
 
   let bucketPhase = 0;
   let lastDumpCycle = -1;
@@ -2529,11 +2548,12 @@ export function buildWaterPark(map) {
         }
       }
 
-      if (edgeDist < 165) {
+      if (showWaterPark) {
         const waveCycle = 0.55 + 0.45 * Math.sin(t * 0.45);
         waveSurfAudio = waveCycle;
         waveMeshUpdateAccum += dt;
-        if (waveMeshUpdateAccum >= 0.032) {
+        const waveStep = edgeDist > 55 ? 0.064 : 0.032;
+        if (waveMeshUpdateAccum >= waveStep) {
           waveMeshUpdateAccum = 0;
           const posAttr = waveMesh.geometry.attributes.position;
           const colAttr = waveMesh.geometry.attributes.color;

@@ -28,7 +28,11 @@ export class F1RaceManager {
     this.game = game;
     this.state = F1_RACE_STATES.IDLE;
     this.raceId = null;
+    this.raceEpoch = 0;
     this._raceSeq = 0;
+    this._dismissedRaceIds = new Set();
+    this._activeRaceVehicleIds = [];
+    this._pendingRaceTimers = new Set();
     this.laps = 2;
 
     this.hostName = '';
@@ -134,6 +138,10 @@ export class F1RaceManager {
   }
 
   notifyLocalExitedVehicle() {
+    if (this.state === F1_RACE_STATES.RESULTS || (this.state === F1_RACE_STATES.FINISH_FREEZE && this.syncedNowMs() >= this.freezeUntilHostMs)) {
+      this.chooseFreeDrive();
+      return;
+    }
     if (this.state !== F1_RACE_STATES.RACING) return;
     const me = this._getLocalRacer();
     if (!me || !me.active || me.finished) return;
@@ -183,21 +191,121 @@ export class F1RaceManager {
     osc.stop(now + dur + 0.02);
   }
 
-  _playCountdownTone(stage) {
-    // stage: 3, 2, 1, 0(GO!)
-    if (stage === 3) this._playBeep(440, 0.18, 'triangle', 0.26);
-    else if (stage === 2) this._playBeep(480, 0.18, 'triangle', 0.26);
-    else if (stage === 1) this._playBeep(523.25, 0.20, 'triangle', 0.28);
-    else if (stage === 0) {
-      this._playBeep(880, 0.26, 'sine', 0.30);
-      setTimeout(() => this._playBeep(1174.66, 0.32, 'sine', 0.28), 85);
+  _scheduleTimeout(fn, ms) {
+    const id = setTimeout(() => {
+      this._pendingRaceTimers.delete(id);
+      fn();
+    }, ms);
+    this._pendingRaceTimers.add(id);
+    return id;
+  }
+
+  _clearPendingTimers() {
+    for (const id of this._pendingRaceTimers) clearTimeout(id);
+    this._pendingRaceTimers.clear();
+  }
+
+  applyTrackVehicleClearance(activeIds = []) {
+    const g = this.game;
+    const vehicles = g?.vehicles;
+    if (!vehicles) return;
+    const f1Loop = g.map?.f1Loop;
+    const activeSet = new Set((activeIds || []).filter((x) => typeof x === 'number' && x >= 0));
+    this._activeRaceVehicleIds = [...activeSet];
+
+    for (let i = 0; i < vehicles.length; i++) {
+      const v = vehicles[i];
+      if (!v) continue;
+      if (activeSet.has(i)) {
+        v._hiddenForRace = false;
+        if (v.group) v.group.visible = true;
+        continue;
+      }
+      if (v === g.player?.vehicle || v.driver || v.remoteControlled) continue;
+      const onTrack = v.type === 'f1' || Boolean(f1Loop?.isOnF1Corridor?.(v.group.position.x, v.group.position.z, 8));
+      if (!onTrack) continue;
+
+      if (!v._savedRaceHideState) {
+        v._savedRaceHideState = {
+          x: v.group.position.x,
+          y: v.group.position.y,
+          z: v.group.position.z,
+          yaw: v.group.rotation.y,
+          hp: v.hp,
+        };
+      }
+      v._hiddenForRace = true;
+      v.group.visible = false;
+      v.speed = 0;
+      v.longVel = 0;
+      v._settledIdle = true;
+    }
+  }
+
+  _restoreRaceHiddenVehicles() {
+    const g = this.game;
+    const vehicles = g?.vehicles;
+    if (!vehicles) return;
+    for (let i = 0; i < vehicles.length; i++) {
+      const v = vehicles[i];
+      if (!v || !v._hiddenForRace) continue;
+      const s = v._savedRaceHideState;
+      if (s) {
+        let rx = s.x;
+        let ry = s.y;
+        let rz = s.z;
+        const fx = Math.sin(s.yaw || 0);
+        const fz = Math.cos(s.yaw || 0);
+        for (let attempt = 0; attempt < 5; attempt++) {
+          let blocked = g.player?.pos && Math.hypot(g.player.pos.x - rx, g.player.pos.z - rz) < 4.2;
+          if (!blocked) {
+            for (let j = 0; j < vehicles.length; j++) {
+              if (j === i) continue;
+              const o = vehicles[j];
+              if (!o || o._hiddenForRace) continue;
+              if (Math.hypot(o.group.position.x - rx, o.group.position.z - rz) < 4.4) {
+                blocked = true;
+                break;
+              }
+            }
+          }
+          if (!blocked) break;
+          rx -= fx * 5.2;
+          rz -= fz * 5.2;
+        }
+        v.group.position.set(rx, ry, rz);
+        v.group.rotation.set(0, s.yaw || 0, 0);
+      }
+      v.speed = 0;
+      v.longVel = 0;
+      v._settledIdle = false;
+      v._hiddenForRace = false;
+      v._savedRaceHideState = null;
+      if (v.group) v.group.visible = true;
+    }
+    this._activeRaceVehicleIds = [];
+  }
+
+  _playCountdownTone(lightStep) {
+    // 5 sequential FIA starting red-light beeps (1..5) + Lights Out / GO chord (0)
+    const f1Audio = this.game?.sound?.f1Audio;
+    if (f1Audio?.ctx && f1Audio.playStartLightBeep) {
+      f1Audio.playStartLightBeep(lightStep, lightStep === 0);
+      return;
+    }
+    if (lightStep >= 1 && lightStep <= 5) {
+      const freq = 420 + (lightStep - 1) * 38;
+      this._playBeep(freq, 0.15, 'triangle', 0.25);
+    } else if (lightStep === 0) {
+      this._playBeep(880, 0.24, 'sine', 0.28);
+      this._scheduleTimeout(() => this._playBeep(1174.66, 0.30, 'sine', 0.26), 85);
     }
   }
 
   _playFinishChime() {
     this._playBeep(587.33, 0.14, 'triangle', 0.25);
-    setTimeout(() => this._playBeep(783.99, 0.16, 'triangle', 0.26), 95);
-    setTimeout(() => this._playBeep(1046.5, 0.34, 'sine', 0.28), 190);
+    this._scheduleTimeout(() => this._playBeep(783.99, 0.16, 'triangle', 0.26), 95);
+    this._scheduleTimeout(() => this._playBeep(1046.5, 0.34, 'sine', 0.28), 190);
   }
 
   _getAllConnectedParticipants() {
@@ -288,6 +396,7 @@ export class F1RaceManager {
     if (!this.isHost()) return;
     const g = this.game;
     this._raceSeq += 1;
+    this.raceEpoch += 1;
     this.raceId = `f1r_${Date.now().toString(36)}_${this._raceSeq}`;
     this.state = F1_RACE_STATES.INVITING;
     this.laps = 2;
@@ -333,6 +442,7 @@ export class F1RaceManager {
     this._sendReliable({
       type: 'f1_race_invite',
       raceId: this.raceId,
+      raceEpoch: this.raceEpoch,
       hostSlot: g.mp.localSlot ?? 0,
       hostName: this.hostName,
       hostNowMs: nowHost,
@@ -498,14 +608,17 @@ export class F1RaceManager {
 
     const nowHost = this.syncedNowMs();
     const raceStartAtHostMs = nowHost + COUNTDOWN_TOTAL_MS;
+    const activeRaceVehicleIds = [...new Set(assignments.map((a) => a.carIdx))];
 
     const payload = {
       type: 'f1_race_grid',
       raceId: this.raceId,
+      raceEpoch: this.raceEpoch,
       laps: this.laps,
       hostNowMs: nowHost,
       raceStartAtHostMs,
       totalRacers: assignments.length,
+      activeRaceVehicleIds,
       assignments,
     };
 
@@ -561,6 +674,10 @@ export class F1RaceManager {
     }
 
     this.raceId = data.raceId;
+    if (typeof data.raceEpoch === 'number') {
+      this.raceEpoch = Math.max(this.raceEpoch, data.raceEpoch);
+    }
+    this._dismissedRaceIds.delete(this.raceId);
     this.laps = data.laps || 2;
     this.state = F1_RACE_STATES.GRID_COUNTDOWN;
     this.raceStartAtHostMs = data.raceStartAtHostMs;
@@ -590,14 +707,20 @@ export class F1RaceManager {
     }));
 
     const amParticipant = this.racers.some((r) => r.key === myKey || r.slot === mySlot);
+    const activeVehIds = Array.isArray(data.activeRaceVehicleIds)
+      ? data.activeRaceVehicleIds
+      : assignments.map((a) => a.carIdx);
     if (!amParticipant) {
-      // Spectators stay free roaming cleanly
+      // Spectators stay free roaming cleanly while unused race/track vehicles stay clear
       g.hud?.hideF1InviteModal?.();
+      g.hud?.hideF1ResultsModal?.();
+      this.applyTrackVehicleClearance(activeVehIds);
       return;
     }
 
     this._clearLocalForGrid();
     g.map?.f1Loop?.resetSoloLapState?.();
+    this._restoreRaceHiddenVehicles();
 
     // Position every assigned F1 car cleanly onto the grid
     for (const r of this.racers) {
@@ -632,6 +755,7 @@ export class F1RaceManager {
       }
     }
 
+    this.applyTrackVehicleClearance(activeVehIds);
     g.updateCamera?.(1.0);
     g.hud?.updateVehicleHUD?.(g.player.vehicle);
     g.hud?.setF1RaceButtonVisible?.(false);
@@ -660,6 +784,15 @@ export class F1RaceManager {
     const elapsedMs = this.state === F1_RACE_STATES.RACING
       ? Math.max(0, this.syncedNowMs() - this.raceStartAtHostMs)
       : 0;
+    let gapSec = 0;
+    if (sorted.length >= 2 && me && myIdx > 0) {
+      const lead = sorted[0];
+      const leadTotal = (lead.lap - 1) + ((lead.nextCpIdx * 0.20) + Math.min(0.19, (lead.progressPct || 0) * 0.20));
+      const meTotal = (me.lap - 1) + ((me.nextCpIdx * 0.20) + Math.min(0.19, (me.progressPct || 0) * 0.20));
+      const lapLen = this.game?.map?.f1Loop?.loopLength || 2800;
+      const distMeters = Math.max(0, (leadTotal - meTotal) * lapLen);
+      gapSec = Number((distMeters / 72).toFixed(2));
+    }
     return {
       state: this.state,
       pos: myIdx >= 0 ? myIdx + 1 : 1,
@@ -668,6 +801,7 @@ export class F1RaceManager {
       laps: this.laps,
       sector: me ? `${Math.min(4, me.nextCpIdx + 1)}/4` : '1/4',
       elapsedMs,
+      gapSec,
       wrecked: this._localWreckUntilHostMs > this.syncedNowMs(),
       rows: sorted.slice(0, 5).map((r, idx) => ({
         rank: idx + 1,
@@ -779,6 +913,7 @@ export class F1RaceManager {
     const payload = {
       type: 'f1_race_finish',
       raceId: this.raceId,
+      raceEpoch: this.raceEpoch,
       finishAtHostMs: finishNow,
       freezeUntilHostMs: finishNow + FINISH_FREEZE_MS,
       standings,
@@ -788,6 +923,8 @@ export class F1RaceManager {
   }
 
   _enterFinishFreeze(data) {
+    if (data?.raceId && this._dismissedRaceIds.has(data.raceId)) return;
+    if (typeof data?.raceEpoch === 'number' && data.raceEpoch < this.raceEpoch) return;
     if (this.state === F1_RACE_STATES.FINISH_FREEZE || this.state === F1_RACE_STATES.RESULTS) return;
     this.state = F1_RACE_STATES.FINISH_FREEZE;
     this.finishAtHostMs = data.finishAtHostMs || this.syncedNowMs();
@@ -825,19 +962,50 @@ export class F1RaceManager {
     });
   }
 
-  chooseFreeDrive() {
-    if (this.state !== F1_RACE_STATES.RESULTS) return;
-    this._sendReliable({ type: 'f1_race_free_drive', raceId: this.raceId, key: this.getLocalKey() });
+  dismissResultsToFreeDrive() {
+    if (this.state !== F1_RACE_STATES.RESULTS && this.state !== F1_RACE_STATES.FINISH_FREEZE) return false;
+    this.chooseFreeDrive(true);
+    return true;
+  }
+
+  chooseFreeDrive(forceDismiss = false) {
+    const unlocked = this.state === F1_RACE_STATES.RESULTS
+      || (this.state === F1_RACE_STATES.FINISH_FREEZE && (forceDismiss || this.syncedNowMs() >= this.freezeUntilHostMs));
+    if (!unlocked) {
+      this.game?.hud?.hideF1ResultsModal?.();
+      return;
+    }
+    const rid = this.raceId;
+    if (rid) this._dismissedRaceIds.add(rid);
+    this.raceEpoch += 1;
+    this._clearPendingTimers();
+    this._sendReliable({
+      type: 'f1_race_free_drive',
+      raceId: rid,
+      raceEpoch: this.raceEpoch,
+      hostEnded: this.isHost(),
+      key: this.getLocalKey(),
+    });
     this.resetToIdle({ silent: true });
     this.game?.hud?.toast('🚗 Free Drive resumed — maze se chandil ghoomein!', 2400);
   }
 
   chooseRaceAgain() {
-    if (this.state !== F1_RACE_STATES.RESULTS) return;
+    const unlocked = this.state === F1_RACE_STATES.RESULTS
+      || (this.state === F1_RACE_STATES.FINISH_FREEZE && this.syncedNowMs() >= this.freezeUntilHostMs);
+    if (!unlocked) return;
     this._unlockAudio();
+    this._clearPendingTimers();
     const myKey = this.getLocalKey();
+    const rid = this.raceId;
     this.rematchReadySet.add(myKey);
-    this._sendReliable({ type: 'f1_race_rematch_ready', raceId: this.raceId, key: myKey, name: this.game?.getPlayerDisplayName?.() });
+    this._sendReliable({
+      type: 'f1_race_rematch_ready',
+      raceId: rid,
+      raceEpoch: this.raceEpoch,
+      key: myKey,
+      name: this.game?.getPlayerDisplayName?.(),
+    });
 
     if (this.isHost()) {
       const carPrefs = new Map();
@@ -856,12 +1024,15 @@ export class F1RaceManager {
           });
         }
       }
+      if (rid) this._dismissedRaceIds.add(rid);
       this.game?.hud?.hideF1ResultsModal?.();
+      this._restoreRaceHiddenVehicles();
 
       // If everyone still connected (and not on Free Drive) already clicked Race Karo and >= 2 ready -> launch straight to Grid!
       const waitingOthers = connected.filter((p) => p.key !== 'host' && !this.rematchReadySet.has(p.key) && !this.freeDriveSet.has(p.key));
       if (preAccepted.length >= 2 && waitingOthers.length === 0) {
         this._raceSeq += 1;
+        this.raceEpoch += 1;
         this.raceId = `f1r_${Date.now().toString(36)}_${this._raceSeq}`;
         this.acceptedMap.clear();
         for (const a of preAccepted) this.acceptedMap.set(a.key, a);
@@ -878,8 +1049,12 @@ export class F1RaceManager {
 
   _refreshResultsOverlay() {
     if (this.state !== F1_RACE_STATES.FINISH_FREEZE && this.state !== F1_RACE_STATES.RESULTS) return;
+    if (this.raceId && this._dismissedRaceIds.has(this.raceId)) return;
     const myKey = this.getLocalKey();
     const lockMsLeft = Math.max(0, this.freezeUntilHostMs - this.syncedNowMs());
+    if (this.state === F1_RACE_STATES.FINISH_FREEZE && lockMsLeft <= 0) {
+      this.state = F1_RACE_STATES.RESULTS;
+    }
     this.game?.hud?.showF1ResultsModal?.({
       standings: this.standings,
       localKey: myKey,
@@ -970,26 +1145,29 @@ export class F1RaceManager {
       const nowHost = this.syncedNowMs();
       const effectiveRem = this.raceStartAtHostMs - nowHost;
 
-      let stage = 0;
-      if (effectiveRem > 2800) stage = 3;
-      else if (effectiveRem > 1850) stage = 2;
-      else if (effectiveRem > 0) stage = 1;
-      else stage = 0;
+      let lightStep = 0;
+      if (effectiveRem > 3040) lightStep = 1;
+      else if (effectiveRem > 2280) lightStep = 2;
+      else if (effectiveRem > 1520) lightStep = 3;
+      else if (effectiveRem > 760) lightStep = 4;
+      else if (effectiveRem > 0) lightStep = 5;
+      else lightStep = 0;
 
-      if (stage !== this._lastCountdownStage) {
-        this._lastCountdownStage = stage;
-        this._playCountdownTone(stage);
+      if (lightStep !== this._lastCountdownStage) {
+        this._lastCountdownStage = lightStep;
+        this._playCountdownTone(lightStep);
       }
 
       if (effectiveRem <= 0) {
         this.state = F1_RACE_STATES.RACING;
         this.goHideAtHostMs = nowHost + 750;
         g.hud?.showF1Countdown?.('GO!', 0, true);
+        g.map?.f1Loop?.setGantryLights?.(0, true);
         g.hud?.toast('🚦 GO! GO! GO! 2-Lap Chandil F1 Race Started!', 2200);
       } else {
-        const text = stage === 3 ? '3' : stage === 2 ? '2' : '1';
-        const redLights = stage === 3 ? 2 : stage === 2 ? 4 : 5;
-        g.hud?.showF1Countdown?.(text, redLights, false);
+        const text = lightStep <= 1 ? '3' : lightStep <= 3 ? '2' : '1';
+        g.hud?.showF1Countdown?.(text, lightStep, false);
+        g.map?.f1Loop?.setGantryLights?.(lightStep, false);
       }
       return;
     }
@@ -999,6 +1177,7 @@ export class F1RaceManager {
       if (this.goHideAtHostMs > 0 && nowSync >= this.goHideAtHostMs) {
         this.goHideAtHostMs = 0;
         g.hud?.hideF1Countdown?.();
+        g.map?.f1Loop?.setGantryLights?.(0, false);
       }
 
       if (this._localWreckUntilHostMs > 0 && nowSync >= this._localWreckUntilHostMs) {
@@ -1108,12 +1287,14 @@ export class F1RaceManager {
     return {
       state: this.state,
       raceId: this.raceId,
+      raceEpoch: this.raceEpoch,
       laps: this.laps,
       hostName: this.hostName,
       inviteExpiresAtHostMs: this.inviteExpiresAtHostMs,
       raceStartAtHostMs: this.raceStartAtHostMs,
       finishAtHostMs: this.finishAtHostMs,
       freezeUntilHostMs: this.freezeUntilHostMs,
+      activeRaceVehicleIds: [...this._activeRaceVehicleIds],
       racers: this.racers.map((r) => ({ ...r })),
       standings: this.standings.map((s) => ({ ...s })),
     };
@@ -1121,9 +1302,12 @@ export class F1RaceManager {
 
   applySnapshotState(snap) {
     if (!snap || !snap.raceId || snap.state === F1_RACE_STATES.IDLE) return;
+    if (this._dismissedRaceIds.has(snap.raceId)) return;
+    if (typeof snap.raceEpoch === 'number' && snap.raceEpoch < this.raceEpoch) return;
     if (this.raceId === snap.raceId && this.state !== F1_RACE_STATES.IDLE) return;
     const g = this.game;
     this.raceId = snap.raceId;
+    if (typeof snap.raceEpoch === 'number') this.raceEpoch = Math.max(this.raceEpoch, snap.raceEpoch);
     this.laps = snap.laps || 2;
     this.hostName = snap.hostName || 'Host';
     this.inviteExpiresAtHostMs = snap.inviteExpiresAtHostMs || 0;
@@ -1156,6 +1340,11 @@ export class F1RaceManager {
     }
     if (this.state === F1_RACE_STATES.RESULTS || this.state === F1_RACE_STATES.FINISH_FREEZE) {
       this._refreshResultsOverlay();
+    } else if (this.state === F1_RACE_STATES.GRID_COUNTDOWN || this.state === F1_RACE_STATES.RACING) {
+      const ids = Array.isArray(snap.activeRaceVehicleIds)
+        ? snap.activeRaceVehicleIds
+        : this.racers.map((r) => r.carIdx);
+      this.applyTrackVehicleClearance(ids);
     }
   }
 
@@ -1191,6 +1380,14 @@ export class F1RaceManager {
   }
 
   resetToIdle({ silent = false } = {}) {
+    this._clearPendingTimers();
+    if (this.raceId) {
+      this._dismissedRaceIds.add(this.raceId);
+      if (this._dismissedRaceIds.size > 16) {
+        const first = this._dismissedRaceIds.values().next().value;
+        this._dismissedRaceIds.delete(first);
+      }
+    }
     this.state = F1_RACE_STATES.IDLE;
     this.raceId = null;
     this.acceptedMap.clear();
@@ -1203,6 +1400,7 @@ export class F1RaceManager {
     this._localLastExitTapMs = 0;
     this._lastCountdownStage = -1;
 
+    this._restoreRaceHiddenVehicles();
     const v = this.game?.player?.vehicle;
     if (v) {
       v._raceProtectUntilMs = 0;
@@ -1214,12 +1412,14 @@ export class F1RaceManager {
     }
 
     const hud = this.game?.hud;
+    this.game?.map?.f1Loop?.setGantryLights?.(0, false);
     hud?.hideF1InviteModal?.();
     hud?.setF1InvitePill?.(null);
     hud?.hideF1Countdown?.();
     hud?.showF1WreckBanner?.(false);
     hud?.hideF1ResultsModal?.();
     hud?.updateF1RaceHUD?.(null);
+    hud?.updateF1Hud?.(null);
     if (!silent) hud?.toast('Returned to Free Drive.');
   }
 
@@ -1251,7 +1451,10 @@ export class F1RaceManager {
 
     if (msg.type === 'f1_race_invite') {
       if (this.isHost()) return true;
+      if (typeof msg.raceEpoch === 'number' && msg.raceEpoch < this.raceEpoch) return true;
       this.raceId = msg.raceId;
+      if (typeof msg.raceEpoch === 'number') this.raceEpoch = Math.max(this.raceEpoch, msg.raceEpoch);
+      this._dismissedRaceIds.delete(this.raceId);
       this.state = F1_RACE_STATES.INVITING;
       this.hostName = msg.hostName || 'Host';
       this.laps = msg.laps || 2;
@@ -1262,11 +1465,14 @@ export class F1RaceManager {
         this.acceptedMap.set(k, { key: k, slot: k === 'host' ? (msg.hostSlot ?? 0) : 1 });
       }
       this.game?.hud?.hideF1ResultsModal?.();
+      this._restoreRaceHiddenVehicles();
       this._syncInviteUI();
       return true;
     }
 
-    // All remaining packets MUST match active raceId!
+    // All remaining packets MUST match active raceId and never resurrect a dismissed raceEpoch!
+    if (msg.raceId && this._dismissedRaceIds.has(msg.raceId)) return true;
+    if (typeof msg.raceEpoch === 'number' && msg.raceEpoch < this.raceEpoch) return true;
     if (!this.raceId || msg.raceId !== this.raceId) return true;
 
     if (msg.type === 'f1_race_accept') {
@@ -1372,6 +1578,13 @@ export class F1RaceManager {
 
     if (msg.type === 'f1_race_free_drive') {
       const k = msg.peerId || msg.key;
+      if (msg.hostEnded) {
+        if (msg.raceId) this._dismissedRaceIds.add(msg.raceId);
+        this.raceEpoch = Math.max(this.raceEpoch, msg.raceEpoch || (this.raceEpoch + 1));
+        this.resetToIdle({ silent: true });
+        this.game?.hud?.toast('🚗 Host returned to Free Drive — controls & track restored!', 2200);
+        return true;
+      }
       if (k) {
         this.freeDriveSet.add(k);
         this.rematchReadySet.delete(k);

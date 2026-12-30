@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { mergeStaticSubtree } from '../world/PBRMaps.js';
+import { mergeStaticSubtree, getCachedMaterial } from '../world/PBRMaps.js';
 import { createAtlasSignMesh } from '../world/Textures.js';
 
 export const STATION_DWELL_SECONDS = 60; // Full 1-minute stop at all 3 stations!
@@ -190,11 +190,12 @@ function createAerodynamicCabNoseGeo(width = 2.74) {
 }
 const SHARED_LOCO_NOSE_GEO = createAerodynamicCabNoseGeo(2.68);
 
-const COMMUTER_SKIN_MAT = new THREE.MeshStandardMaterial({ color: 0xbf8a64, roughness: 0.65 });
-const COMMUTER_PANT_MAT = new THREE.MeshStandardMaterial({ color: 0x262d38, roughness: 0.85 });
-const COMMUTER_HAIR_MAT = new THREE.MeshStandardMaterial({ color: 0x1a1816, roughness: 0.72 });
+const COMMUTER_SKIN_MAT = getCachedMaterial('std', { color: 0xbf8a64, roughness: 0.65 });
+const COMMUTER_PANT_MAT = getCachedMaterial('std', { color: 0x262d38, roughness: 0.85 });
+const COMMUTER_HAIR_MAT = getCachedMaterial('std', { color: 0x1a1816, roughness: 0.72 });
 const COMMUTER_SHIRT_MATS = new Map();
 const SHARED_TRAIN_TAIL_MAT = new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: 0xff1e1e, emissiveIntensity: 3.0 });
+SHARED_TRAIN_TAIL_MAT.userData.dynamic = true;
 const TRAIN_LIVERY_MAT_CACHE = new Map();
 
 const SHARED_FAN_ROD_GEO = new THREE.CylinderGeometry(0.02, 0.02, 0.18, 6);
@@ -712,6 +713,8 @@ export class ChandilTrainSystem {
       sg.boxes.push(boxG);
       const greenMat = new THREE.MeshStandardMaterial({ color: 0x133818, emissive: 0x22ff55, emissiveIntensity: 2.2 });
       const redMat = new THREE.MeshStandardMaterial({ color: 0x3b1010, emissive: 0xff2b2b, emissiveIntensity: 0.0 });
+      greenMat.userData.dynamic = true;
+      redMat.userData.dynamic = true;
       const gLamp = new THREE.Mesh(lampGeo, greenMat);
       gLamp.receiveShadow = true;
       gLamp.position.set(sp.x, 0.78 + 4.62, sp.z + (sp.dir > 0 ? 0.19 : -0.19));
@@ -777,26 +780,26 @@ export class ChandilTrainSystem {
   _buildTrainConsistMesh(spec) {
     if (!this._trainSharedMats) {
       this._trainSharedMats = {
-        wheelMat: new THREE.MeshStandardMaterial({ color: 0x1a1d21, metalness: 0.8, roughness: 0.28 }),
-        steelMat: new THREE.MeshStandardMaterial({ color: 0xc8d0d8, metalness: 0.86, roughness: 0.22 }),
-        darkMat: new THREE.MeshStandardMaterial({ color: 0x1b2026, roughness: 0.62 }),
-        yellowMat: new THREE.MeshStandardMaterial({ color: 0xe8ab28, roughness: 0.42 }),
-        glassMat: new THREE.MeshStandardMaterial({ color: 0x172b3b, roughness: 0.06, metalness: 0.45, transparent: true, opacity: 0.34 }),
-        cabGlassMat: new THREE.MeshStandardMaterial({ color: 0x0c1a28, roughness: 0.06, metalness: 0.55, transparent: true, opacity: 0.78 }),
-        rubberMat: new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.92 }),
-        interiorWallMat: new THREE.MeshStandardMaterial({ color: 0xe6e1d6, roughness: 0.66 }),
-        runnerMat: new THREE.MeshStandardMaterial({ color: 0x872222, roughness: 0.82 }),
-        floorMat: new THREE.MeshStandardMaterial({ color: 0x4b4844, roughness: 0.85 }),
-        roofSilver: new THREE.MeshStandardMaterial({ color: 0x9aa2aa, roughness: 0.42, metalness: 0.45 }),
-        seatCushionMat: new THREE.MeshStandardMaterial({ color: 0x205d8f, roughness: 0.72 }),
-        headRestMat: new THREE.MeshStandardMaterial({ color: 0xedeff2, roughness: 0.78 }),
-        warmCeilingMat: new THREE.MeshStandardMaterial({ color: 0xfff3d9, emissive: 0xffdf99, emissiveIntensity: 0.95 }),
-        woodMat: new THREE.MeshStandardMaterial({ color: 0x7a4e2b, roughness: 0.65 }),
-        curtainMat: new THREE.MeshStandardMaterial({ color: 0x7a212b, roughness: 0.85 }),
-        brassMat: new THREE.MeshStandardMaterial({ color: 0xd9a83e, metalness: 0.88, roughness: 0.24 }),
-        gaugeMat: new THREE.MeshStandardMaterial({ color: 0x0f2d38, emissive: 0x2fd8c8, emissiveIntensity: 1.4 }),
-        pantoInsMat: new THREE.MeshStandardMaterial({ color: 0x7c2d20, roughness: 0.4 }),
-        lampMat: new THREE.MeshStandardMaterial({ color: 0xfff5d6, emissive: 0xffe69a, emissiveIntensity: 3.0 }),
+        wheelMat: getCachedMaterial('std', { color: 0x1a1d21, metalness: 0.8, roughness: 0.28 }),
+        steelMat: getCachedMaterial('std', { color: 0xc8d0d8, metalness: 0.86, roughness: 0.22 }),
+        darkMat: getCachedMaterial('std', { color: 0x1b2026, roughness: 0.62 }),
+        yellowMat: getCachedMaterial('std', { color: 0xe8ab28, roughness: 0.42 }),
+        glassMat: getCachedMaterial('std', { color: 0x172b3b, roughness: 0.06, metalness: 0.45, transparent: true, opacity: 0.34 }),
+        cabGlassMat: getCachedMaterial('std', { color: 0x0c1a28, roughness: 0.06, metalness: 0.55, transparent: true, opacity: 0.78 }),
+        rubberMat: getCachedMaterial('std', { color: 0x15171a, roughness: 0.92 }),
+        interiorWallMat: getCachedMaterial('std', { color: 0xe6e1d6, roughness: 0.66 }),
+        runnerMat: getCachedMaterial('std', { color: 0x872222, roughness: 0.82 }),
+        floorMat: getCachedMaterial('std', { color: 0x4b4844, roughness: 0.85 }),
+        roofSilver: getCachedMaterial('std', { color: 0x9aa2aa, roughness: 0.42, metalness: 0.45 }),
+        seatCushionMat: getCachedMaterial('std', { color: 0x205d8f, roughness: 0.72 }),
+        headRestMat: getCachedMaterial('std', { color: 0xedeff2, roughness: 0.78 }),
+        warmCeilingMat: getCachedMaterial('std', { color: 0xfff3d9, emissive: 0xffdf99, emissiveIntensity: 0.95 }),
+        woodMat: getCachedMaterial('std', { color: 0x7a4e2b, roughness: 0.65 }),
+        curtainMat: getCachedMaterial('std', { color: 0x7a212b, roughness: 0.85 }),
+        brassMat: getCachedMaterial('std', { color: 0xd9a83e, metalness: 0.88, roughness: 0.24 }),
+        gaugeMat: getCachedMaterial('std', { color: 0x0f2d38, emissive: 0x2fd8c8, emissiveIntensity: 1.4 }),
+        pantoInsMat: getCachedMaterial('std', { color: 0x7c2d20, roughness: 0.4 }),
+        lampMat: getCachedMaterial('std', { color: 0xfff5d6, emissive: 0xffe69a, emissiveIntensity: 3.0 }),
       };
     }
     const sm = this._trainSharedMats;

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createAtlasSignMesh, createDynamicSignTexture, updateDynamicSignTexture } from './Textures.js';
-import { applyWorldBoxUVs, mergeStaticSubtree } from './PBRMaps.js';
+import { applyWorldBoxUVs, mergeStaticSubtree, bakePlainColorMaterials, freezeStaticMatrices } from './PBRMaps.js';
 import { CharacterRig } from '../entities/CharacterRig.js';
 import { createBotanicalClusterGeometry } from './EnvironmentProps.js';
 
@@ -452,6 +452,7 @@ export function buildAmusementPark(map) {
     emissiveIntensity: 1.1,
     roughness: 0.16,
   });
+  festivalBulbMat.userData.dynamic = true;
   const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe6edf5, metalness: 0.94, roughness: 0.12, envMapIntensity: 1.5 });
   const goldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.35, metalness: 0.82, roughness: 0.22 });
   const redPaintMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.18, metalness: 0.24, envMapIntensity: 1.45 });
@@ -997,7 +998,7 @@ export function buildAmusementPark(map) {
     const mergedPylons = mergeGeometries(pylonGeos, false);
     for (const pg of pylonGeos) pg.dispose();
     const pylonMesh = new THREE.Mesh(mergedPylons, steelMat);
-    pylonMesh.castShadow = true;
+    pylonMesh.castShadow = false;
     pylonMesh.receiveShadow = true;
     root.add(pylonMesh);
   }
@@ -1248,7 +1249,7 @@ export function buildAmusementPark(map) {
     // Sculpted Steel Chassis Underframe & Floorpan (cleanly sits at y = 0.06..0.18 above rails)
     const underframe = new THREE.Mesh(sharedUnderframeGeo, steelMat);
     underframe.position.y = 0.08;
-    underframe.castShadow = true;
+    underframe.castShadow = false;
     cGrp.add(underframe);
     const floorPan = new THREE.Mesh(sharedFloorPanGeo, carbonSeatMat);
     floorPan.position.set(0, 0.16, 0);
@@ -1258,7 +1259,7 @@ export function buildAmusementPark(map) {
     for (const sx of [-0.56, 0.43]) {
       const sideFairing = new THREE.Mesh(sharedCoachSideGeo, hullMat);
       sideFairing.position.set(sx, 0.04, 0);
-      sideFairing.castShadow = true;
+      sideFairing.castShadow = false;
       cGrp.add(sideFairing);
     }
     for (const sx of [-0.59, 0.59]) {
@@ -1324,7 +1325,7 @@ export function buildAmusementPark(map) {
       snoutGeo.rotateY(Math.PI / 2);
       snoutGeo.translate(-0.38, 0, 0);
       const upperHead = new THREE.Mesh(snoutGeo, dragonBellyMat);
-      upperHead.castShadow = true;
+      upperHead.castShadow = false;
 
       const crownDome = new THREE.Mesh(new THREE.SphereGeometry(0.46, 12, 10), dragonScaleMat);
       crownDome.scale.set(1.0, 0.65, 1.35);
@@ -1655,7 +1656,6 @@ export function buildAmusementPark(map) {
       const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.46, len, 12), steelMat);
       leg.position.set(FW_CX + dx * 0.5, FW_CY * 0.5, FW_CZ + sz);
       leg.rotation.z = Math.atan2(dx, FW_CY);
-      leg.castShadow = true;
       root.add(leg);
     }
     const lv = [
@@ -1983,7 +1983,6 @@ export function buildAmusementPark(map) {
       const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.30, len, 12), steelMat);
       leg.position.set(PS_CX + sx, PS_PIVOT_Y * 0.5, PS_CZ + sz * 0.5);
       leg.rotation.x = -Math.atan2(sz, PS_PIVOT_Y);
-      leg.castShadow = true;
       root.add(leg);
     }
     const f1 = new THREE.Vector3(PS_CX + sx, 4.6, PS_CZ - 2.30);
@@ -2007,6 +2006,7 @@ export function buildAmusementPark(map) {
 
   // Clean Overhead Arch Entrance Portal + Glowing Brass Wharf Lanterns
   const shipLanternMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfbbf24, emissiveIntensity: 2.15, roughness: 0.18 });
+  shipLanternMat.userData.dynamic = true;
   for (const rz of [-2.1, 2.1]) {
     pushBox(0.20, 3.2, 0.20, 0x3b1a06, PS_CX + 5.25, 2.75, PS_CZ + rz);
     const dockLamp = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), shipLanternMat);
@@ -2243,7 +2243,6 @@ export function buildAmusementPark(map) {
   // Towering Structural Steel Cylindrical Spine (White & Red Aerospace Stripes) + Guide Rails + Collider
   const dtCoreLower = new THREE.Mesh(new THREE.CylinderGeometry(1.06, 1.18, 43.0, 18), fwWhiteSteelMat);
   dtCoreLower.position.set(DT_CX, 21.8, DT_CZ);
-  dtCoreLower.castShadow = true;
   const dtCoreUpper = new THREE.Mesh(new THREE.CylinderGeometry(1.00, 1.06, 16.0, 18), redPaintMat);
   dtCoreUpper.position.set(DT_CX, 50.8, DT_CZ);
   dtCoreUpper.castShadow = true;
@@ -2529,7 +2528,6 @@ export function buildAmusementPark(map) {
 
   const swCol = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.55, 8.0, 14), bluePaintMat);
   swCol.position.set(SW_CX, 4.0, SW_CZ);
-  swCol.castShadow = true;
   root.add(swCol);
   const swRotor = new THREE.Group();
   swRotor.position.set(SW_CX, 7.9, SW_CZ);
@@ -2858,6 +2856,7 @@ export function buildAmusementPark(map) {
     ...exitingRigs.map((r) => r.rig.group),
     ...waitingRigs.map((r) => r.rig.group),
   ].filter(Boolean));
+  bakePlainColorMaterials(root, apExclude);
   mergeStaticSubtree(root, apExclude);
   mergeStaticSubtree(ferrisRotor, new Set(fwCabins));
   for (const cab of fwCabins) {
@@ -2879,6 +2878,43 @@ export function buildAmusementPark(map) {
   for (const bc of bumperCars) {
     mergeStaticSubtree(bc.mesh, new Set(bc.mesh.children.filter((ch) => ch.type === 'Group')));
   }
+  for (const dynObj of apExclude) {
+    if (dynObj?.userData) dynObj.userData.dynamicMatrix = true;
+  }
+  for (const rigWrap of [...walkers, ...carRiderRigs, ...exitingRigs, ...waitingRigs, ...psRiders, ...dtRiders, rRider].filter(Boolean)) {
+    const grp = rigWrap.rig?.group || rigWrap.group || rigWrap;
+    if (grp?.userData) grp.userData.dynamicTree = true;
+  }
+  freezeStaticMatrices(root, apExclude);
+
+  // Lightweight far-distance skyline silhouette (visible 185m..520m when detailed park culls)
+  const silhouetteGroup = new THREE.Group();
+  silhouetteGroup.name = 'AmusementParkSilhouette';
+  const silGeoBoxes = [];
+  pushColoredBox(silGeoBoxes, 2.0, 58.0, 2.0, 0xb91c1c, DT_CX, 29.0, DT_CZ);
+  pushColoredBox(silGeoBoxes, 4.4, 2.2, 4.4, 0xf59e0b, DT_CX, 28.0, DT_CZ);
+  pushColoredBox(silGeoBoxes, 1.4, 26.0, 1.4, 0x64748b, FW_CX - 3.5, 13.0, FW_CZ);
+  pushColoredBox(silGeoBoxes, 1.4, 26.0, 1.4, 0x64748b, FW_CX + 3.5, 13.0, FW_CZ);
+  pushColoredBox(silGeoBoxes, 3.6, 15.0, 3.6, 0x94a3b8, PS_CX, 7.5, PS_CZ);
+  pushColoredBox(silGeoBoxes, 2.2, 26.5, 2.2, 0xdc2626, 214.0, 13.2, 218.0);
+  const silFerrisGeo = new THREE.TorusGeometry(13.2, 0.55, 4, 14);
+  silFerrisGeo.rotateY(Math.PI / 2);
+  silFerrisGeo.translate(FW_CX, FW_CY, FW_CZ);
+  const silFerrisMesh = new THREE.Mesh(silFerrisGeo, new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.65, metalness: 0.35 }));
+  const silLoopGeo = new THREE.TorusGeometry(6.8, 0.45, 4, 12);
+  silLoopGeo.translate(250.0, 16.5, 255.0);
+  const silLoopMesh = new THREE.Mesh(silLoopGeo, new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.6, metalness: 0.3 }));
+  const silTowerGeo = mergeGeometries(silGeoBoxes, false);
+  for (const g of silGeoBoxes) g.dispose();
+  if (silTowerGeo) {
+    silhouetteGroup.add(new THREE.Mesh(silTowerGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.25 })));
+  }
+  silhouetteGroup.add(silFerrisMesh, silLoopMesh);
+  bakePlainColorMaterials(silhouetteGroup);
+  mergeStaticSubtree(silhouetteGroup);
+  silhouetteGroup.visible = false;
+  freezeStaticMatrices(silhouetteGroup);
+  scene.add(silhouetteGroup);
 
   // Register Amusement Park Zone in GPS & Night Floodlight spec (routed via SkyWeather's shared PointLight pool)
   map.zones.push({
@@ -3375,10 +3411,12 @@ export function buildAmusementPark(map) {
       const distDx = playerPos ? Math.max(0, 187 - playerPos.x, playerPos.x - 273) : 0;
       const distDz = playerPos ? Math.max(0, 147 - playerPos.z, playerPos.z - 333) : 0;
       const edgeDist = Math.hypot(distDx, distDz);
-      const showPark = !playerPos || (root.visible ? edgeDist < 165 : edgeDist < 150);
+      const showPark = !playerPos || (root.visible ? edgeDist < 205 : edgeDist < 190);
       if (root.visible !== showPark) root.visible = showPark;
+      const showSil = !showPark && Boolean(playerPos) && edgeDist < 520;
+      if (silhouetteGroup.visible !== showSil) silhouetteGroup.visible = showSil;
 
-      if (showPark && edgeDist < 185) {
+      if (showPark && edgeDist < 205) {
         // 1. Real Coaster State Machine: AMBIENT -> RECALLING -> BOARDING (15s Unboard/Reboard) -> 5 Continuous Rounds -> FINISHED!
         const nearCoasterSt = isAtCoasterStation(playerPos);
         const enteredCoasterSt = nearCoasterSt && !wasNearCoasterStation;

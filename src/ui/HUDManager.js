@@ -70,6 +70,7 @@ export class HUDManager {
     if (this.btnRideExit) this.btnRideExit.onclick = () => this._onRideExit?.();
     this.vehName = document.getElementById('veh-name');
     this.vehSpeed = document.getElementById('veh-speed');
+    this.vehF1Delta = document.getElementById('veh-f1-delta');
     this.vehGearBadge = document.getElementById('veh-gear-badge');
     this.vehRpmWrap = document.getElementById('veh-rpm-wrap');
     this.vehRpmLeds = this.vehRpmWrap ? Array.from(this.vehRpmWrap.querySelectorAll('.veh-rpm-led')) : [];
@@ -80,9 +81,12 @@ export class HUDManager {
     this.vehBoostBar = document.getElementById('veh-boost-bar');
     this.vehBoostPct = document.getElementById('veh-boost-pct');
     this.vehOdWrap = document.getElementById('veh-od-chips');
+    this.vehChipDrs = document.getElementById('veh-chip-drs');
     this.vehChipSlip = document.getElementById('veh-chip-slip');
+    this.vehChipHarvest = document.getElementById('veh-chip-harvest');
     this.vehChipOd = document.getElementById('veh-chip-od');
     this.f1HudPill = document.getElementById('f1-hud-pill');
+    this._lastSoloF1Hud = null;
     this.btnGfxPreset = document.getElementById('btn-gfx-preset');
     this.btnLobbyGfx = document.getElementById('btn-lobby-gfx');
     this.speedLinesCanvas = document.getElementById('speed-lines-canvas');
@@ -270,7 +274,7 @@ export class HUDManager {
     }
   }
 
-  updateVehicleHUD(vehicle, scubaState = null) {
+  updateVehicleHUD(vehicle, scubaState = null, raceSnap = null) {
     const vc = this._vehCache || (this._vehCache = {});
     if (!vehicle) {
       if (vc.shown !== false) {
@@ -280,15 +284,18 @@ export class HUDManager {
         if (this.vehBoostWrap) this.vehBoostWrap.classList.add('hidden');
         if (this.vehGearBadge) this.vehGearBadge.classList.add('hidden');
         if (this.vehRpmWrap) this.vehRpmWrap.classList.add('hidden');
+        if (this.vehF1Delta) this.vehF1Delta.classList.add('hidden');
       }
       if (scubaState && scubaState.inWater) {
         const depth = Math.max(0, ((scubaState.waterLevel ?? 14.5) - scubaState.y)).toFixed(1);
         const hText = `SWIM / SCUBA (${depth}m Depth): [WASD] Swim  •  [Q / C] Dive Deep  •  [SPACE / E] Swim Up`;
         if (vc.hintShown !== true) { vc.hintShown = true; this.vehicleHint.classList.remove('hidden'); }
+        this.vehicleHint.classList.remove('f1-hint');
         if (vc.hintText !== hText) { vc.hintText = hText; this.vehicleHint.textContent = hText; }
       } else if (vc.hintShown !== false) {
         vc.hintShown = false;
         this.vehicleHint.classList.add('hidden');
+        this.vehicleHint.classList.remove('f1-hint');
       }
       return;
     }
@@ -296,6 +303,10 @@ export class HUDManager {
     if (vc.hintShown !== true) { vc.hintShown = true; this.vehicleHint.classList.remove('hidden'); }
 
     const isF1 = vehicle.type === 'f1';
+    if (vc.hintF1 !== isF1) {
+      vc.hintF1 = isF1;
+      this.vehicleHint.classList.toggle('f1-hint', isF1);
+    }
     const gearText = vehicle.gear ? (typeof vehicle.gear === 'number' ? `G${vehicle.gear}` : `${vehicle.gear}`) : 'N';
     const gearTag = !isF1 && vehicle.gear ? ` • ${gearText}` : '';
     const vNameText = `${vehicle.name}${gearTag}`;
@@ -310,12 +321,41 @@ export class HUDManager {
       if (isF1 && this.vehRpmLeds.length) {
         const rpmFrac = Math.max(0, Math.min(1, vehicle.rpmNorm ?? 0.2));
         const lit = Math.round(rpmFrac * this.vehRpmLeds.length);
+        const shiftCue = rpmFrac >= 0.90;
         if (vc.rpmLit !== lit) {
           vc.rpmLit = lit;
           for (let i = 0; i < this.vehRpmLeds.length; i++) {
             const on = i < lit;
-            this.vehRpmLeds[i].className = !on ? 'veh-rpm-led' : (i < 4 ? 'veh-rpm-led on-low' : i < 6 ? 'veh-rpm-led on-mid' : 'veh-rpm-led on-high');
+            this.vehRpmLeds[i].className = !on ? 'veh-rpm-led' : (i < 4 ? 'veh-rpm-led on-low' : i < 7 ? 'veh-rpm-led on-mid' : 'veh-rpm-led on-high');
           }
+        }
+        if (vc.shiftCue !== shiftCue) {
+          vc.shiftCue = shiftCue;
+          this.vehRpmWrap.classList.toggle('shift-flash', shiftCue);
+        }
+      }
+    }
+    if (this.vehF1Delta) {
+      if (!isF1) {
+        if (vc.deltaShown !== false) { vc.deltaShown = false; this.vehF1Delta.classList.add('hidden'); }
+      } else {
+        let dTxt = '';
+        let dCls = 'veh-f1-delta';
+        if (raceSnap && raceSnap.total >= 2) {
+          dTxt = raceSnap.pos === 1 ? 'P1 LEAD' : `+${Number(raceSnap.gapSec || 0).toFixed(2)}s`;
+          dCls = raceSnap.pos === 1 ? 'veh-f1-delta leader' : 'veh-f1-delta behind';
+        } else if (this._lastSoloF1Hud && typeof this._lastSoloF1Hud.deltaMs === 'number') {
+          const sec = this._lastSoloF1Hud.deltaMs / 1000;
+          dTxt = `${sec <= 0 ? '' : '+'}${sec.toFixed(2)}s`;
+          dCls = sec <= 0 ? 'veh-f1-delta ahead' : 'veh-f1-delta behind';
+        }
+        if (dTxt) {
+          if (vc.deltaShown !== true) { vc.deltaShown = true; this.vehF1Delta.classList.remove('hidden'); }
+          if (vc.deltaTxt !== dTxt) { vc.deltaTxt = dTxt; this.vehF1Delta.textContent = dTxt; }
+          if (vc.deltaCls !== dCls) { vc.deltaCls = dCls; this.vehF1Delta.className = dCls; }
+        } else if (vc.deltaShown !== false) {
+          vc.deltaShown = false;
+          this.vehF1Delta.classList.add('hidden');
         }
       }
     }
@@ -336,26 +376,34 @@ export class HUDManager {
       if (vc.isF1 !== isF1) this.vehBoostWrap.classList.toggle('hidden', !isF1);
       if (isF1) {
         const pct = Math.max(0, Math.min(100, Math.round(vehicle.boostMeter ?? 100)));
-        const bAct = !!(vehicle.isBoosting || vehicle.padBoostTimer > 0 || vehicle.autoPopActiveTimer > 0);
+        const bAct = !!(vehicle.isBoosting || vehicle.autoPopActiveTimer > 0);
+        const hAct = !!(vehicle.isHarvesting && !bAct);
         if (this.vehBoostBar) {
           if (vc.boostPct !== pct) this.vehBoostBar.style.width = `${pct}%`;
           if (vc.bAct !== bAct) { vc.bAct = bAct; this.vehBoostBar.classList.toggle('active', bAct); }
+          if (vc.hAct !== hAct) { vc.hAct = hAct; this.vehBoostBar.classList.toggle('harvest', hAct); }
         }
         if (this.vehBoostPct && vc.boostPct !== pct) this.vehBoostPct.textContent = `${pct}%`;
         vc.boostPct = pct;
 
+        const showDrs = !!vehicle.drsOpen;
         const showSlip = !!vehicle.slipstreaming;
-        const showOd = kmh >= 340 || !!vehicle.isBoosting || (vehicle.padBoostTimer || 0) > 0;
+        const showHarvest = hAct;
+        const showOd = kmh >= 340 || !!vehicle.isBoosting;
         const odText = kmh >= 460 ? '⚡ 500 KM/H PEAK!' : '500 KM/H OVERDRIVE';
-        if (this.vehOdWrap && (vc.showSlip !== showSlip || vc.showOd !== showOd)) {
-          this.vehOdWrap.classList.toggle('hidden', !showSlip && !showOd);
+        if (this.vehOdWrap && (vc.showDrs !== showDrs || vc.showSlip !== showSlip || vc.showHarvest !== showHarvest || vc.showOd !== showOd)) {
+          this.vehOdWrap.classList.toggle('hidden', !showDrs && !showSlip && !showHarvest && !showOd);
         }
+        if (this.vehChipDrs && vc.showDrs !== showDrs) this.vehChipDrs.classList.toggle('hidden', !showDrs);
         if (this.vehChipSlip && vc.showSlip !== showSlip) this.vehChipSlip.classList.toggle('hidden', !showSlip);
+        if (this.vehChipHarvest && vc.showHarvest !== showHarvest) this.vehChipHarvest.classList.toggle('hidden', !showHarvest);
         if (this.vehChipOd) {
           if (vc.showOd !== showOd) this.vehChipOd.classList.toggle('hidden', !showOd);
           if (vc.odText !== odText) { vc.odText = odText; this.vehChipOd.textContent = odText; }
         }
+        vc.showDrs = showDrs;
         vc.showSlip = showSlip;
+        vc.showHarvest = showHarvest;
         vc.showOd = showOd;
       }
     }
@@ -801,14 +849,14 @@ export class HUDManager {
     if (typeof ctx?.drawImage !== 'function' || typeof document?.createElement !== 'function') return null;
     const hasTrack = !!(trainSys?.trackPoints2D?.length > 4);
     if (this._staticMapCache && (this._staticMapHasTrack || !hasTrack)) return this._staticMapCache;
-    const cw = 1040;
-    const ch = 1000;
+    const cw = 520;
+    const ch = 500;
     const canvas = document.createElement('canvas');
     canvas.width = cw;
     canvas.height = ch;
     const sctx = canvas.getContext('2d');
     if (!sctx || typeof sctx.fillRect !== 'function') return null;
-    const cScale = 0.72;
+    const cScale = 0.36;
     const minX = -710;
     const minZ = -780;
     const sx = (wx) => (wx - minX) * cScale;
@@ -958,16 +1006,25 @@ export class HUDManager {
     drawRect(-69, 465, 114, 25, '#f59e0b');
     drawRect(520, -160, 26, 6, '#ef4444');
 
-    // Alternating Red/White F1 Chicanes (East Straight: z=-44/-10, West Back Straight: z=+10/-24/-58)
-    const drawChicaneBar = (wx, wz, ww) => {
-      drawRect(wx, wz, ww, 3.2, '#f8fafc');
-      drawRect(wx - ww * 0.25, wz, ww * 0.45, 3.2, '#ef4444');
+    // Alternating Red/White F1 Chicanes across East, South, West & North straights
+    const drawChicaneBar = (wx, wz, ww, vertical = false) => {
+      if (vertical) {
+        drawRect(wx, wz, 3.2, ww, '#f8fafc');
+        drawRect(wx, wz - ww * 0.25, 3.2, ww * 0.45, '#ef4444');
+      } else {
+        drawRect(wx, wz, ww, 3.2, '#f8fafc');
+        drawRect(wx - ww * 0.25, wz, ww * 0.45, 3.2, '#ef4444');
+      }
     };
     drawChicaneBar(515.25, -44, 12.5);
     drawChicaneBar(524.75, -10, 12.5);
+    drawChicaneBar(-355, 469.5, 12.5, true);
+    drawChicaneBar(-395, 458.5, 12.5, true);
     drawChicaneBar(-639.95, 10, 12.5);
     drawChicaneBar(-630.45, -24, 12.5);
     drawChicaneBar(-639.85, -58, 12.5);
+    drawChicaneBar(18, -682.5, 12.5, true);
+    drawChicaneBar(56, -671.5, 12.5, true);
 
     // Concrete Subarnarekha Overbridges
     for (const bz of [-111, 0, 140, 260, 340]) {
@@ -1243,31 +1300,33 @@ export class HUDManager {
     // Readable Map Labels
     const mapLabels = [
       ['CHANDIL DAM', -10, -245, '#7eeeff'],
-      ['WEST AIRPORT T2', -465, 20, '#cbd5e1'],
+      ['WEST AIRPORT T2', -470, -10, '#cbd5e1'],
       ['EAST AIRPORT T1', 375, 20, '#cbd5e1'],
       ['CHANDIL JN.', -340, 62, '#fbbf24'],
       ['CLUB CHANDIL VIP', -242, 245, '#ff8bec'],
       ['OYO #104', -125, 118, '#fca5a5'],
       ['WEST VILLA', -65, -45, '#fde68a'],
       ['UPPER VILLA', 75, -52, '#fbcfe8'],
-      ['S.S. +2 HIGH SCHOOL', 0, 268, '#d9f99d'],
+      ['S.S. +2 HIGH SCHOOL', 0, 224, '#d9f99d'],
       ['AYODHYA RAM MANDIR', 230, 114, '#fed7aa'],
       ['360° AMUSEMENT PARK', 230, 240, '#fde047'],
-      ['AQUA WORLD WATER PARK', -242, 14, '#38bdf8'],
+      ['AQUA WORLD WATER PARK', -242, 34, '#38bdf8'],
       ['NH-32 MAIN MARKET RD', -18, 0, '#94a3b8'],
       ['CAMPUS AVE', -95, 140, '#94a3b8'],
-      ['SOUTH TOWN BLVD', -55, 260, '#94a3b8'],
+      ['SOUTH TOWN BLVD', -95, 272, '#94a3b8'],
       ['LAKE RD', -180, -35, '#94a3b8'],
       ['EASTERN BYPASS', 180, 35, '#94a3b8'],
       ['AIRPORT EXPWY', 280, -25, '#94a3b8'],
-      ['F1 PERIMETER HWY', -40, -695, '#f87171'],
+      ['F1 PERIMETER HWY', -90, -648, '#f87171'],
       ['NW DAM TUNNEL', -286, -675, '#fbbf24'],
       ['NE DALMA TUNNEL', 195, -675, '#fbbf24'],
       ['EAST MTN TUNNEL', 520, 95, '#fbbf24'],
       ['SOUTH RIDGE TUNNEL', -69, 465, '#fbbf24'],
       ['START / FINISH', 520, -160, '#f87171'],
       ['EAST CHICANE', 548, -27, '#fca5a5'],
+      ['SOUTH CHICANE', -375, 492, '#fca5a5'],
       ['WEST CHICANE', -665, -24, '#fca5a5'],
+      ['NORTH CHICANE', 37, -648, '#fca5a5'],
       ['WEST Y-JUNCTION', -255, -198, '#93c5fd'],
       ['EAST DAM MERGE', 325, -165, '#93c5fd'],
     ];
@@ -1307,38 +1366,59 @@ export class HUDManager {
       ctx.restore();
     }
 
-    // Populate Quick Destination Sidebar list when opened
+    // Populate Quick Destination Sidebar list once per zone-list change (update distances only without DOM churn)
     if (this.worldMapPins && playerPos) {
-      this.worldMapPins.innerHTML = '';
-      zones.forEach((z) => {
+      const zoneKey = zones.map((z) => z.id || z.name).join('|');
+      if (this._wmPinKey !== zoneKey || !this._wmPinCache || this._wmPinCache.length !== zones.length) {
+        this._wmPinKey = zoneKey;
+        this._wmPinCache = [];
+        this.worldMapPins.innerHTML = '';
+        zones.forEach((z) => {
+          const entry = { zone: z, dist: 0 };
+          const row = document.createElement('div');
+          row.style.cssText = 'display:flex;gap:4px;align-items:center;';
+          const btn = document.createElement('button');
+          btn.className = 'wm-pin-btn';
+          btn.style.flex = '1';
+          const nameSpan = document.createElement('span');
+          nameSpan.textContent = z.name;
+          const distEl = document.createElement('strong');
+          distEl.style.color = '#d6a44e';
+          btn.appendChild(nameSpan);
+          btn.appendChild(distEl);
+          btn.onclick = () => {
+            if (typeof this._onWaypointSelect === 'function') this._onWaypointSelect(entry.zone, 'GPS Waypoint');
+            if (this.worldMapStatus) this.worldMapStatus.textContent = `📍 GPS Target: ${entry.zone.name} (${entry.dist}m)`;
+            this.drawWorldMap(this._lastWorldMapState);
+          };
+          const goBtn = document.createElement('button');
+          goBtn.className = 'wm-pin-btn';
+          goBtn.style.cssText = 'width:auto;padding:6px 8px;color:#38bdf8;font-weight:700;';
+          goBtn.textContent = '⚡Go';
+          goBtn.title = `Fast Travel to ${z.name}`;
+          goBtn.onclick = () => {
+            if (typeof window.__chandilTeleport === 'function') {
+              const targetZ = entry.zone;
+              window.__chandilTeleport(targetZ.pos.x, targetZ.pos.z, 0, Math.PI, 0.16, 6.5, targetZ.pos.y + 2.0);
+              this.toggleWorldMap(false);
+              this.toast(`⚡ Fast Traveled to ${targetZ.name}`);
+            }
+          };
+          row.appendChild(btn);
+          row.appendChild(goBtn);
+          this.worldMapPins.appendChild(row);
+          entry.distEl = distEl;
+          this._wmPinCache.push(entry);
+        });
+      }
+      for (let i = 0; i < zones.length; i++) {
+        const z = zones[i];
         const d = Math.round(playerPos.distanceTo(z.pos));
-        const row = document.createElement('div');
-        row.style.cssText = 'display:flex;gap:4px;align-items:center;';
-        const btn = document.createElement('button');
-        btn.className = 'wm-pin-btn';
-        btn.style.flex = '1';
-        btn.innerHTML = `<span>${z.name}</span><strong style="color:#d6a44e;">${d}m</strong>`;
-        btn.onclick = () => {
-          if (typeof this._onWaypointSelect === 'function') this._onWaypointSelect(z, 'GPS Waypoint');
-          if (this.worldMapStatus) this.worldMapStatus.textContent = `📍 GPS Target: ${z.name} (${d}m)`;
-          this.drawWorldMap(this._lastWorldMapState);
-        };
-        const goBtn = document.createElement('button');
-        goBtn.className = 'wm-pin-btn';
-        goBtn.style.cssText = 'width:auto;padding:6px 8px;color:#38bdf8;font-weight:700;';
-        goBtn.textContent = '⚡Go';
-        goBtn.title = `Fast Travel to ${z.name}`;
-        goBtn.onclick = () => {
-          if (typeof window.__chandilTeleport === 'function') {
-            window.__chandilTeleport(z.pos.x, z.pos.z);
-            this.toggleWorldMap(false);
-            this.toast(`⚡ Fast Traveled to ${z.name}`);
-          }
-        };
-        row.appendChild(btn);
-        row.appendChild(goBtn);
-        this.worldMapPins.appendChild(row);
-      });
+        const item = this._wmPinCache[i];
+        item.zone = z;
+        item.dist = d;
+        item.distEl.textContent = `${d}m`;
+      }
     }
   }
 
@@ -1432,7 +1512,7 @@ export class HUDManager {
       goBtn.onclick = (e) => {
         e.stopPropagation();
         if (typeof window.__chandilTeleport === 'function') {
-          window.__chandilTeleport(z.pos.x, z.pos.z);
+          window.__chandilTeleport(z.pos.x, z.pos.z, 0, Math.PI, 0.16, 6.5, z.pos.y + 2.0);
           this.togglePhone(false);
           this.toast(`⚡ Fast Traveled to ${z.name}`);
         }
@@ -1448,20 +1528,39 @@ export class HUDManager {
     if (this.isWorldMapOpen()) this.drawWorldMap(this._lastWorldMapState);
 
     const deg = (((Math.round((-playerYaw * 180) / Math.PI) % 360) + 360) % 360);
-    const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-    const card = dirs[Math.round(deg / 45) % 8];
-    if (this.minimapHeading) {
+    if (this.minimapHeading && this._lastHeadingDeg !== deg) {
+      this._lastHeadingDeg = deg;
+      const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+      const card = dirs[Math.round(deg / 45) % 8];
       this.minimapHeading.textContent = `🧭 ${card} ${String(deg).padStart(3, '0')}°`;
     }
     if (this.minimapWpDist) {
-      if (this.waypointPos && playerPos) {
-        const wd = Math.round(Math.hypot(this.waypointPos.x - playerPos.x, this.waypointPos.z - playerPos.z));
-        this.minimapWpDist.classList.remove('hidden');
-        this.minimapWpDist.textContent = wd >= 1000 ? `📍 ${(wd / 1000).toFixed(1)}km` : `📍 ${wd}m`;
-      } else {
-        this.minimapWpDist.classList.add('hidden');
+      const wd = (this.waypointPos && playerPos)
+        ? Math.round(Math.hypot(this.waypointPos.x - playerPos.x, this.waypointPos.z - playerPos.z))
+        : -1;
+      if (this._lastWpDist !== wd) {
+        this._lastWpDist = wd;
+        if (wd >= 0) {
+          this.minimapWpDist.classList.remove('hidden');
+          this.minimapWpDist.textContent = wd >= 1000 ? `📍 ${(wd / 1000).toFixed(1)}km` : `📍 ${wd}m`;
+        } else {
+          this.minimapWpDist.classList.add('hidden');
+        }
       }
     }
+
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const movedSqMm = this._lastMmPos && playerPos
+      ? ((playerPos.x - this._lastMmPos.x) ** 2 + (playerPos.z - this._lastMmPos.z) ** 2)
+      : 9999;
+    const yawDiffMm = typeof this._lastMmYaw === 'number' ? Math.abs(playerYaw - this._lastMmYaw) : 9;
+    if (!this.isWorldMapOpen() && movedSqMm < 0.16 && yawDiffMm < 0.015 && (nowMs - (this._lastMmTime || 0)) < 350) {
+      return;
+    }
+    if (!this._lastMmPos) this._lastMmPos = { x: 0, z: 0 };
+    if (playerPos) { this._lastMmPos.x = playerPos.x; this._lastMmPos.z = playerPos.z; }
+    this._lastMmYaw = playerYaw;
+    this._lastMmTime = nowMs;
 
     const ctx = this.mctx;
     const W = this.minimap.width;
@@ -1546,10 +1645,13 @@ export class HUDManager {
 
     // Camera Forward FOV Vision Wedge & Center Player Chevron
     if (typeof ctx.createRadialGradient === 'function') {
-      const vg = ctx.createRadialGradient(W / 2, H / 2, 2, W / 2, H / 2, 40);
-      vg.addColorStop(0, 'rgba(73, 243, 255, 0.30)');
-      vg.addColorStop(1, 'rgba(73, 243, 255, 0)');
-      ctx.fillStyle = vg;
+      if (!this._fovWedgeGrad) {
+        const vg = ctx.createRadialGradient(W / 2, H / 2, 2, W / 2, H / 2, 40);
+        vg.addColorStop(0, 'rgba(73, 243, 255, 0.30)');
+        vg.addColorStop(1, 'rgba(73, 243, 255, 0)');
+        this._fovWedgeGrad = vg;
+      }
+      ctx.fillStyle = this._fovWedgeGrad;
       ctx.beginPath();
       ctx.moveTo(W / 2, H / 2);
       ctx.lineTo(W / 2 - 20, H / 2 - 38);
@@ -1572,6 +1674,7 @@ export class HUDManager {
   }
 
   updateF1Hud(data) {
+    this._lastSoloF1Hud = data;
     const el = this.f1HudPill || document.getElementById('f1-hud-pill');
     if (!el) return;
     const fc = this._f1HudCache || (this._f1HudCache = {});
@@ -1588,8 +1691,26 @@ export class HUDManager {
       return `${String(m).padStart(2, '0')}:${rem}`;
     };
     const posPrefix = (data.pos >= 1 && data.total >= 2) ? `P${data.pos}/${data.total} • ` : '';
-    const txt = `🏎️ ${posPrefix}LAP ${data.lap} • ${data.sector} • ${fmt(data.elapsedMs)} • BEST ${fmt(data.bestMs)} • ${data.topKmh || 0} km/h`;
-    if (fc.txt !== txt) { fc.txt = txt; el.textContent = txt; }
+    const txt = `🏎️ ${posPrefix}LAP ${data.lap} • ${fmt(data.elapsedMs)} • BEST ${fmt(data.bestMs)} • ${data.topKmh || 0} km/h`;
+    const cols = Array.isArray(data.sectorColors) ? data.sectorColors : ['none', 'none', 'none', 'none'];
+    const cacheKey = `${txt}|${cols.join(',')}`;
+    if (fc.cacheKey !== cacheKey) {
+      fc.cacheKey = cacheKey;
+      el.innerHTML = '';
+      const spanTxt = document.createElement('span');
+      spanTxt.textContent = txt;
+      const chipsWrap = document.createElement('span');
+      chipsWrap.className = 'f1-sec-chips';
+      for (let i = 0; i < 4; i++) {
+        const c = document.createElement('span');
+        const col = cols[i] || 'none';
+        c.className = `f1-sec-chip${col !== 'none' ? ` ${col}` : ''}`;
+        c.textContent = `S${i + 1}`;
+        chipsWrap.appendChild(c);
+      }
+      el.appendChild(spanTxt);
+      el.appendChild(chipsWrap);
+    }
   }
 
   bindF1RaceCallbacks({ onTrigger, onAccept, onDecline, onStartNow, onCancel, onFreeDrive, onRaceAgain }) {
@@ -1669,10 +1790,12 @@ export class HUDManager {
   }
 
   updateF1RaceHUD(snap) {
-    const pill = document.getElementById('f1-hud-pill');
+    const pill = this.f1HudPill || document.getElementById('f1-hud-pill');
     const list = document.getElementById('f1-race-standings');
     if (!snap) {
       if (list) list.classList.add('hidden');
+      if (pill) pill.classList.add('hidden');
+      if (this._f1HudCache) this._f1HudCache.shown = false;
       return;
     }
     const fmt = (ms) => {
@@ -1710,6 +1833,8 @@ export class HUDManager {
     if (!modal || !rowsEl) return;
 
     modal.classList.remove('hidden');
+    modal.style.display = '';
+    modal.style.pointerEvents = 'auto';
     rowsEl.innerHTML = '';
     const medals = ['🥇 1st', '🥈 2nd', '🥉 3rd', '4th', '5th'];
     for (const r of (standings || [])) {
@@ -1751,7 +1876,16 @@ export class HUDManager {
 
   hideF1ResultsModal() {
     const modal = document.getElementById('f1-results-modal');
-    if (modal) modal.classList.add('hidden');
+    if (modal) {
+      modal.classList.add('hidden');
+      modal.style.display = 'none';
+      modal.style.pointerEvents = 'none';
+    }
+  }
+
+  isF1ResultsOpen() {
+    const modal = document.getElementById('f1-results-modal');
+    return Boolean(modal && !modal.classList.contains('hidden') && modal.style.display !== 'none');
   }
 
   bindVoiceCallbacks({ onToggleMic, onToggleSpeaker, onLeaveRoom } = {}) {

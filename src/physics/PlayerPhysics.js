@@ -297,7 +297,7 @@ export class PlayerPhysics {
     let best = null;
     let bestScore = Infinity;
     for (const v of g.vehicles) {
-      if (v.destroyed) continue;
+      if (v.destroyed || v._hiddenForRace) continue;
       const d = g.player.pos.distanceTo(v.group.position);
       const maxReach = Vehicle.getBoardReach(v.type);
       if (d < maxReach && d < bestScore) {
@@ -394,7 +394,6 @@ export class PlayerPhysics {
       if (fv.type === 'f1') {
         fv.slipstreaming = false;
         fv.catchUpRechargeMul = 1.0;
-        fv.catchUpPadBonusSec = 0.0;
         fv.f1LoopRank = 0;
         fv.f1LoopCount = 0;
       }
@@ -411,7 +410,7 @@ export class PlayerPhysics {
 
       for (let i = 0; i < g.vehicles.length; i++) {
         const other = g.vehicles[i];
-        if (other === playerVeh || other.type !== 'f1' || other.destroyed) continue;
+        if (other === playerVeh || other.type !== 'f1' || other.destroyed || other._hiddenForRace) continue;
         if (Math.abs(other.group.position.y - myPos.y) > 3.5) continue;
         const dx = other.group.position.x - myPos.x;
         const dz = other.group.position.z - myPos.z;
@@ -442,7 +441,6 @@ export class PlayerPhysics {
             gapFrac = Math.max(gapFrac, Math.min(1, pctDiff / 35));
           }
           playerVeh.catchUpRechargeMul = 1.0 + gapFrac * 1.15;
-          playerVeh.catchUpPadBonusSec = gapFrac * 1.1;
         }
       } else if (f1Loop?.getProgressAt && f1Loop.isOnF1Corridor?.(myPos.x, myPos.z, 4)) {
         let count = 0;
@@ -472,7 +470,6 @@ export class PlayerPhysics {
           const gapMeters = ((((maxLeadU - myU) % 1) + 1) % 1) * (f1Loop.loopLength || 2800);
           const gapFrac = ahead > 0 ? Math.min(1, gapMeters / 260) : 0;
           playerVeh.catchUpRechargeMul = 1.0 + gapFrac * 1.15;
-          playerVeh.catchUpPadBonusSec = gapFrac * 1.1;
         }
       }
     }
@@ -483,6 +480,7 @@ export class PlayerPhysics {
       ? { forward: false, backward: false, left: false, right: false, brake: true, boost: false, sprint: false }
       : input;
     for (const v of g.vehicles) {
+      if (v._hiddenForRace) continue;
       const isDriver = g.player.vehicle === v && !g.player.isPassenger;
       if (isDriver || v.remoteControlled || v.driver !== null) {
         v._settledIdle = false;
@@ -549,7 +547,8 @@ export class PlayerPhysics {
                 ? 'drive_truck'
                 : 'sit';
         g.player.rig.animate(g.player.anim, dt, Math.abs(v.speed));
-        g.hud.updateVehicleHUD(v);
+        const raceHudSnap = g.f1Race?.isRacingLocal?.() ? g.f1Race._buildLocalHudSnapshot() : null;
+        g.hud.updateVehicleHUD(v, null, raceHudSnap);
       }
     } else {
       this.updateOnFootMovement(dt, input);
@@ -577,18 +576,21 @@ export class PlayerPhysics {
       }
       const maxSpd = v.type === 'f1' ? 85 : v.type === 'jet' ? 76 : v.type === 'plane' ? 54 : v.type === 'truck' ? 26.5 : v.type === 'auto' ? 17.5 : v.type === 'bike' ? 32 : 36;
       g.sound.updateVehicleAudio(v.type, Math.min(1.2, Math.abs(v.speed) / maxSpd), sirenGain, dt, v.audioFlags);
-      if (g.sky.isNight() && v.type !== 'cycle') {
+      if (g.sky.isNight() && v.type !== 'cycle' && !g.lighting?._lowFpsFallback && g.lighting?.graphicsPreset !== 'low') {
         const fwdX = Math.sin(v.group.rotation.y);
         const fwdZ = Math.cos(v.group.rotation.y);
+        g.playerHeadlight.visible = true;
         g.playerHeadlight.intensity = 3.2;
         g.playerHeadlight.position.set(v.group.position.x + fwdX * 1.9, v.group.position.y + 0.9, v.group.position.z + fwdZ * 1.9);
         g.playerHeadlight.target.position.set(v.group.position.x + fwdX * 18, v.group.position.y + 0.2, v.group.position.z + fwdZ * 18);
       } else {
         g.playerHeadlight.intensity = 0;
+        g.playerHeadlight.visible = false;
       }
     } else {
       g.sound.updateVehicleAudio(null, 0, sirenGain, dt);
       g.playerHeadlight.intensity = 0;
+      g.playerHeadlight.visible = false;
     }
 
     const camWaterLv = g.map.getWaterLevel(g.camera.position.x, g.camera.position.z, g.camera.position.y);
@@ -1302,12 +1304,12 @@ export class PlayerPhysics {
     // A. Vehicle vs Vehicle (True Tight 2D OBB per car/bike/cycle/aircraft!)
     for (let i = 0; i < g.vehicles.length; i++) {
       const a = g.vehicles[i];
-      if (a.destroyed || a._raceProtectUntilMs > nowMs) continue;
+      if (a.destroyed || a._hiddenForRace || a._raceProtectUntilMs > nowMs) continue;
       const aHW = a.halfW || 0.90;
       const aHL = a.halfL || 2.15;
       for (let j = i + 1; j < g.vehicles.length; j++) {
         const b = g.vehicles[j];
-        if (b.destroyed || b._raceProtectUntilMs > nowMs) continue;
+        if (b.destroyed || b._hiddenForRace || b._raceProtectUntilMs > nowMs) continue;
         if (a._settledIdle && b._settledIdle) continue;
         if (Math.abs(a.group.position.y - b.group.position.y) > 2.2) continue;
         const bHW = b.halfW || 0.90;

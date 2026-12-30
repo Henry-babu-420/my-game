@@ -567,6 +567,43 @@ input[type="text"], input[type="password"] {
   letter-spacing: 0.3px;
   backdrop-filter: blur(8px);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.f1-sec-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.f1-sec-chip {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 9.5px;
+  font-weight: 800;
+  background: rgba(148, 163, 184, 0.16);
+  color: #94a3b8;
+}
+
+.f1-sec-chip.purple {
+  background: rgba(168, 85, 247, 0.28);
+  color: #e9d5ff;
+  border: 1px solid rgba(192, 132, 252, 0.65);
+}
+
+.f1-sec-chip.green {
+  background: rgba(34, 197, 94, 0.26);
+  color: #bbf7d0;
+  border: 1px solid rgba(74, 222, 128, 0.65);
+}
+
+.f1-sec-chip.yellow {
+  background: rgba(234, 179, 8, 0.26);
+  color: #fef08a;
+  border: 1px solid rgba(250, 204, 21, 0.65);
 }
 
 .stat-pill {
@@ -779,7 +816,7 @@ input[type="text"], input[type="password"] {
 
 .vehicle-hint {
   position: absolute;
-  bottom: 118px;
+  bottom: 132px;
   right: 22px;
   max-width: min(340px, calc(100vw - 44px));
   background: rgba(12, 15, 19, 0.9);
@@ -794,6 +831,10 @@ input[type="text"], input[type="password"] {
   text-align: right;
   white-space: normal;
   z-index: 22;
+}
+
+.vehicle-hint.f1-hint {
+  bottom: 196px;
 }
 
 .ride-cam-bar {
@@ -917,6 +958,41 @@ input[type="text"], input[type="password"] {
   margin: 2px 0 6px;
 }
 
+.veh-telemetry-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.veh-f1-delta {
+  font-family: monospace;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.72);
+  color: #cbd5e1;
+}
+
+.veh-f1-delta.ahead {
+  color: #4ade80;
+  border-color: rgba(74, 222, 128, 0.5);
+  background: rgba(20, 83, 45, 0.45);
+}
+
+.veh-f1-delta.behind {
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.5);
+  background: rgba(127, 29, 29, 0.45);
+}
+
+.veh-f1-delta.leader {
+  color: #fde047;
+  border-color: rgba(250, 204, 21, 0.55);
+  background: rgba(113, 63, 18, 0.45);
+}
+
 .veh-gear-badge {
   font-size: 12px;
   font-weight: 800;
@@ -930,13 +1006,13 @@ input[type="text"], input[type="password"] {
 
 .veh-rpm-wrap {
   display: grid;
-  grid-template-columns: repeat(8, 1fr);
-  gap: 3px;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 2.5px;
   margin-bottom: 5px;
 }
 
 .veh-rpm-led {
-  height: 3px;
+  height: 3.5px;
   border-radius: 1.5px;
   background: rgba(255, 255, 255, 0.12);
   transition: background-color 0.05s;
@@ -947,12 +1023,33 @@ input[type="text"], input[type="password"] {
 }
 
 .veh-rpm-led.on-mid {
-  background: #f59e0b;
+  background: #eab308;
 }
 
 .veh-rpm-led.on-high {
-  background: #38bdf8;
-  box-shadow: 0 0 6px rgba(56, 189, 248, 0.75);
+  background: #ef4444;
+  box-shadow: 0 0 6px rgba(239, 68, 68, 0.8);
+}
+
+@keyframes f1ShiftBlink {
+  from { opacity: 1; }
+  to { opacity: 0.25; }
+}
+
+.veh-rpm-wrap.shift-flash .veh-rpm-led.on-high {
+  animation: f1ShiftBlink 0.15s infinite alternate;
+}
+
+.veh-chip.drs {
+  background: rgba(16, 185, 129, 0.20);
+  border-color: rgba(52, 211, 153, 0.62);
+  color: #6ee7b7;
+}
+
+.veh-chip.harvest {
+  background: rgba(34, 197, 94, 0.24);
+  border-color: rgba(74, 222, 128, 0.75);
+  color: #bbf7d0;
 }
 
 .veh-stats small {
@@ -1006,6 +1103,11 @@ input[type="text"], input[type="password"] {
 .veh-boost-fill.active {
   background: linear-gradient(90deg, #38bdf8, #f59e0b);
   box-shadow: 0 0 8px rgba(245, 158, 11, 0.65);
+}
+
+.veh-boost-fill.harvest {
+  background: linear-gradient(90deg, #16a34a, #4ade80);
+  box-shadow: 0 0 8px rgba(74, 222, 128, 0.7);
 }
 
 .veh-hp-track {
@@ -1904,6 +2006,11 @@ input[type="text"], input[type="password"] {
   z-index: 46;
 }
 
+.f1-results-modal.hidden {
+  display: none !important;
+  pointer-events: none !important;
+}
+
 .f1-results-head {
   display: flex;
   flex-direction: column;
@@ -2011,9 +2118,8 @@ input[type="text"], input[type="password"] {
 /* Compact Right-Side Voice Chat Dock (Mic + Speaker) */
 .voice-dock {
   position: absolute;
-  top: 50%;
+  top: clamp(198px, 28vh, 240px);
   right: 16px;
-  transform: translateY(-50%);
   display: flex;
   flex-direction: column;
   align-items: flex-end;

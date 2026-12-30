@@ -745,6 +745,7 @@ export class NPCManager {
       if (npc.rig.setLabelVisible) npc.rig.setLabelVisible(visibleNow && distSqPlayer <= labelDistSq);
       else if (npc.rig.labelSprite) npc.rig.labelSprite.visible = visibleNow && distSqPlayer <= labelDistSq;
       if (npc.rig.setCastShadow) npc.rig.setCastShadow(distSqPlayer <= shadowDistSq);
+      if (distSqPlayer > 120 * 120 && !(stealthMode && npc.isFamilyAlert)) continue;
       const inAnimRange = visibleNow && distSqPlayer <= animDistSq;
       if (npc.knockTimer > 0) {
         npc.knockTimer -= dt;
@@ -816,16 +817,18 @@ export class NPCManager {
           npc.pos.x += moveX;
           npc.pos.z += moveZ;
           this.map.resolveHorizontalCollision(npc.pos, 0.42, npc.pos.y);
-          for (let vi = 0; vi < vehicles.length; vi++) {
-            const v = vehicles[vi];
-            if (Math.abs(npc.pos.y - v.group.position.y) > 1.8) continue;
-            const vdx = npc.pos.x - v.group.position.x;
-            const vdz = npc.pos.z - v.group.position.z;
-            const vd = Math.hypot(vdx, vdz);
-            const minV = (v.halfW || 0.9) + 0.55;
-            if (vd < minV && vd > 0.001) {
-              npc.pos.x = v.group.position.x + (vdx / vd) * minV;
-              npc.pos.z = v.group.position.z + (vdz / vd) * minV;
+          if (visibleNow) {
+            for (let vi = 0; vi < vehicles.length; vi++) {
+              const v = vehicles[vi];
+              if (Math.abs(npc.pos.y - v.group.position.y) > 1.8) continue;
+              const vdx = npc.pos.x - v.group.position.x;
+              const vdz = npc.pos.z - v.group.position.z;
+              const vd = Math.hypot(vdx, vdz);
+              const minV = (v.halfW || 0.9) + 0.55;
+              if (vd < minV && vd > 0.001) {
+                npc.pos.x = v.group.position.x + (vdx / vd) * minV;
+                npc.pos.z = v.group.position.z + (vdz / vd) * minV;
+              }
             }
           }
           if (Math.hypot(npc.pos.x - px, npc.pos.z - pz) < npc.speed * dt * 0.3) {

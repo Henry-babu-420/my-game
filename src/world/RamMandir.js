@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createAtlasSignMesh } from './Textures.js';
 import { createBotanicalClusterGeometry } from './EnvironmentProps.js';
-import { mergeStaticSubtree } from './PBRMaps.js';
+import { mergeStaticSubtree, bakePlainColorMaterials, freezeStaticMatrices } from './PBRMaps.js';
 
 export const MANDIR_CX = 230;
 export const MANDIR_CZ = 72;
@@ -420,7 +420,6 @@ export function buildAyodhyaRamMandir(map) {
     addStaticBox(2.35, 0.78, 2.55, px, 0.39, 24.0, sandstoneDarkMat, false);
     const sh = new THREE.Mesh(singhdwarShaftGeo, sandstoneMat);
     sh.position.set(px, 3.62, 24.0);
-    sh.castShadow = true;
     sh.receiveShadow = true;
     scene.add(sh);
     map.addCollider(px, 24.0, 1.85, 2.0, 0, 6.6, 'mandir');
@@ -450,7 +449,6 @@ export function buildAyodhyaRamMandir(map) {
   );
   archUpperCanopy.scale.set(1.0, 1.0, 0.22);
   archUpperCanopy.position.set(MANDIR_CX, 6.70, 24.0);
-  archUpperCanopy.castShadow = true;
   for (const px of [-6.8, -2.4, 2.4, 6.8]) {
     addStaticBox(0.55, 0.9, 0.55, MANDIR_CX + px, 6.75, 24.0, sandstoneDarkMat, false);
   }
@@ -503,7 +501,6 @@ export function buildAyodhyaRamMandir(map) {
     addHorizontalCorniceMoulding(sx, 3.8, sz, 4.1, 4.1, 0.36, sandstoneDarkMat, sandstoneLightMat);
     const shik = new THREE.Mesh(miniShikGeo, sandstoneMat);
     shik.position.set(sx, 6.02, sz);
-    shik.castShadow = true;
     const amal = new THREE.Mesh(miniAmalGeo, goldMat);
     amal.position.set(sx, 8.22, sz);
     const gOrb = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.92, 10), goldMat);
@@ -521,7 +518,6 @@ export function buildAyodhyaRamMandir(map) {
     addStaticBox(2.2, 0.9, 2.2, dx, 0.45, dz, sandstoneDarkMat, true);
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.56, 6.2, 10), sandstoneMat);
     shaft.position.set(dx, 3.8, dz);
-    shaft.castShadow = true;
     scene.add(shaft);
     for (let tier = 0; tier < 3; tier++) {
       const ty = 2.6 + tier * 1.45;
@@ -738,7 +734,7 @@ export function buildAyodhyaRamMandir(map) {
   const shaftInst = new THREE.InstancedMesh(buildFlutedColumnGeo(0.39, 0.30, 5.2, 20, 10), sandstoneMat, count);
   const collarInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.46, 0.33, 0.46, 12), sandstoneDarkMat, count);
   const capInst = new THREE.InstancedMesh(buildBracketCapitalGeo(1.0), sandstoneLightMat, count);
-  shaftInst.castShadow = true;
+  shaftInst.castShadow = false;
   shaftInst.receiveShadow = true;
 
   const dummy = new THREE.Object3D();
@@ -1260,10 +1256,17 @@ export function buildAyodhyaRamMandir(map) {
 
   let chimeTimer = 14.0;
   let wasNearMandir = false;
-  mergeStaticSubtree(mandirRoot, new Set([...diyaFlames, flagMesh, ...bells.map((b) => b.pivot)]));
+  const mandirExclude = new Set([...diyaFlames, flagMesh, petalInst, ...bells.map((b) => b.pivot)].filter(Boolean));
+  bakePlainColorMaterials(mandirRoot, mandirExclude);
+  mergeStaticSubtree(mandirRoot, mandirExclude);
+  for (const dynObj of mandirExclude) {
+    dynObj.traverse?.((d) => { d.userData.dynamicMatrix = true; });
+  }
+  freezeStaticMatrices(mandirRoot, mandirExclude);
   const petalDummy = new THREE.Object3D();
 
   return {
+    root: mandirRoot,
     center: new THREE.Vector3(MANDIR_CX, 0, MANDIR_CZ),
     bells,
     getZoneLights(playerPos) {
