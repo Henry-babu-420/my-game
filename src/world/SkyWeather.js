@@ -354,6 +354,7 @@ export class SkyWeather {
     this.disablePointLights = false;
     this.maxPointLights = 1;
     this.waterQuality = 0.5;
+    this.fogQualityMul = 1.0;
     // 3. Physically Balanced Key/Sky/Bounce PBR Light Rig
     // Cool Azure Sky Hemisphere (cool blue-tinted shadows) vs Natural Earth Bounce
     this.hemiLight = new THREE.HemisphereLight(0x68aeff, 0x4a4e3d, 0.86);
@@ -588,9 +589,12 @@ export class SkyWeather {
       this.fog.density = 0.0125;
       this.skyUniforms.uHorizonColor.value.copy(this._underwaterCol);
     } else {
+      // Subtle atmospheric valley mist (misty blue-grey in Day, cool dusk indigo in Night, scaled softly for LOW far clip)
+      this._horizonCol.lerp(this._tmpColA.setHex(0xb8cbe0), dayFactor * 0.16);
       this.scene.background.copy(this._horizonCol);
       this.fog.color.copy(this._horizonCol);
-      this.fog.density = 0.00105 + (1 - dayFactor) * 0.00025 + goldenFactor * 0.00022;
+      const baseFog = 0.00122 + (1 - dayFactor) * 0.00024 + goldenFactor * 0.00026;
+      this.fog.density = baseFog * (this.fogQualityMul || 1.0);
     }
 
     // Warm Golden-White Key Sunlight vs Cool Blue-Tinted Sky Hemisphere Shadows

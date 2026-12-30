@@ -4737,7 +4737,7 @@ export class Vehicle {
         suv: { maxFwd: 38, maxRev: -10.5, accel: 17, turn: 1.85, drag: 0.988, gears: [8.5, 15, 21.5, 28, 33, 38] },
         police: { maxFwd: 42, maxRev: -11.5, accel: 20, turn: 2.0, drag: 0.988, gears: [9.5, 17, 24.5, 31, 37, 42] },
         truck: { maxFwd: 27, maxRev: -7.5, accel: 12, turn: 1.45, drag: 0.986, gears: [5.5, 9, 13, 17, 21, 24, 27] },
-        f1: { maxFwd: 84, maxRev: -14, accel: 35, turn: 2.25, drag: 0.992, gears: [16, 28, 40, 54, 68, 84, 110, 140] },
+        f1: { maxFwd: 84, maxRev: -14, accel: 35, turn: 2.25, drag: 0.992, gears: [17, 29, 41, 54, 68, 84, 108, 140] },
       }[this.type] || { maxFwd: 36, maxRev: -10, accel: 18, turn: 1.95, drag: 0.988, gears: [8, 15, 22, 29, 36] };
 
       const targetSteerAngle = isControlled ? steer * (this.type === 'auto' ? 0.34 : 0.65) : 0;
@@ -4870,12 +4870,17 @@ export class Vehicle {
       }
 
       const f1SlipBonus = this.type === 'f1' && this.slipstreaming ? 8.0 : 0; // ~29 km/h drafting pull
-      const f1LaunchBoost = (this.type === 'f1' && Math.abs(this.speed) < 42) ? 1.18 : 1.0;
+      const f1GearIdx = typeof this.gear === 'number' ? this.gear : 1;
+      const f1TorqueMul = this.type === 'f1'
+        ? [1.56, 1.38, 1.24, 1.12, 1.02, 0.94, 1.14, 1.04][Math.max(0, Math.min(7, f1GearIdx - 1))]
+        : 1.0;
       const activeMaxFwd = this.type === 'f1'
         ? Math.min(140.2, specs.maxFwd + 54.5 * this.boostIntensity + f1SlipBonus) // caps ~498-505 km/h
         : specs.maxFwd;
+      const f1SpdRatio = this.type === 'f1' ? THREE.MathUtils.clamp(Math.abs(this.speed) / Math.max(1, activeMaxFwd), 0, 1.1) : 0;
+      const f1AeroPull = this.type === 'f1' ? Math.max(0.28, 1.06 - f1SpdRatio * f1SpdRatio * 0.62) : 1.0;
       const activeAccel = this.type === 'f1'
-        ? (specs.accel * f1LaunchBoost * (1 + 0.54 * this.boostIntensity + (this.slipstreaming ? 0.14 : 0)))
+        ? (specs.accel * f1TorqueMul * f1AeroPull * (1 + 0.56 * this.boostIntensity + (this.slipstreaming ? 0.14 : 0)))
         : specs.accel;
 
       let f1SlipRatio = 0;
@@ -5109,6 +5114,9 @@ export class Vehicle {
               this._tmp.copy(this.group.position).setY(this.group.position.y + 0.32);
               particleFx?.emitCrash?.(this._tmp);
             }
+            if (isControlled && this.type === 'f1') {
+              soundEngine?.f1Audio?.triggerTecproThump?.(Math.min(1, absSpd / 55));
+            }
             break;
           }
           // Normal velocity component INTO obstacle: glancing wall/barrier scrapes slide smoothly with ZERO damage!
@@ -5136,18 +5144,20 @@ export class Vehicle {
         const kb = map.f1Loop?.isOnKerbOrBreaker?.(this.group.position.x, this.group.position.z, this.group.position.y);
         this._onKerb = Boolean(kb?.onKerb && absSpd > 10);
         this._onBreaker = Boolean(kb?.onBreaker && absSpd > 10);
-        if (this._onKerb || this._onBreaker) {
-          this._kerbVibTimer = 0.09;
+        if ((this._onKerb || this._onBreaker) || absSpd > 94.0) {
+          if (this._onKerb || this._onBreaker) this._kerbVibTimer = 0.09;
           if (absSpd > 69.4 && this._f1KerbSparkTimer <= 0) {
-            this._f1KerbSparkTimer = 0.085;
+            this._f1KerbSparkTimer = absSpd > 94.0 && !this._onKerb && !this._onBreaker ? 0.22 : 0.085;
             this._tmp.copy(this.group.position).addScaledVector(fwd, -1.65).setY(this.group.position.y + 0.14);
-            particleFx?.emitF1Sparks?.(this._tmp, fwd.x, fwd.z, absSpd, 4);
+            particleFx?.emitF1Sparks?.(this._tmp, fwd.x, fwd.z, absSpd, (this._onKerb || this._onBreaker) ? 4 : 2);
           }
         }
-        if (this.audioFlags.braking && absSpd > 28 && this._tyreSmokeTimer <= 0) {
-          this._tyreSmokeTimer = 0.07;
-          this._tmp.copy(this.group.position).addScaledVector(fwd, -1.42).setY(this.group.position.y);
-          particleFx?.emitTyreSmoke?.(this._tmp, fwd.x, fwd.z, 2);
+        if ((this.audioFlags.braking && absSpd > 24) || (f1SlipRatio > 0.38 && absSpd > 32)) {
+          if (this._tyreSmokeTimer <= 0) {
+            this._tyreSmokeTimer = 0.07;
+            this._tmp.copy(this.group.position).addScaledVector(fwd, -1.42).setY(this.group.position.y);
+            particleFx?.emitTyreSmoke?.(this._tmp, fwd.x, fwd.z, 2);
+          }
         }
         if (f1SlipRatio > 0.35 && this._f1KerbSparkTimer <= 0 && absSpd > 69.4) {
           this._f1KerbSparkTimer = 0.14;

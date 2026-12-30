@@ -656,6 +656,11 @@ function buildTyreCompoundColorMap(cfg) {
     c.fillStyle = cfg.tyreHex;
     c.fillRect(24, yMid - 7, 165, 11);
     c.fillRect(280, yMid - 7, 165, 11);
+    // Crisp motorsport sidewall brand tick notches
+    c.fillStyle = 'rgba(248, 250, 252, 0.72)';
+    for (let tx = 8; tx < S; tx += 32) {
+      c.fillRect(tx, yMid + 8, 2, 5);
+    }
     c.fillStyle = '#cfd4da';
     c.font = 'bold 13px sans-serif';
     c.textAlign = 'center';
@@ -1510,14 +1515,18 @@ export function buildF1HeroCar(veh, liveryKeyOrName = 'f1-01', shared = {}) {
     hCollar.rotation.x = 0.35;
     veh.chassisVisual.add(hCollar);
 
-    veh.chassisVisual.add(new THREE.Mesh(buildAeroStrutGeo(new THREE.Vector3(sx * 0.28, 0.59, 0.42), new THREE.Vector3(sx * 0.46, 0.635, 0.42), 0.022, 0.008), R.carbonMat));
-    veh.chassisVisual.add(new THREE.Mesh(buildAeroStrutGeo(new THREE.Vector3(sx * 0.46, 0.51, 0.46), new THREE.Vector3(sx * 0.46, 0.635, 0.42), 0.018, 0.007), R.carbonMat));
-    const mPod = new THREE.Mesh(remapSolidUV(new THREE.BoxGeometry(0.145, 0.062, 0.075), 0.045, 0.022), L.paintMat);
+    veh.chassisVisual.add(new THREE.Mesh(buildAeroStrutGeo(new THREE.Vector3(sx * 0.28, 0.59, 0.42), new THREE.Vector3(sx * 0.46, 0.635, 0.42), 0.020, 0.007), R.carbonMat));
+    veh.chassisVisual.add(new THREE.Mesh(buildAeroStrutGeo(new THREE.Vector3(sx * 0.46, 0.51, 0.46), new THREE.Vector3(sx * 0.46, 0.635, 0.42), 0.016, 0.006), R.carbonMat));
+    const mPod = new THREE.Mesh(remapSolidUV(new THREE.CapsuleGeometry(0.030, 0.088, 4, 8), 0.045, 0.022), L.paintMat);
+    mPod.rotation.z = Math.PI / 2;
+    mPod.scale.set(1.0, 1.0, 1.15);
     mPod.position.set(sx * 0.47, 0.64, 0.42);
-    const mGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 0.044), L.visorMat);
+    const mBezel = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.050, 0.026), R.carbonMat);
+    mBezel.position.set(sx * 0.47, 0.64, 0.394);
+    const mGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.105, 0.038), L.visorMat);
     mGlass.rotation.y = Math.PI;
-    mGlass.position.set(sx * 0.47, 0.64, 0.381);
-    veh.chassisVisual.add(mPod, mGlass);
+    mGlass.position.set(sx * 0.47, 0.64, 0.380);
+    veh.chassisVisual.add(mPod, mBezel, mGlass);
   }
 
   // 4. Sculpted Sidepods, Recessed Radiator Mouths, Engine Cover, Shark Fin & T-Cam Pod
@@ -1590,14 +1599,19 @@ export function buildF1HeroCar(veh, liveryKeyOrName = 'f1-01', shared = {}) {
   }
   const heatBay = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.23, 0.44), R.foilMat);
   heatBay.position.set(0, 0.32, -1.98);
-  const tailPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.060, 0.26, 14, 1, false), R.bluedTiMat);
+  const crashShroud = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.15, 0.26), R.carbonMat);
+  crashShroud.position.set(0, 0.42, -2.07);
+  const tailPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.062, 0.28, 14, 1, false), R.bluedTiMat);
   tailPipe.rotation.x = Math.PI / 2;
   tailPipe.position.set(0, 0.44, -2.11);
-  veh.chassisVisual.add(heatBay, tailPipe);
-  for (const wx of [-0.072, 0.072]) {
-    const wg = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.022, 0.22, 8), R.bluedTiMat);
+  const tailBore = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.06, 12), R.darkIntakeMat);
+  tailBore.rotation.x = Math.PI / 2;
+  tailBore.position.set(0, 0.44, -2.225);
+  veh.chassisVisual.add(heatBay, crashShroud, tailPipe, tailBore);
+  for (const wx of [-0.074, 0.074]) {
+    const wg = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.024, 0.24, 8), R.bluedTiMat);
     wg.rotation.x = Math.PI / 2;
-    wg.position.set(wx, 0.405, -2.10);
+    wg.position.set(wx, 0.405, -2.105);
     veh.chassisVisual.add(wg);
   }
 

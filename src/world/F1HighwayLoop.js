@@ -198,20 +198,26 @@ export function createSeamlessHighwayMaterialSet(isF1 = false) {
   }
 
   if (isF1) {
-    // F1 Circuit: wide rubberized racing line + crisp dashed white lane guides
-    const raceGrad = ctx.createLinearGradient(W * 0.35, 0, W * 0.65, 0);
+    // FIA Grade-1 Circuit: muted-green shoulder run-off strips, wide rubberized racing groove & subtle center guide ticks
+    ctx.fillStyle = '#24352a';
+    ctx.fillRect(0, 0, Math.max(4, shW - 2), H);
+    ctx.fillRect(W - Math.max(4, shW - 2), 0, Math.max(4, shW - 2), H);
+
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(shW, 0, 12, H);
+    ctx.fillRect(W - shW - 12, 0, 12, H);
+
+    const raceGrad = ctx.createLinearGradient(W * 0.28, 0, W * 0.72, 0);
     raceGrad.addColorStop(0, 'rgba(10,12,15,0)');
-    raceGrad.addColorStop(0.5, 'rgba(10,12,15,0.28)');
+    raceGrad.addColorStop(0.5, 'rgba(10,12,15,0.34)');
     raceGrad.addColorStop(1, 'rgba(10,12,15,0)');
     ctx.fillStyle = raceGrad;
-    ctx.fillRect(W * 0.35, 0, W * 0.30, H);
+    ctx.fillRect(W * 0.28, 0, W * 0.44, H);
 
-    ctx.fillStyle = 'rgba(236, 240, 246, 0.84)';
-    for (const dx of [0.285, 0.50, 0.715]) {
-      const lx = Math.round(dx * W) - 4;
-      for (let y = 24; y < H; y += 128) {
-        ctx.fillRect(lx, y, 8, 56);
-      }
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.24)';
+    const midTickX = Math.round(W * 0.5) - 3;
+    for (let y = 32; y < H; y += 192) {
+      ctx.fillRect(midTickX, y, 6, 36);
     }
   } else {
     // GTA 6 Expressway: Crisp double yellow center median + dashed white lane dividers
@@ -312,6 +318,40 @@ function makeBrakingSkidTex() {
     ctx.fillRect(86, 0, 26, 256);
   }
   const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeChicaneHazardTex() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = 'rgba(30, 36, 46, 0.86)';
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.88)';
+    ctx.lineWidth = 18;
+    for (let i = -128; i <= 256; i += 64) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + 128, 128);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(241, 245, 249, 0.90)';
+    ctx.lineWidth = 18;
+    for (let i = -96; i <= 256; i += 64) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + 128, 128);
+      ctx.stroke();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 1);
+  tex.anisotropy = 4;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -864,19 +904,20 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
         pushColoredBox(concreteParts, 0.36, 0.58, len3d, 0x9da4ad, q, mx, my + 0.62, mz, hw + 0.48, 0, 0);
       }
 
-      // F1 Red-and-White Rumble Kerbs seated flush on inner shoulder + Dark Astroturf Runoff Aprons
+      // F1 Red-White-Yellow Alternating Rumble Kerbs seated flush on inner shoulder + Muted-Green Astroturf Runoff Aprons
       if (isLoop && !openJunc) {
         const pPrev = pts[(i - 1 + pts.length - 1) % (pts.length - 1)];
         const yawPrev = Math.atan2(p0.x - pPrev.x, p0.z - pPrev.z);
         let dYaw = yaw - yawPrev;
         while (dYaw > Math.PI) dYaw -= Math.PI * 2;
         while (dYaw < -Math.PI) dYaw += Math.PI * 2;
-        if (Math.abs(dYaw) > 0.032) {
-          const kerbCol = (i % 2 === 0) ? 0xd92626 : 0xf1f5f9;
+        if (Math.abs(dYaw) > 0.022) {
+          const kMod = i % 3;
+          const kerbCol = kMod === 0 ? 0xdc2626 : kMod === 1 ? 0xf1f5f9 : 0xfacc15;
           const sideSign = dYaw > 0 ? 1 : -1;
-          pushColoredBox(kerbParts, 1.1, 0.12, len3d, kerbCol, q, mx, my + 0.045, mz, sideSign * (hw - 0.55), 0, 0);
-          pushColoredBox(kerbParts, 0.95, 0.08, len3d, 0x26352c, q, mx, my + 0.035, mz, -sideSign * (hw - 0.45), 0, 0);
-          if (i % 3 === 0) {
+          pushColoredBox(kerbParts, 1.15, 0.09, len3d, kerbCol, q, mx, my + 0.04, mz, sideSign * (hw - 0.56), 0, 0);
+          pushColoredBox(kerbParts, 1.05, 0.07, len3d, 0x22382b, q, mx, my + 0.032, mz, -sideSign * (hw - 0.48), 0, 0);
+          if (i % 3 === 0 && Math.abs(dYaw) > 0.030) {
             const cx = mx - sideSign * Math.cos(yaw) * (hw + 1.35);
             const cz = mz + sideSign * Math.sin(yaw) * (hw + 1.35);
             chevronTransforms.push({ x: cx, y: my + 1.35, z: cz, yaw: yaw + (sideSign > 0 ? -Math.PI * 0.5 : Math.PI * 0.5) });
@@ -1954,6 +1995,7 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
   const chicaneBarrierParts = [];
   const chicaneKerbParts = [];
   const tyreTransforms = [];
+  const hazardTransforms = [];
   const bollardTransforms = [];
   const brakePostTransforms = [];
 
@@ -1981,23 +2023,29 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     const halfDepth = 1.15;
     const bodySpan = rectMaxLat - rectMinLat; // ~11.83m
 
-    // 7 alternating Red & White FIA Tecpro padded ribs + dark plinth & top safety rail
+    // Beveled dark-base + 7 alternating Red & White FIA Tecpro energy-absorbing cushion modules
     const segCount = 7;
     const segW = bodySpan / segCount;
     for (let s = 0; s < segCount; s++) {
       const segLat = rectMinLat + (s + 0.5) * segW;
       const sx = pose.x + rx * segLat;
       const sz = pose.z + rz * segLat;
-      const col = s % 2 === 0 ? 0xdc2626 : 0xf8fafc;
-      pushColoredBox(chicaneBarrierParts, segW + 0.02, 0.96, 2.24, col, cq, sx, pose.y + 0.60, sz);
-      pushColoredBox(chicaneBarrierParts, segW + 0.02, 0.16, 2.38, 0x334155, cq, sx, pose.y + 0.08, sz);
-      pushColoredBox(chicaneBarrierParts, segW + 0.02, 0.12, 2.34, s % 2 === 0 ? 0xf8fafc : 0xdc2626, cq, sx, pose.y + 1.14, sz);
+      const col = s % 2 === 0 ? 0xdc2626 : 0xf1f5f9;
+      const topCol = s % 2 === 0 ? 0xf1f5f9 : 0xdc2626;
+      // Wide dark ballast base + chamfered cushion waist + recessed safety cap + top bumper lip
+      pushColoredBox(chicaneBarrierParts, segW + 0.02, 0.18, 2.42, 0x1e2530, cq, sx, pose.y + 0.09, sz);
+      pushColoredBox(chicaneBarrierParts, segW - 0.04, 0.58, 2.20, col, cq, sx, pose.y + 0.46, sz);
+      pushColoredBox(chicaneBarrierParts, segW + 0.01, 0.34, 2.02, col, cq, sx, pose.y + 0.90, sz);
+      pushColoredBox(chicaneBarrierParts, segW - 0.02, 0.11, 2.12, topCol, cq, sx, pose.y + 1.12, sz);
     }
 
-    // Twin slim steel pylons mounting the bidirectional directional chevron arrow board cleanly above the island
+    // Diagonal red/white painted hazard runoff apron flush on asphalt framing the chicane island
     const boardLat = (rectMinLat + rectMaxLat) * 0.5;
     const bx = pose.x + rx * boardLat;
     const bz = pose.z + rz * boardLat;
+    hazardTransforms.push({ x: bx, y: pose.y + 0.036, z: bz, yaw, w: bodySpan + 1.6, d: 4.1 });
+
+    // Twin slim steel pylons mounting the bidirectional directional chevron arrow board cleanly above the island
     pushColoredBox(chicaneBarrierParts, 0.14, 1.45, 0.14, 0x334155, cq, bx + rx * -1.4, pose.y + 1.45, bz + rz * -1.4);
     pushColoredBox(chicaneBarrierParts, 0.14, 1.45, 0.14, 0x334155, cq, bx + rx * 1.4, pose.y + 1.45, bz + rz * 1.4);
 
@@ -2027,29 +2075,41 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     const tyreZ = pose.z + rz * innerEdgeLat;
     tyreTransforms.push({ x: tyreX, y: pose.y, z: tyreZ, r: tyreR });
 
-    // Visual non-blocking flexible orange/white apex bollard cones right off the rounded nose tip
-    for (const bs of [-0.95, 0.95]) {
+    // 3 thin flexible orange/white apex bollards bordering the open racing line
+    for (const bs of [-1.25, 0.0, 1.25]) {
       bollardTransforms.push({
-        x: pose.x + rx * (tipLat - cs.sideSign * 0.35) + tx * bs,
+        x: pose.x + rx * (tipLat - cs.sideSign * 0.36) + tx * bs,
         y: pose.y,
-        z: pose.z + rz * (tipLat - cs.sideSign * 0.35) + tz * bs,
+        z: pose.z + rz * (tipLat - cs.sideSign * 0.36) + tz * bs,
       });
     }
 
-    // Flush sloped F1 red/white apex rumble kerbs tucked on the racing edge around the nose (+0.035m, zero flip!)
+    // Sloped F1 red/white/yellow apex rumble + sausage kerbs tucked on racing edge (+0.036m, smooth slide!)
     const kerbLat = tipLat - cs.sideSign * 0.45;
     for (let k = -2; k <= 2; k++) {
-      const kCol = Math.abs(k) % 2 === 0 ? 0xdc2626 : 0xf8fafc;
+      const kMod = (k + 2) % 3;
+      const kCol = kMod === 0 ? 0xdc2626 : kMod === 1 ? 0xf8fafc : 0xfacc15;
       pushColoredBox(
         chicaneKerbParts,
-        0.78,
-        0.06,
-        1.15,
+        0.84,
+        0.055,
+        1.18,
         kCol,
         cq,
-        pose.x + rx * kerbLat + tx * (k * 1.18),
-        pose.y + 0.035,
-        pose.z + rz * kerbLat + tz * (k * 1.18)
+        pose.x + rx * kerbLat + tx * (k * 1.20),
+        pose.y + 0.036,
+        pose.z + rz * kerbLat + tz * (k * 1.20)
+      );
+      pushColoredBox(
+        chicaneKerbParts,
+        0.42,
+        0.040,
+        1.14,
+        kMod === 2 ? 0xdc2626 : 0xfacc15,
+        cq,
+        pose.x + rx * (kerbLat + cs.sideSign * 0.28) + tx * (k * 1.20),
+        pose.y + 0.072,
+        pose.z + rz * (kerbLat + cs.sideSign * 0.28) + tz * (k * 1.20)
       );
     }
 
@@ -2090,6 +2150,34 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     ckMesh.castShadow = false;
     scene.add(ckMesh);
     for (const g of chicaneKerbParts) g.dispose();
+  }
+
+  // Instanced diagonal red/white chicane hazard runoff aprons (1 draw call, castShadow = false)
+  if (hazardTransforms.length) {
+    const hazGeo = new THREE.PlaneGeometry(1.0, 1.0);
+    hazGeo.rotateX(-Math.PI / 2);
+    const hazMat = new THREE.MeshStandardMaterial({
+      map: makeChicaneHazardTex(),
+      roughness: 0.90,
+      metalness: 0.02,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const hazInst = new THREE.InstancedMesh(hazGeo, hazMat, hazardTransforms.length);
+    hazInst.castShadow = false;
+    hazInst.receiveShadow = true;
+    for (let i = 0; i < hazardTransforms.length; i++) {
+      const h = hazardTransforms[i];
+      dummy.position.set(h.x, h.y, h.z);
+      dummy.rotation.set(0, h.yaw, 0);
+      dummy.scale.set(h.w, 1, h.d);
+      dummy.updateMatrix();
+      hazInst.setMatrixAt(i, dummy.matrix);
+    }
+    hazInst.instanceMatrix.needsUpdate = true;
+    hazInst.computeBoundingSphere();
+    scene.add(hazInst);
   }
 
   // Instanced stacked FIA black/red rubber tyres at each chicane nose (3 tyres per stack -> 2 InstancedMeshes)
@@ -2253,7 +2341,7 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     }
   }
 
-  // Crisp Vertical 150 / 100 / 50m Black-on-White Braking Distance Boards (FrontSide + Dark Backing + Grounded Breakaway Posts)
+  // Crisp Vertical 150 / 100 / 50m Black-on-White Braking Distance Boards (Instanced per distance -> 4 draw calls total!)
   const entryChicanes = chicaneObstacles.filter((c) => c.id.endsWith('1'));
   const brakeBoardTex = {
     150: makeBrakingBoardTex(150),
@@ -2269,6 +2357,8 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     50: new THREE.MeshStandardMaterial({ map: brakeBoardTex[50], roughness: 0.45, side: THREE.FrontSide }),
   };
 
+  const boardSlots = { 150: [], 100: [], 50: [] };
+  const backSlots = [];
   for (const ec of entryChicanes) {
     for (const distM of [150, 100, 50]) {
       const bPose = getPoseAtU(ec.u - distM / loopLen, 0);
@@ -2283,17 +2373,40 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
         const mz = bPose.z + bRz * (side * 12.65);
         brakePostTransforms.push({ x: mx, y: bPose.y, z: mz });
         const faceYaw = bYaw + Math.PI;
-        const boardMesh = new THREE.Mesh(brakeBoardGeo, brakeBoardMats[distM]);
-        boardMesh.position.set(mx, bPose.y + 2.15, mz);
-        boardMesh.rotation.y = faceYaw;
-        boardMesh.castShadow = false;
-        const backBox = new THREE.Mesh(brakeBoardBackGeo, brakeBackMat);
-        backBox.position.set(mx - Math.sin(faceYaw) * 0.055, bPose.y + 2.15, mz - Math.cos(faceYaw) * 0.055);
-        backBox.rotation.y = faceYaw;
-        backBox.castShadow = false;
-        scene.add(boardMesh, backBox);
+        boardSlots[distM].push({ x: mx, y: bPose.y + 2.15, z: mz, yaw: faceYaw });
+        backSlots.push({ x: mx - Math.sin(faceYaw) * 0.055, y: bPose.y + 2.15, z: mz - Math.cos(faceYaw) * 0.055, yaw: faceYaw });
       }
     }
+  }
+  for (const distM of [150, 100, 50]) {
+    const arr = boardSlots[distM];
+    if (!arr.length) continue;
+    const inst = new THREE.InstancedMesh(brakeBoardGeo, brakeBoardMats[distM], arr.length);
+    inst.castShadow = false;
+    for (let i = 0; i < arr.length; i++) {
+      dummy.position.set(arr[i].x, arr[i].y, arr[i].z);
+      dummy.rotation.set(0, arr[i].yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    inst.computeBoundingSphere();
+    scene.add(inst);
+  }
+  if (backSlots.length) {
+    const bInst = new THREE.InstancedMesh(brakeBoardBackGeo, brakeBackMat, backSlots.length);
+    bInst.castShadow = false;
+    for (let i = 0; i < backSlots.length; i++) {
+      dummy.position.set(backSlots[i].x, backSlots[i].y, backSlots[i].z);
+      dummy.rotation.set(0, backSlots[i].yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      bInst.setMatrixAt(i, dummy.matrix);
+    }
+    bInst.instanceMatrix.needsUpdate = true;
+    bInst.computeBoundingSphere();
+    scene.add(bInst);
   }
   if (brakePostTransforms.length) {
     const bpGeo = new THREE.CylinderGeometry(0.06, 0.07, 1.15, 6);

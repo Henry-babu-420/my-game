@@ -428,48 +428,94 @@
         <!-- Bottom Right: Vehicle Telemetry -->
         <div id="vehicle-hud" class="vehicle-hud hidden">
           <div class="veh-name" id="veh-name">SPLENDOR BIKE</div>
-          <div class="veh-stats">
-            <div>
-              <span id="veh-speed">0</span> <small>KM/H</small>
-              <span id="veh-alt-wrap" class="hidden">
-                • <span id="veh-alt">0</span>m ALT</span
-              >
+          <div id="veh-regular-wrap">
+            <div class="veh-stats">
+              <div>
+                <span id="veh-speed">0</span> <small>KM/H</small>
+                <span id="veh-alt-wrap" class="hidden">
+                  • <span id="veh-alt">0</span>m ALT</span
+                >
+              </div>
+              <div class="veh-telemetry-right">
+                <span id="veh-f1-delta" class="veh-f1-delta hidden">--</span>
+                <span id="veh-gear-badge" class="veh-gear-badge hidden">G1</span>
+              </div>
             </div>
-            <div class="veh-telemetry-right">
-              <span id="veh-f1-delta" class="veh-f1-delta hidden">--</span>
-              <span id="veh-gear-badge" class="veh-gear-badge hidden">G1</span>
+            <div id="veh-rpm-wrap" class="veh-rpm-wrap hidden">
+              <span class="veh-rpm-led"></span>
+              <span class="veh-rpm-led"></span>
+              <span class="veh-rpm-led"></span>
+              <span class="veh-rpm-led"></span>
+              <span class="veh-rpm-led"></span>
+              <span class="veh-rpm-led"></span>
+              <span class="veh-rpm-led"></span>
+              <span class="veh-rpm-led"></span>
+              <span class="veh-rpm-led"></span>
+              <span class="veh-rpm-led"></span>
+            </div>
+            <div class="veh-speed-track">
+              <div id="veh-speed-bar" class="veh-speed-fill"></div>
+            </div>
+            <div id="veh-boost-wrap" class="veh-boost-wrap hidden">
+              <div id="veh-od-chips" class="veh-od-chips hidden">
+                <span id="veh-chip-drs" class="veh-chip drs hidden">DRS OPEN</span>
+                <span id="veh-chip-slip" class="veh-chip slip hidden">SLIPSTREAM</span>
+                <span id="veh-chip-harvest" class="veh-chip harvest hidden">HARVEST</span>
+                <span id="veh-chip-od" class="veh-chip od hidden">500 KM/H OVERDRIVE</span>
+              </div>
+              <div class="veh-boost-head">
+                <span>ERS OVERDRIVE [SHIFT/B] </span>
+                <span id="veh-boost-pct">100%</span>
+              </div>
+              <div class="veh-boost-track">
+                <div id="veh-boost-bar" class="veh-boost-fill"></div>
+              </div>
             </div>
           </div>
-          <div id="veh-rpm-wrap" class="veh-rpm-wrap hidden">
-            <span class="veh-rpm-led"></span>
-            <span class="veh-rpm-led"></span>
-            <span class="veh-rpm-led"></span>
-            <span class="veh-rpm-led"></span>
-            <span class="veh-rpm-led"></span>
-            <span class="veh-rpm-led"></span>
-            <span class="veh-rpm-led"></span>
-            <span class="veh-rpm-led"></span>
-            <span class="veh-rpm-led"></span>
-            <span class="veh-rpm-led"></span>
-          </div>
-          <div class="veh-speed-track">
-            <div id="veh-speed-bar" class="veh-speed-fill"></div>
-          </div>
-          <div id="veh-boost-wrap" class="veh-boost-wrap hidden">
-            <div id="veh-od-chips" class="veh-od-chips hidden">
-              <span id="veh-chip-drs" class="veh-chip drs hidden">DRS OPEN</span>
-              <span id="veh-chip-slip" class="veh-chip slip hidden">SLIPSTREAM</span>
-              <span id="veh-chip-harvest" class="veh-chip harvest hidden">HARVEST</span>
-              <span id="veh-chip-od" class="veh-chip od hidden">500 KM/H OVERDRIVE</span>
+
+          <!-- Half-Circle Modern F1 Speedometer & ERS Gauge (Shown ONLY inside F1 Cars) -->
+          <div id="veh-f1-cluster" class="veh-f1-cluster hidden">
+            <div id="f1-od-chips" class="f1-od-chips hidden">
+              <span id="f1-chip-drs" class="veh-chip drs hidden">DRS</span>
+              <span id="f1-chip-slip" class="veh-chip slip hidden">SLIP</span>
+              <span id="f1-chip-harvest" class="veh-chip harvest hidden">HARVEST</span>
+              <span id="f1-chip-od" class="veh-chip od hidden">OVERDRIVE</span>
             </div>
-            <div class="veh-boost-head">
-              <span>ERS OVERDRIVE [SHIFT/B] </span>
-              <span id="veh-boost-pct">100%</span>
+            <div class="f1-arc-wrap">
+              <svg class="f1-gauge-svg" viewBox="0 0 230 124" aria-hidden="true">
+                <defs>
+                  <linearGradient id="f1RpmGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stop-color="#22c55e" />
+                    <stop offset="56%" stop-color="#f59e0b" />
+                    <stop offset="86%" stop-color="#ef4444" />
+                    <stop offset="100%" stop-color="#e879f9" />
+                  </linearGradient>
+                </defs>
+                <!-- Outer RPM Semi-Circle Track (R=92, len=289.03) -->
+                <path d="M 23 112 A 92 92 0 0 1 207 112" fill="none" stroke="rgba(255,255,255,0.10)" stroke-width="10" stroke-linecap="round" />
+                <path d="M 23 112 A 92 92 0 0 1 207 112" fill="none" stroke="rgba(255,255,255,0.20)" stroke-width="10" stroke-dasharray="1.8 34.3" />
+                <path id="f1-arc-rpm" class="f1-arc-rpm" d="M 23 112 A 92 92 0 0 1 207 112" fill="none" stroke="url(#f1RpmGrad)" stroke-width="10" stroke-linecap="round" stroke-dasharray="289.03" stroke-dashoffset="289.03" />
+                <!-- Inner ERS Battery Arc (R=73, len=229.34) -->
+                <path d="M 42 112 A 73 73 0 0 1 188 112" fill="none" stroke="rgba(56,189,248,0.16)" stroke-width="6.5" stroke-linecap="round" />
+                <path id="f1-arc-ers" class="f1-arc-ers" d="M 42 112 A 73 73 0 0 1 188 112" fill="none" stroke="#38bdf8" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="229.34" stroke-dashoffset="0" />
+              </svg>
+              <div class="f1-gauge-center">
+                <div class="f1-speed-row">
+                  <span id="f1-kmh-val">0</span>
+                  <small>KM/H</small>
+                </div>
+                <div class="f1-meta-row">
+                  <span id="f1-gear-val" class="veh-gear-badge">N</span>
+                  <span id="f1-delta-val" class="veh-f1-delta hidden">--</span>
+                </div>
+              </div>
             </div>
-            <div class="veh-boost-track">
-              <div id="veh-boost-bar" class="veh-boost-fill"></div>
+            <div class="f1-gauge-foot">
+              <span id="f1-rpm-val" class="f1-rpm-val">6,000 RPM</span>
+              <span id="f1-ers-val" class="f1-ers-val">ERS 100%</span>
             </div>
           </div>
+
           <div class="veh-hp-track">
             <div id="veh-hp-fill" class="veh-hp-fill"></div>
           </div>

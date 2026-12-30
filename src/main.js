@@ -4112,7 +4112,7 @@ class ChandilGame {
   _updateWindStreaks(dt, kmh, isBoosting, show) {
     const inst = this._windStreakInst;
     if (!inst) return;
-    if (!show || kmh < 175) {
+    if (!show || kmh < 170) {
       inst.visible = false;
       return;
     }
@@ -4120,7 +4120,7 @@ class ChandilGame {
     const activeN = lowGfx ? 14 : 28;
     inst.count = activeN;
     inst.visible = true;
-    const frac = THREE.MathUtils.clamp((kmh - 175) / 315, 0, 1);
+    const frac = THREE.MathUtils.clamp((kmh - 170) / 330, 0, 1);
     const surge = Math.min(1, frac * 0.88 + (isBoosting ? 0.28 : 0));
     this._windStreakMat.opacity = 0.08 + surge * 0.42;
     this._windStreakMat.color.setHex(isBoosting || kmh >= 340 ? 0xa5f3fc : 0xf1f5f9);

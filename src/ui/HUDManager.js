@@ -69,6 +69,20 @@ export class HUDManager {
     if (this.btnRideCenter) this.btnRideCenter.onclick = () => this._onRideCenter?.();
     if (this.btnRideExit) this.btnRideExit.onclick = () => this._onRideExit?.();
     this.vehName = document.getElementById('veh-name');
+    this.vehRegularWrap = document.getElementById('veh-regular-wrap');
+    this.vehF1Cluster = document.getElementById('veh-f1-cluster');
+    this.f1ArcRpm = document.getElementById('f1-arc-rpm');
+    this.f1ArcErs = document.getElementById('f1-arc-ers');
+    this.f1KmhVal = document.getElementById('f1-kmh-val');
+    this.f1RpmVal = document.getElementById('f1-rpm-val');
+    this.f1GearVal = document.getElementById('f1-gear-val');
+    this.f1DeltaVal = document.getElementById('f1-delta-val');
+    this.f1ErsVal = document.getElementById('f1-ers-val');
+    this.f1OdChips = document.getElementById('f1-od-chips');
+    this.f1ChipDrs = document.getElementById('f1-chip-drs');
+    this.f1ChipSlip = document.getElementById('f1-chip-slip');
+    this.f1ChipHarvest = document.getElementById('f1-chip-harvest');
+    this.f1ChipOd = document.getElementById('f1-chip-od');
     this.vehSpeed = document.getElementById('veh-speed');
     this.vehF1Delta = document.getElementById('veh-f1-delta');
     this.vehGearBadge = document.getElementById('veh-gear-badge');
@@ -281,6 +295,9 @@ export class HUDManager {
         vc.shown = false;
         vc.isF1 = false;
         this.vehicleHud.classList.add('hidden');
+        this.vehicleHud.classList.remove('f1-mode');
+        if (this.vehRegularWrap) this.vehRegularWrap.classList.remove('hidden');
+        if (this.vehF1Cluster) this.vehF1Cluster.classList.add('hidden');
         if (this.vehBoostWrap) this.vehBoostWrap.classList.add('hidden');
         if (this.vehGearBadge) this.vehGearBadge.classList.add('hidden');
         if (this.vehRpmWrap) this.vehRpmWrap.classList.add('hidden');
@@ -306,72 +323,137 @@ export class HUDManager {
     if (vc.hintF1 !== isF1) {
       vc.hintF1 = isF1;
       this.vehicleHint.classList.toggle('f1-hint', isF1);
+      this.vehicleHud.classList.toggle('f1-mode', isF1);
+      if (this.vehRegularWrap) this.vehRegularWrap.classList.toggle('hidden', isF1);
+      if (this.vehF1Cluster) this.vehF1Cluster.classList.toggle('hidden', !isF1);
     }
     const gearText = vehicle.gear ? (typeof vehicle.gear === 'number' ? `G${vehicle.gear}` : `${vehicle.gear}`) : 'N';
     const gearTag = !isF1 && vehicle.gear ? ` • ${gearText}` : '';
     const vNameText = `${vehicle.name}${gearTag}`;
     if (vc.vName !== vNameText) { vc.vName = vNameText; this.vehName.textContent = vNameText; }
 
-    if (this.vehGearBadge) {
-      if (vc.isF1 !== isF1) this.vehGearBadge.classList.toggle('hidden', !isF1);
-      if (isF1 && vc.gearText !== gearText) { vc.gearText = gearText; this.vehGearBadge.textContent = gearText; }
-    }
-    if (this.vehRpmWrap) {
-      if (vc.isF1 !== isF1) this.vehRpmWrap.classList.toggle('hidden', !isF1);
-      if (isF1 && this.vehRpmLeds.length) {
-        const rpmFrac = Math.max(0, Math.min(1, vehicle.rpmNorm ?? 0.2));
-        const lit = Math.round(rpmFrac * this.vehRpmLeds.length);
-        const shiftCue = rpmFrac >= 0.90;
-        if (vc.rpmLit !== lit) {
-          vc.rpmLit = lit;
-          for (let i = 0; i < this.vehRpmLeds.length; i++) {
-            const on = i < lit;
-            this.vehRpmLeds[i].className = !on ? 'veh-rpm-led' : (i < 4 ? 'veh-rpm-led on-low' : i < 7 ? 'veh-rpm-led on-mid' : 'veh-rpm-led on-high');
+    if (isF1 && this.vehF1Cluster) {
+      const f1Kmh = Math.round(Math.abs(vehicle.speed || 0) * 3.6);
+      const rpmNorm = Math.max(0, Math.min(1, vehicle.rpmNorm ?? 0.2));
+      const simRpm = Math.round((6000 + rpmNorm * 8500) / 50) * 50;
+      const shiftCue = rpmNorm >= 0.90;
+      const ersPct = Math.max(0, Math.min(100, Math.round(vehicle.boostMeter ?? 100)));
+      const bAct = !!(vehicle.isBoosting || vehicle.autoPopActiveTimer > 0);
+      const hAct = !!(vehicle.isHarvesting && !bAct);
+      const showDrs = !!vehicle.drsOpen;
+      const showSlip = !!vehicle.slipstreaming;
+      const showOd = f1Kmh >= 340 || !!vehicle.isBoosting;
+
+      const f1GearLabel = typeof vehicle.gear === 'number' ? String(vehicle.gear) : `${vehicle.gear || 'N'}`;
+      if (vc.f1GearLabel !== f1GearLabel && this.f1GearVal) {
+        vc.f1GearLabel = f1GearLabel;
+        this.f1GearVal.textContent = f1GearLabel;
+      }
+      if (vc.f1ShiftCue !== shiftCue && this.f1ArcRpm) {
+        vc.f1ShiftCue = shiftCue;
+        this.f1ArcRpm.classList.toggle('shift-flash', shiftCue);
+      }
+      if ((vc.f1BAct !== bAct || vc.f1HAct !== hAct)) {
+        vc.f1BAct = bAct;
+        vc.f1HAct = hAct;
+        if (this.f1ArcErs) {
+          this.f1ArcErs.classList.toggle('boosting', bAct);
+          this.f1ArcErs.classList.toggle('harvesting', hAct);
+        }
+        if (this.f1ErsVal) {
+          this.f1ErsVal.classList.toggle('boosting', bAct);
+          this.f1ErsVal.classList.toggle('harvesting', hAct);
+        }
+      }
+      if (vc.f1Drs !== showDrs || vc.f1Slip !== showSlip || vc.f1Harv !== hAct || vc.f1Od !== showOd) {
+        vc.f1Drs = showDrs;
+        vc.f1Slip = showSlip;
+        vc.f1Harv = hAct;
+        vc.f1Od = showOd;
+        if (this.f1OdChips) this.f1OdChips.classList.toggle('hidden', !showDrs && !showSlip && !hAct && !showOd);
+        if (this.f1ChipDrs) this.f1ChipDrs.classList.toggle('hidden', !showDrs);
+        if (this.f1ChipSlip) this.f1ChipSlip.classList.toggle('hidden', !showSlip);
+        if (this.f1ChipHarvest) this.f1ChipHarvest.classList.toggle('hidden', !hAct);
+        if (this.f1ChipOd) this.f1ChipOd.classList.toggle('hidden', !showOd);
+      }
+
+      let dTxt = '';
+      let dCls = 'veh-f1-delta';
+      if (raceSnap && raceSnap.total >= 2) {
+        dTxt = raceSnap.pos === 1 ? 'P1 LEAD' : `+${Number(raceSnap.gapSec || 0).toFixed(2)}s`;
+        dCls = raceSnap.pos === 1 ? 'veh-f1-delta leader' : 'veh-f1-delta behind';
+      } else if (this._lastSoloF1Hud && typeof this._lastSoloF1Hud.deltaMs === 'number') {
+        const sec = this._lastSoloF1Hud.deltaMs / 1000;
+        dTxt = `${sec <= 0 ? '' : '+'}${sec.toFixed(2)}s`;
+        dCls = sec <= 0 ? 'veh-f1-delta ahead' : 'veh-f1-delta behind';
+      }
+      if (this.f1DeltaVal) {
+        if (dTxt) {
+          if (vc.f1DeltaShown !== true) { vc.f1DeltaShown = true; this.f1DeltaVal.classList.remove('hidden'); }
+          if (vc.f1DeltaCls !== dCls) { vc.f1DeltaCls = dCls; this.f1DeltaVal.className = dCls; }
+        } else if (vc.f1DeltaShown !== false) {
+          vc.f1DeltaShown = false;
+          this.f1DeltaVal.classList.add('hidden');
+        }
+      }
+
+      const nowMs = performance.now();
+      if (nowMs - (vc.lastF1GaugeMs || 0) >= 66 || vc.isF1 !== true) {
+        vc.lastF1GaugeMs = nowMs;
+        if (this.f1KmhVal && vc.f1Kmh !== f1Kmh) {
+          vc.f1Kmh = f1Kmh;
+          this.f1KmhVal.textContent = f1Kmh;
+        }
+        if (this.f1RpmVal && vc.simRpm !== simRpm) {
+          vc.simRpm = simRpm;
+          this.f1RpmVal.textContent = `${simRpm.toLocaleString()} RPM`;
+        }
+        if (this.f1ErsVal && vc.ersPct !== ersPct) {
+          vc.ersPct = ersPct;
+          this.f1ErsVal.textContent = `ERS ${ersPct}%`;
+        }
+        if (this.f1ArcRpm) {
+          const rpmDash = (289.03 * (1 - rpmNorm)).toFixed(1);
+          if (vc.rpmDash !== rpmDash) {
+            vc.rpmDash = rpmDash;
+            this.f1ArcRpm.style.strokeDashoffset = rpmDash;
           }
         }
-        if (vc.shiftCue !== shiftCue) {
-          vc.shiftCue = shiftCue;
-          this.vehRpmWrap.classList.toggle('shift-flash', shiftCue);
+        if (this.f1ArcErs) {
+          const ersDash = (229.34 * (1 - ersPct / 100)).toFixed(1);
+          if (vc.ersDash !== ersDash) {
+            vc.ersDash = ersDash;
+            this.f1ArcErs.style.strokeDashoffset = ersDash;
+          }
+        }
+        if (this.f1DeltaVal && dTxt && vc.f1DeltaTxt !== dTxt) {
+          vc.f1DeltaTxt = dTxt;
+          this.f1DeltaVal.textContent = dTxt;
         }
       }
     }
-    if (this.vehF1Delta) {
-      if (!isF1) {
-        if (vc.deltaShown !== false) { vc.deltaShown = false; this.vehF1Delta.classList.add('hidden'); }
-      } else {
-        let dTxt = '';
-        let dCls = 'veh-f1-delta';
-        if (raceSnap && raceSnap.total >= 2) {
-          dTxt = raceSnap.pos === 1 ? 'P1 LEAD' : `+${Number(raceSnap.gapSec || 0).toFixed(2)}s`;
-          dCls = raceSnap.pos === 1 ? 'veh-f1-delta leader' : 'veh-f1-delta behind';
-        } else if (this._lastSoloF1Hud && typeof this._lastSoloF1Hud.deltaMs === 'number') {
-          const sec = this._lastSoloF1Hud.deltaMs / 1000;
-          dTxt = `${sec <= 0 ? '' : '+'}${sec.toFixed(2)}s`;
-          dCls = sec <= 0 ? 'veh-f1-delta ahead' : 'veh-f1-delta behind';
-        }
-        if (dTxt) {
-          if (vc.deltaShown !== true) { vc.deltaShown = true; this.vehF1Delta.classList.remove('hidden'); }
-          if (vc.deltaTxt !== dTxt) { vc.deltaTxt = dTxt; this.vehF1Delta.textContent = dTxt; }
-          if (vc.deltaCls !== dCls) { vc.deltaCls = dCls; this.vehF1Delta.className = dCls; }
-        } else if (vc.deltaShown !== false) {
-          vc.deltaShown = false;
-          this.vehF1Delta.classList.add('hidden');
+
+    if (this.vehGearBadge) {
+      if (vc.isF1 !== isF1) this.vehGearBadge.classList.toggle('hidden', true);
+    }
+    if (!isF1) {
+      if (this.vehRpmWrap && vc.isF1 !== isF1) this.vehRpmWrap.classList.add('hidden');
+      if (this.vehF1Delta && vc.deltaShown !== false) { vc.deltaShown = false; this.vehF1Delta.classList.add('hidden'); }
+      const kmh = Math.round(Math.abs(vehicle.speed) * 3.6);
+      if (vc.kmh !== kmh) {
+        vc.kmh = kmh;
+        this.vehSpeed.textContent = kmh;
+        if (this.vehSpeedBar) {
+          const topKmh = (vehicle.type === 'plane' || vehicle.type === 'jet') ? 240 : vehicle.type === 'heli' ? 140 : vehicle.type === 'truck' ? 105 : vehicle.type === 'auto' ? 68 : vehicle.type === 'cycle' ? 35 : 160;
+          const spPct = Math.min(100, Math.round((kmh / topKmh) * 100));
+          if (vc.spPct !== spPct) {
+            vc.spPct = spPct;
+            this.vehSpeedBar.style.width = `${spPct}%`;
+          }
         }
       }
     }
     const kmh = Math.round(Math.abs(vehicle.speed) * 3.6);
-    if (vc.kmh !== kmh) {
-      vc.kmh = kmh;
-      this.vehSpeed.textContent = kmh;
-      if (this.vehSpeedBar) {
-        const topKmh = isF1 ? 510 : (vehicle.type === 'plane' || vehicle.type === 'jet') ? 240 : vehicle.type === 'heli' ? 140 : vehicle.type === 'truck' ? 105 : vehicle.type === 'auto' ? 68 : vehicle.type === 'cycle' ? 35 : 160;
-        const spPct = Math.min(100, Math.round((kmh / topKmh) * 100));
-        if (vc.spPct !== spPct) {
-          vc.spPct = spPct;
-          this.vehSpeedBar.style.width = `${spPct}%`;
-        }
-      }
-    }
     if (this.vehBoostWrap) {
       if (vc.isF1 !== isF1) this.vehBoostWrap.classList.toggle('hidden', !isF1);
       if (isF1) {

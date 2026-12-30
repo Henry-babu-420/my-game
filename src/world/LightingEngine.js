@@ -254,6 +254,7 @@ export class LightingEngine {
       this.sky.disablePointLights = (p === 'low');
       this.sky.maxPointLights = p === 'high' ? 2 : p === 'med' ? 1 : 0;
       this.sky.waterQuality = p === 'low' ? 0.0 : p === 'high' ? 1.0 : 0.5;
+      this.sky.fogQualityMul = p === 'low' ? 1.24 : 1.0;
     }
     this.setGraphicsMode(p === 'low' ? 'smooth' : 'unified');
     this.configureSoftSunShadows();

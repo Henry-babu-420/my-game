@@ -53,6 +53,11 @@ export class F1AudioEngine {
     this.kerbFilter = null;
     this.kerbGain = null;
 
+    // Persistent tyre scrub / lockup squeal noise loop
+    this.scrubNoise = null;
+    this.scrubFilter = null;
+    this.scrubGain = null;
+
     // Choreography timers & rate-limiters
     this._cutTimer = 0;
     this._blipTimer = 0;
@@ -229,6 +234,26 @@ export class F1AudioEngine {
     this.kerbFilter.connect(this.kerbGain);
     this.kerbGain.connect(this.output);
     this.kerbOsc.start(now);
+
+    // --- Tyre Scrub & Hard-Braking Lockup Squeal ---
+    if (this.noiseBuffer) {
+      this.scrubNoise = ctx.createBufferSource();
+      this.scrubNoise.buffer = this.noiseBuffer;
+      this.scrubNoise.loop = true;
+
+      this.scrubFilter = ctx.createBiquadFilter();
+      this.scrubFilter.type = 'bandpass';
+      this.scrubFilter.frequency.value = 1180;
+      this.scrubFilter.Q.value = 5.2;
+
+      this.scrubGain = ctx.createGain();
+      this.scrubGain.gain.setValueAtTime(0, now);
+
+      this.scrubNoise.connect(this.scrubFilter);
+      this.scrubFilter.connect(this.scrubGain);
+      this.scrubGain.connect(this.output);
+      this.scrubNoise.start(now);
+    }
   }
 
   _playBurst(duration, filterType, startFreq, endFreq, volume, q = 1.4) {
@@ -287,6 +312,18 @@ export class F1AudioEngine {
     if (this.ersGain) this.ersGain.gain.setTargetAtTime(0, now, 0.045);
     if (this.windGain) this.windGain.gain.setTargetAtTime(0, now, 0.05);
     if (this.kerbGain) this.kerbGain.gain.setTargetAtTime(0, now, 0.03);
+    if (this.scrubGain) this.scrubGain.gain.setTargetAtTime(0, now, 0.03);
+  }
+
+  triggerTecproThump(impactNorm = 0.6) {
+    if (!this.ctx || this.muted) return;
+    const nowMs = performance.now();
+    if (nowMs - this._lastPopMs < 160) return;
+    this._lastPopMs = nowMs;
+    const duck = this._voiceDuckScale ?? 1.0;
+    const k = Math.max(0.25, Math.min(1.15, impactNorm));
+    this._playPunchTone(76, 32, 0.14, 'triangle', 0.24 * k * duck);
+    this._playBurst(0.11, 'lowpass', 360, 140, 0.16 * k * duck, 1.2);
   }
 
   triggerUpshiftPop(gear = 2) {
@@ -406,11 +443,11 @@ export class F1AudioEngine {
     this.overtoneOsc.frequency.setTargetAtTime(f0 * 4.02, now, 0.022);
     this.intakeOsc.frequency.setTargetAtTime(f0 * 1.5, now, 0.024);
 
-    this.dryLP.frequency.setTargetAtTime(680 + effRpmNorm * 1650 * load, now, 0.025);
-    this.formantLow.frequency.setTargetAtTime(420 + effRpmNorm * 720, now, 0.025);
-    this.formantHigh.frequency.setTargetAtTime(1180 + effRpmNorm * 2450 + (isBoosting ? 420 : 0) + overdriveNorm * 400, now, 0.025);
+    this.dryLP.frequency.setTargetAtTime(680 + effRpmNorm * 1750 * load, now, 0.025);
+    this.formantLow.frequency.setTargetAtTime(420 + effRpmNorm * 760, now, 0.025);
+    this.formantHigh.frequency.setTargetAtTime(1240 + effRpmNorm * 2750 + (isBoosting ? 460 : 0) + overdriveNorm * 450, now, 0.025);
 
-    const engLevel = (0.16 + effRpmNorm * 0.22) * Math.min(1.32, load) * duck;
+    const engLevel = (0.17 + effRpmNorm * 0.24) * Math.min(1.36, load) * duck;
     this.engGain.gain.setTargetAtTime(engLevel, now, 0.028);
 
     // MGU-K / ERS + Afterburner Turbine Whine + Braking Harvest Pitch Modulation
@@ -444,6 +481,19 @@ export class F1AudioEngine {
         this.kerbGain.gain.setTargetAtTime((state.onBreaker ? 0.16 : 0.12) * (0.45 + 0.55 * kIntensity) * duck, now, 0.02);
       } else {
         this.kerbGain.gain.setTargetAtTime(0, now, 0.04);
+      }
+    }
+
+    // Tyre Scrub & Lockup Braking Squeal
+    if (this.scrubGain && this.scrubFilter) {
+      const slipRatio = Math.max(0, Math.min(1, state.slipRatio ?? 0));
+      const lockBrake = state.braking && speedAbs > 22 ? Math.min(0.85, (speedAbs - 22) / 56) : 0;
+      const scrubLevel = Math.max(slipRatio > 0.14 ? slipRatio : 0, lockBrake);
+      if (scrubLevel > 0.05) {
+        this.scrubFilter.frequency.setTargetAtTime(980 + scrubLevel * 580, now, 0.03);
+        this.scrubGain.gain.setTargetAtTime(scrubLevel * 0.13 * duck, now, 0.03);
+      } else {
+        this.scrubGain.gain.setTargetAtTime(0, now, 0.05);
       }
     }
 
