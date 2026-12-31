@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { F1_SUIT_PALETTES } from './f1HeroAssets.js';
 import {
   getSculptedHumanHeadGeo,
@@ -67,6 +69,129 @@ const SHARED_BADGE_TRIM_MAT = new THREE.MeshStandardMaterial({ color: 0xd8dee6, 
 const SHARED_STEEL_MAT = new THREE.MeshStandardMaterial({ color: 0xd6dde6, roughness: 0.24, metalness: 0.86 });
 const SHARED_WATCH_DIAL_MAT = new THREE.MeshStandardMaterial({ color: 0xc5ced9, roughness: 0.28, metalness: 0.35 });
 const SHARED_KALAVA_MAT = new THREE.MeshStandardMaterial({ color: 0xe84a1b, roughness: 0.85, metalness: 0.02 });
+
+const _glbScratchQ1 = new THREE.Quaternion();
+const _glbScratchQ2 = new THREE.Quaternion();
+const _glbScratchWorldQ = new THREE.Quaternion();
+const _CHAR_AXIS_X = new THREE.Vector3(1, 0, 0);
+const _CHAR_AXIS_Y = new THREE.Vector3(0, 1, 0);
+const _CHAR_AXIS_Z = new THREE.Vector3(0, 0, 1);
+
+const JEET_GLB_BONE_NAMES = [
+  'Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head',
+  'LeftShoulder', 'LeftArm', 'LeftForeArm',
+  'RightShoulder', 'RightArm', 'RightForeArm',
+  'LeftUpLeg', 'LeftLeg', 'LeftFoot',
+  'RightUpLeg', 'RightLeg', 'RightFoot',
+];
+
+let _jeetGltfTemplate = null;
+let _jeetGltfPromise = null;
+
+function _configureGlbTemplate(root) {
+  root.updateMatrixWorld(true);
+  const rawBox = new THREE.Box3().setFromObject(root);
+  const rawHeight = Math.max(0.1, rawBox.max.y - rawBox.min.y);
+  const targetScale = 1.74 / rawHeight;
+  root.scale.setScalar(targetScale);
+  root.position.set(0, -rawBox.min.y * targetScale, 0);
+  root.updateMatrixWorld(true);
+
+  const texSlots = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap'];
+  root.traverse((obj) => {
+    if (!obj.isMesh) return;
+    const isShadowBody = obj.name === 'avaturn_body' || obj.name === 'avaturn_look_0';
+    obj.castShadow = isShadowBody;
+    obj.receiveShadow = true;
+    obj.frustumCulled = true;
+    if (obj.geometry) {
+      obj.geometry.computeBoundingSphere();
+      if (!obj.geometry.boundingSphere || !Number.isFinite(obj.geometry.boundingSphere.radius)) {
+        obj.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.8);
+      }
+    }
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    const keepDoubleSide = obj.name === 'avaturn_hair_0' || obj.name === 'avaturn_look_0';
+    for (let i = 0; i < mats.length; i++) {
+      const m = mats[i];
+      if (!m) continue;
+      if (!keepDoubleSide && m.side === THREE.DoubleSide) m.side = THREE.FrontSide;
+      for (let t = 0; t < texSlots.length; t++) {
+        const tex = m[texSlots[t]];
+        if (tex && tex.anisotropy > 4) tex.anisotropy = 4;
+      }
+    }
+  });
+  return { scene: root, targetScale };
+}
+
+function loadJeetGltfTemplate() {
+  if (_jeetGltfTemplate) return Promise.resolve(_jeetGltfTemplate);
+  if (_jeetGltfPromise) return _jeetGltfPromise;
+  const baseUrl = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL) ? import.meta.env.BASE_URL : '/';
+  const url = `${baseUrl}models/jeet.glb`;
+  const loader = new GLTFLoader();
+  _jeetGltfPromise = new Promise((resolve, reject) => {
+    loader.load(
+      url,
+      (gltf) => {
+        _jeetGltfTemplate = _configureGlbTemplate(gltf.scene);
+        resolve(_jeetGltfTemplate);
+      },
+      undefined,
+      (err) => reject(err)
+    );
+  });
+  return _jeetGltfPromise;
+}
+
+function _buildGlbBoneRig(root) {
+  root.updateMatrixWorld(true);
+  const byName = new Map();
+  const shadowMeshes = [];
+  root.traverse((obj) => {
+    if (obj.isBone && obj.name && !byName.has(obj.name)) byName.set(obj.name, obj);
+    if (obj.isMesh && (obj.name === 'avaturn_body' || obj.name === 'avaturn_look_0')) {
+      shadowMeshes.push(obj);
+    }
+  });
+  const bones = {};
+  for (let i = 0; i < JEET_GLB_BONE_NAMES.length; i++) {
+    const name = JEET_GLB_BONE_NAMES[i];
+    const bone = byName.get(name);
+    if (!bone) continue;
+    bone.getWorldQuaternion(_glbScratchWorldQ);
+    _glbScratchQ2.copy(_glbScratchWorldQ).invert();
+    bones[name] = {
+      bone,
+      restQ: bone.quaternion.clone(),
+      restPos: bone.position.clone(),
+      ax: _CHAR_AXIS_X.clone().applyQuaternion(_glbScratchQ2).normalize(),
+      ay: _CHAR_AXIS_Y.clone().applyQuaternion(_glbScratchQ2).normalize(),
+      az: _CHAR_AXIS_Z.clone().applyQuaternion(_glbScratchQ2).normalize(),
+    };
+  }
+  return { bones, shadowMeshes };
+}
+
+function _setGlbBoneCharRot(entry, rx, ry, rz) {
+  if (!entry) return;
+  const { bone, restQ, ax, ay, az } = entry;
+  bone.quaternion.copy(restQ);
+  if (ry) { _glbScratchQ1.setFromAxisAngle(ay, ry); bone.quaternion.multiply(_glbScratchQ1); }
+  if (rx) { _glbScratchQ1.setFromAxisAngle(ax, rx); bone.quaternion.multiply(_glbScratchQ1); }
+  if (rz) { _glbScratchQ1.setFromAxisAngle(az, rz); bone.quaternion.multiply(_glbScratchQ1); }
+}
+
+function _setGlbArmCharRot(entry, dropZ, rx, ry, rz) {
+  if (!entry) return;
+  const { bone, restQ, ax, ay, az } = entry;
+  bone.quaternion.copy(restQ);
+  if (ry) { _glbScratchQ1.setFromAxisAngle(ay, ry); bone.quaternion.multiply(_glbScratchQ1); }
+  if (rx) { _glbScratchQ1.setFromAxisAngle(ax, rx); bone.quaternion.multiply(_glbScratchQ1); }
+  const totalZ = dropZ + (rz || 0);
+  if (totalZ) { _glbScratchQ1.setFromAxisAngle(az, totalZ); bone.quaternion.multiply(_glbScratchQ1); }
+}
 const F1_HELMET_MAT_CACHE = new Map();
 function getF1HelmetTeamMats(cfg) {
   const key = cfg?.key || 'f1-01';
@@ -723,6 +848,8 @@ export class CharacterRig {
     headMesh.castShadow = isLocalPlayer;
     headMesh.receiveShadow = true;
     this.headGroup.add(headMesh);
+    this._headMesh = headMesh;
+    this.presetKey = presetKey;
 
     const { capGeo, strandGeo, accGeo } = getHeadHairAndEars(presetKey, p);
     const hairCapMesh = new THREE.Mesh(capGeo, hairSolidMat);
@@ -860,6 +987,22 @@ export class CharacterRig {
     const shadowMeshes = [bodyMesh, headMesh];
     this._shadowMeshes = shadowMeshes;
     this._lastShadowCast = isLocalPlayer;
+    this._glbRoot = null;
+    this._glbBones = null;
+    this._glbShadowMeshes = [];
+    this._glbLoaded = false;
+    this._glbScale = 1;
+    this._lastGlbFootYaw = [0, 0];
+
+    if (presetKey === 'jeet' && typeof fetch !== 'undefined') {
+      if (_jeetGltfTemplate) {
+        this._attachJeetGlb(_jeetGltfTemplate);
+      } else {
+        loadJeetGltfTemplate()
+          .then((tpl) => { this._attachJeetGlb(tpl); })
+          .catch(() => { /* keep procedural jeet fallback cleanly on load error */ });
+      }
+    }
 
     // Toggleable Scuba Diving Gear
     this.scubaTankGroup = null;
@@ -915,12 +1058,103 @@ export class CharacterRig {
     };
   }
 
+  _attachJeetGlb(tpl) {
+    if (!tpl || !tpl.scene || this._glbLoaded) return;
+    const cloned = SkeletonUtils.clone(tpl.scene);
+    const { bones, shadowMeshes } = _buildGlbBoneRig(cloned);
+    this._glbRoot = cloned;
+    this._glbBones = bones;
+    this._glbShadowMeshes = shadowMeshes;
+    this._glbScale = tpl.targetScale || 1;
+    this._glbLoaded = true;
+    for (let i = 0; i < shadowMeshes.length; i++) {
+      shadowMeshes[i].castShadow = this._lastShadowCast;
+      shadowMeshes[i].receiveShadow = true;
+    }
+    this.group.add(cloned);
+    this._syncGlbVisibility();
+    this._applyGlbPose(this._pose, this._lastGlbFootYaw[0], this._lastGlbFootYaw[1]);
+  }
+
+  _syncGlbVisibility() {
+    const useGlb = !!(this._glbLoaded && this._glbRoot && !this._activeF1SuitKey);
+    if (this._glbRoot) this._glbRoot.visible = useGlb;
+    if (this.bodySkinnedMesh) this.bodySkinnedMesh.visible = !useGlb;
+    if (this._headMesh) this._headMesh.visible = !useGlb;
+    if (this._headDressMeshes) {
+      const showProcHeadDress = !useGlb && !this._activeF1SuitKey;
+      for (let i = 0; i < this._headDressMeshes.length; i++) this._headDressMeshes[i].visible = showProcHeadDress;
+    }
+    if (this._casualTorsoMeshes) {
+      const showProcCasual = !useGlb && !this._activeF1SuitKey;
+      for (let i = 0; i < this._casualTorsoMeshes.length; i++) this._casualTorsoMeshes[i].visible = showProcCasual;
+    }
+  }
+
+  _applyGlbPose(p, lly = 0, rly = 0) {
+    const b = this._glbBones;
+    if (!b || !this._glbRoot || !this._glbRoot.visible) return;
+    const invS = this._glbScale > 0 ? 1 / this._glbScale : 1;
+
+    if (b.Hips) {
+      b.Hips.bone.position.set(
+        b.Hips.restPos.x,
+        b.Hips.restPos.y + (p.by || 0) * invS,
+        b.Hips.restPos.z + (p.bz || 0) * invS
+      );
+      _setGlbBoneCharRot(b.Hips, p.brx || 0, 0, 0);
+    }
+
+    const tx = this.torso ? this.torso.rotation.x : p.tx;
+    const ty = this.torso ? this.torso.rotation.y : p.ty;
+    const tz = this.torso ? this.torso.rotation.z : p.tz;
+    _setGlbBoneCharRot(b.Spine, tx * 0.40, ty * 0.40, tz * 0.40);
+    _setGlbBoneCharRot(b.Spine1, tx * 0.35, ty * 0.35, tz * 0.35);
+    _setGlbBoneCharRot(b.Spine2, tx * 0.25, ty * 0.25, tz * 0.25);
+
+    const hx = this.headGroup ? this.headGroup.rotation.x : p.hx;
+    const hy = this.headGroup ? this.headGroup.rotation.y : p.hy;
+    const hz = this.headGroup ? this.headGroup.rotation.z : p.hz;
+    _setGlbBoneCharRot(b.Neck, hx * 0.35, hy * 0.35, hz * 0.35);
+    _setGlbBoneCharRot(b.Head, hx * 0.65, hy * 0.65, hz * 0.65);
+
+    _setGlbBoneCharRot(b.LeftShoulder, 0, 0, -0.06);
+    _setGlbBoneCharRot(b.RightShoulder, 0, 0, 0.06);
+
+    const lax = this.leftArmPivot ? this.leftArmPivot.rotation.x : p.lax;
+    const lay = this.leftArmPivot ? this.leftArmPivot.rotation.y : p.lay;
+    const laz = this.leftArmPivot ? this.leftArmPivot.rotation.z : p.laz;
+    const lex = this.leftElbowPivot ? this.leftElbowPivot.rotation.x : p.lex;
+    _setGlbArmCharRot(b.LeftArm, -1.28, lax, lay, laz);
+    _setGlbBoneCharRot(b.LeftForeArm, 0, lex, 0);
+
+    const rax = this.rightArmPivot ? this.rightArmPivot.rotation.x : p.rax;
+    const ray = this.rightArmPivot ? this.rightArmPivot.rotation.y : p.ray;
+    const raz = this.rightArmPivot ? this.rightArmPivot.rotation.z : p.raz;
+    const rex = this.rightElbowPivot ? this.rightElbowPivot.rotation.x : p.rex;
+    _setGlbArmCharRot(b.RightArm, 1.28, rax, ray, raz);
+    _setGlbBoneCharRot(b.RightForeArm, 0, -(rex || 0), 0);
+
+    _setGlbBoneCharRot(b.LeftUpLeg, p.llx || 0, lly || 0, p.llz || 0);
+    _setGlbBoneCharRot(b.LeftLeg, p.lkx || 0, 0, 0);
+    _setGlbBoneCharRot(b.LeftFoot, -(p.lkx || 0) * 0.12, 0, 0);
+
+    _setGlbBoneCharRot(b.RightUpLeg, p.rlx || 0, rly || 0, p.rlz || 0);
+    _setGlbBoneCharRot(b.RightLeg, p.rkx || 0, 0, 0);
+    _setGlbBoneCharRot(b.RightFoot, -(p.rkx || 0) * 0.12, 0, 0);
+  }
+
   setCastShadow(enabled) {
     const flag = !!enabled;
     if (this._lastShadowCast === flag) return;
     this._lastShadowCast = flag;
     for (let i = 0; i < this._shadowMeshes.length; i++) {
       this._shadowMeshes[i].castShadow = flag;
+    }
+    if (this._glbShadowMeshes) {
+      for (let i = 0; i < this._glbShadowMeshes.length; i++) {
+        this._glbShadowMeshes[i].castShadow = flag;
+      }
     }
   }
 
@@ -939,14 +1173,10 @@ export class CharacterRig {
         if (this._defaultBodyGeo) this.bodySkinnedMesh.geometry = this._defaultBodyGeo;
         if (this._defaultBodyMat) this.bodySkinnedMesh.material = this._defaultBodyMat;
       }
-      if (this._headDressMeshes) {
-        for (let i = 0; i < this._headDressMeshes.length; i++) this._headDressMeshes[i].visible = true;
-      }
-      if (this._casualTorsoMeshes) {
-        for (let i = 0; i < this._casualTorsoMeshes.length; i++) this._casualTorsoMeshes[i].visible = true;
-      }
       if (this.f1HelmetGroup) this.f1HelmetGroup.visible = false;
       if (this.f1HansGroup) this.f1HansGroup.visible = false;
+      this._syncGlbVisibility();
+      if (this._glbLoaded) this._applyGlbPose(this._pose, this._lastGlbFootYaw[0], this._lastGlbFootYaw[1]);
       return;
     }
 
@@ -956,12 +1186,7 @@ export class CharacterRig {
       this.bodySkinnedMesh.geometry = getSkinnedHumanBodyGeo(this._isFemale, true, false);
       this.bodySkinnedMesh.material = getF1SuitBodyMaterial(cfg);
     }
-    if (this._headDressMeshes) {
-      for (let i = 0; i < this._headDressMeshes.length; i++) this._headDressMeshes[i].visible = false;
-    }
-    if (this._casualTorsoMeshes) {
-      for (let i = 0; i < this._casualTorsoMeshes.length; i++) this._casualTorsoMeshes[i].visible = false;
-    }
+    this._syncGlbVisibility();
     if (!this.f1HelmetGroup) {
       const hg = new THREE.Group();
       const shell = new THREE.Mesh(SHARED_F1_HELMET_GEO, tm.shellMat);
@@ -1742,6 +1967,12 @@ export class CharacterRig {
       } else {
         this.mouthMesh.visible = this.currentMood !== 'neutral';
       }
+    }
+
+    this._lastGlbFootYaw[0] = lly;
+    this._lastGlbFootYaw[1] = rly;
+    if (this._glbLoaded && this._glbRoot && !this._activeF1SuitKey) {
+      this._applyGlbPose(p, lly, rly);
     }
   }
 }
