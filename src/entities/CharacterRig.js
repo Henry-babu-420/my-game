@@ -79,10 +79,20 @@ const _CHAR_AXIS_Z = new THREE.Vector3(0, 0, 1);
 
 const JEET_GLB_BONE_NAMES = [
   'Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head',
-  'LeftShoulder', 'LeftArm', 'LeftForeArm',
-  'RightShoulder', 'RightArm', 'RightForeArm',
-  'LeftUpLeg', 'LeftLeg', 'LeftFoot',
-  'RightUpLeg', 'RightLeg', 'RightFoot',
+  'LeftShoulder', 'LeftArm', 'LeftForeArm', 'LeftHand',
+  'LeftHandThumb1', 'LeftHandThumb2', 'LeftHandThumb3',
+  'LeftHandIndex1', 'LeftHandIndex2', 'LeftHandIndex3',
+  'LeftHandMiddle1', 'LeftHandMiddle2', 'LeftHandMiddle3',
+  'LeftHandRing1', 'LeftHandRing2', 'LeftHandRing3',
+  'LeftHandPinky1', 'LeftHandPinky2', 'LeftHandPinky3',
+  'RightShoulder', 'RightArm', 'RightForeArm', 'RightHand',
+  'RightHandThumb1', 'RightHandThumb2', 'RightHandThumb3',
+  'RightHandIndex1', 'RightHandIndex2', 'RightHandIndex3',
+  'RightHandMiddle1', 'RightHandMiddle2', 'RightHandMiddle3',
+  'RightHandRing1', 'RightHandRing2', 'RightHandRing3',
+  'RightHandPinky1', 'RightHandPinky2', 'RightHandPinky3',
+  'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'LeftToeBase',
+  'RightUpLeg', 'RightLeg', 'RightFoot', 'RightToeBase',
 ];
 
 let _jeetGltfTemplate = null;
@@ -192,6 +202,75 @@ function _setGlbArmCharRot(entry, dropZ, rx, ry, rz) {
   const totalZ = dropZ + (rz || 0);
   if (totalZ) { _glbScratchQ1.setFromAxisAngle(az, totalZ); bone.quaternion.multiply(_glbScratchQ1); }
 }
+
+function _applyGlbFingerCurl(bones, sidePrefix, signZ, curlAmt) {
+  const fingers = [
+    ['Index', 0.78],
+    ['Middle', 0.96],
+    ['Ring', 1.12],
+    ['Pinky', 1.28],
+  ];
+  const baseAngle = signZ * curlAmt;
+  for (let f = 0; f < fingers.length; f++) {
+    const [fname, weight] = fingers[f];
+    const a1 = baseAngle * weight * 0.75;
+    const a2 = baseAngle * weight * 1.05;
+    const a3 = baseAngle * weight * 0.85;
+    _setGlbBoneCharRot(bones[`${sidePrefix}Hand${fname}1`], 0, 0, a1);
+    _setGlbBoneCharRot(bones[`${sidePrefix}Hand${fname}2`], 0, 0, a2);
+    _setGlbBoneCharRot(bones[`${sidePrefix}Hand${fname}3`], 0, 0, a3);
+  }
+  const tAmt = curlAmt * 0.55;
+  _setGlbBoneCharRot(bones[`${sidePrefix}HandThumb1`], 0, signZ * tAmt * 0.55, signZ * tAmt * 0.65);
+  _setGlbBoneCharRot(bones[`${sidePrefix}HandThumb2`], 0, signZ * tAmt * 0.45, signZ * tAmt * 0.55);
+  _setGlbBoneCharRot(bones[`${sidePrefix}HandThumb3`], 0, 0, signZ * tAmt * 0.45);
+}
+
+const _GLB_STATE_DEFAULTS = () => ({
+  prevState: 'idle',
+  prevYaw: 0,
+  hasPrevYaw: false,
+  turnBank: 0,
+  landTimer: 0,
+  takeoffTimer: 0,
+  stopRecoverTimer: 0,
+  hipsY: 0,
+  hipsX: 0,
+  hipsZ: 0,
+  hipsRx: 0,
+  hipsRy: 0,
+  hipsRz: 0,
+  spineRx: 0,
+  spineRy: 0,
+  spineRz: 0,
+  headRx: 0,
+  headRy: 0,
+  headRz: 0,
+  shL: -0.06,
+  shR: 0.06,
+  lax: -0.04,
+  lay: 0,
+  laz: 0,
+  lex: -0.30,
+  rax: -0.04,
+  ray: 0,
+  raz: 0,
+  rex: -0.30,
+  curlL: 0.30,
+  curlR: 0.30,
+  llx: 0,
+  lly: 0.10,
+  llz: -0.015,
+  lkx: 0.06,
+  lfx: 0,
+  ltx: 0,
+  rlx: 0,
+  rly: -0.10,
+  rlz: 0.015,
+  rkx: 0.06,
+  rfx: 0,
+  rtx: 0,
+});
 const F1_HELMET_MAT_CACHE = new Map();
 function getF1HelmetTeamMats(cfg) {
   const key = cfg?.key || 'f1-01';
@@ -993,6 +1072,7 @@ export class CharacterRig {
     this._glbLoaded = false;
     this._glbScale = 1;
     this._lastGlbFootYaw = [0, 0];
+    this._glbState = presetKey === 'jeet' ? _GLB_STATE_DEFAULTS() : null;
 
     if (presetKey === 'jeet' && typeof fetch !== 'undefined') {
       if (_jeetGltfTemplate) {
@@ -1091,57 +1171,297 @@ export class CharacterRig {
     }
   }
 
-  _applyGlbPose(p, lly = 0, rly = 0) {
+  _applyGlbPose(p, lly = 0, rly = 0, state = 'idle', dt = 0.016, speed = 0) {
     const b = this._glbBones;
-    if (!b || !this._glbRoot || !this._glbRoot.visible) return;
+    const gs = this._glbState;
+    if (!b || !gs || !this._glbRoot || !this._glbRoot.visible) return;
+
+    const safeDt = Math.min(0.1, Math.max(0, dt || 0));
+    const t = this.talkTime || 0;
     const invS = this._glbScale > 0 ? 1 / this._glbScale : 1;
+
+    if (gs.prevState !== state) {
+      if (state === 'jump') {
+        gs.takeoffTimer = 0.085;
+        gs.landTimer = 0;
+      } else if (gs.prevState === 'jump' && (state === 'idle' || state === 'walk' || state === 'run' || state === 'land')) {
+        gs.landTimer = 0.24;
+      } else if (gs.prevState === 'run' && state === 'idle') {
+        gs.stopRecoverTimer = 0.22;
+      }
+      gs.prevState = state;
+    }
+    if (gs.takeoffTimer > 0) gs.takeoffTimer = Math.max(0, gs.takeoffTimer - safeDt);
+    if (gs.landTimer > 0) gs.landTimer = Math.max(0, gs.landTimer - safeDt);
+    if (gs.stopRecoverTimer > 0) gs.stopRecoverTimer = Math.max(0, gs.stopRecoverTimer - safeDt);
+
+    const curYaw = this.group.rotation.y || 0;
+    let rawTurnRate = 0;
+    if (gs.hasPrevYaw && safeDt > 0.0005) {
+      let dyaw = curYaw - gs.prevYaw;
+      if (dyaw > Math.PI) dyaw -= Math.PI * 2;
+      if (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      rawTurnRate = Math.max(-5, Math.min(5, dyaw / safeDt));
+    }
+    gs.prevYaw = curYaw;
+    gs.hasPrevYaw = true;
+    const turnAlpha = safeDt > 0 ? 1 - Math.exp(-10 * safeDt) : 1;
+    const targetBank = (state === 'run' || state === 'walk') ? Math.max(-0.20, Math.min(0.20, -rawTurnRate * 0.036)) : 0;
+    gs.turnBank = THREE.MathUtils.lerp(gs.turnBank, targetBank, turnAlpha);
+
+    let tHipsY = p.by || 0, tHipsX = 0, tHipsZ = p.bz || 0;
+    let tHipsRx = p.brx || 0, tHipsRy = 0, tHipsRz = 0;
+    let tSpineRx = this.torso ? this.torso.rotation.x : (p.tx || 0);
+    let tSpineRy = this.torso ? this.torso.rotation.y : (p.ty || 0);
+    let tSpineRz = this.torso ? this.torso.rotation.z : (p.tz || 0);
+    let tHeadRx = this.headGroup ? this.headGroup.rotation.x : (p.hx || 0);
+    let tHeadRy = this.headGroup ? this.headGroup.rotation.y : (p.hy || 0);
+    let tHeadRz = this.headGroup ? this.headGroup.rotation.z : (p.hz || 0);
+    let tShL = -0.06, tShR = 0.06;
+    let tLax = p.lax || 0, tLay = p.lay || 0, tLaz = p.laz || 0, tLex = p.lex || -0.30;
+    let tRax = p.rax || 0, tRay = p.ray || 0, tRaz = p.raz || 0, tRex = p.rex || -0.30;
+    let tCurlL = 0.30, tCurlR = 0.30;
+    let tLlx = p.llx || 0, tLly = lly || 0, tLlz = p.llz || 0, tLkx = p.lkx || 0, tLfx = 0, tLtx = 0;
+    let tRlx = p.rlx || 0, tRly = rly || 0, tRlz = p.rlz || 0, tRkx = p.rkx || 0, tRfx = 0, tRtx = 0;
+
+    if (state === 'idle' && !this.gesture && !this.isSpeaking) {
+      const breath = Math.sin(t * 1.85);
+      const shift = Math.sin(t * 1.36);
+      const softLeft = Math.max(0, shift);
+      const softRight = Math.max(0, -shift);
+      tHipsX = shift * 0.014;
+      tHipsY = breath * 0.002 - 0.004;
+      tHipsRz = -shift * 0.032;
+      tHipsRy = shift * 0.024;
+      tSpineRx = 0.015 + breath * 0.016;
+      tSpineRz = shift * 0.024;
+      tSpineRy = -shift * 0.022;
+      tShL = -0.06 + breath * 0.018 + softLeft * 0.014;
+      tShR = 0.06 - breath * 0.018 - softRight * 0.014;
+      tLax = -0.04 + breath * 0.018;
+      tRax = -0.04 - breath * 0.018;
+      tLaz = 0.035;
+      tRaz = -0.035;
+      tLex = -0.30 + breath * 0.022;
+      tRex = -0.32 - breath * 0.022;
+      tCurlL = 0.28 + breath * 0.02;
+      tCurlR = 0.30 - breath * 0.02;
+      tLly = 0.10;
+      tRly = -0.10;
+      tLlz = -0.018 - softLeft * 0.012;
+      tRlz = 0.018 + softRight * 0.012;
+      tLkx = 0.055 + softLeft * 0.055;
+      tRkx = 0.055 + softRight * 0.055;
+      tLlx = -softLeft * 0.025;
+      tRlx = -softRight * 0.025;
+      tHeadRx = breath * 0.018;
+      tHeadRy = Math.sin(t * 0.45) * 0.075;
+    } else if (state === 'walk') {
+      const ph = this.animTime;
+      const s = Math.sin(ph);
+      const c = Math.cos(ph);
+      const amp = Math.min(0.58, 0.32 + (speed || 4) * 0.045);
+      tHipsY = -0.012 + Math.cos(ph * 2) * 0.016;
+      tHipsX = -c * 0.018;
+      tHipsRz = c * 0.036 + gs.turnBank * 0.35;
+      tHipsRy = -s * 0.085;
+      tSpineRx = 0.045;
+      tSpineRy = s * 0.135;
+      tSpineRz = -c * 0.028 + gs.turnBank * 0.65;
+      tHeadRx = -0.025;
+      tHeadRy = -s * 0.055;
+      tLlx = s * amp;
+      tRlx = -s * amp;
+      tLly = 0.07;
+      tRly = -0.07;
+      tLlz = -0.015;
+      tRlz = 0.015;
+      tLkx = s < 0 ? Math.max(0.08, -s * 0.78) : 0.05 + s * 0.08;
+      tRkx = s > 0 ? Math.max(0.08, s * 0.78) : 0.05 - s * 0.08;
+      tLfx = s > 0.15 ? -0.22 * s : (s < -0.15 ? 0.32 * (-s) : 0);
+      tLtx = s < -0.15 ? -0.44 * (-s) : (s > 0.2 ? 0.12 * s : 0);
+      tRfx = -s > 0.15 ? -0.22 * (-s) : (-s < -0.15 ? 0.32 * s : 0);
+      tRtx = -s < -0.15 ? -0.44 * s : (-s > 0.2 ? 0.12 * (-s) : 0);
+      tLax = -s * amp * 0.76;
+      tRax = s * amp * 0.76;
+      tLaz = 0.03;
+      tRaz = -0.03;
+      tLex = -0.26 - Math.max(0, -s) * 0.44;
+      tRex = -0.26 - Math.max(0, s) * 0.44;
+      tCurlL = 0.32;
+      tCurlR = 0.32;
+    } else if (state === 'run') {
+      const ph = this.animTime;
+      const s = Math.sin(ph);
+      const c = Math.cos(ph);
+      const lKick = Math.max(0, -s);
+      const rKick = Math.max(0, s);
+      const amp = Math.min(1.06, 0.84 + (speed || 7) * 0.018);
+      tHipsY = Math.abs(c) * 0.052 - 0.022;
+      tHipsX = -c * 0.016;
+      tHipsRz = c * 0.042 + gs.turnBank * 0.45;
+      tHipsRy = -s * 0.12;
+      tSpineRx = 0.23;
+      tSpineRy = s * 0.21;
+      tSpineRz = -c * 0.035 + gs.turnBank * 0.80;
+      tHeadRx = -0.18;
+      tHeadRy = -s * 0.09;
+      tLlx = s * amp;
+      tRlx = -s * amp;
+      tLkx = 0.16 + Math.pow(lKick, 0.85) * 1.48;
+      tRkx = 0.16 + Math.pow(rKick, 0.85) * 1.48;
+      tLfx = s > 0 ? -0.18 * s : 0.36 * (-s);
+      tLtx = s < -0.1 ? -0.52 * (-s) : 0;
+      tRfx = -s > 0 ? -0.18 * (-s) : 0.36 * s;
+      tRtx = -s < -0.1 ? -0.52 * s : 0;
+      tLax = -s * amp * 0.94;
+      tRax = s * amp * 0.94;
+      tLay = -s * 0.20;
+      tRay = -s * 0.20;
+      tLaz = -0.04;
+      tRaz = 0.04;
+      tLex = -1.42 - rKick * 0.36;
+      tRex = -1.42 - lKick * 0.36;
+      tCurlL = 0.56;
+      tCurlR = 0.56;
+    } else if (state === 'jump') {
+      const vy = Number.isFinite(speed) ? speed : 0;
+      if (gs.takeoffTimer > 0) {
+        tHipsY = -0.08;
+        tSpineRx = 0.18;
+        tLlx = -0.38; tRlx = -0.36;
+        tLkx = 0.62; tRkx = 0.58;
+        tLax = 0.26; tRax = 0.24;
+        tLex = -0.45; tRex = -0.45;
+      } else if (vy < -1.5) {
+        tHipsY = 0.02;
+        tSpineRx = 0.14;
+        tLlx = -0.44; tRlx = -0.24;
+        tLkx = 0.88; tRkx = 0.44;
+        tLax = -0.72; tRax = -0.52;
+        tLaz = -0.28; tRaz = 0.28;
+        tLex = -0.52; tRex = -0.46;
+      } else {
+        tHipsY = 0.05;
+        tSpineRx = -0.04;
+        tLlx = -0.80; tRlx = 0.24;
+        tLkx = 1.22; tRkx = 0.36;
+        tLax = -1.04; tRax = -0.72;
+        tLaz = -0.18; tRaz = 0.18;
+        tLex = -0.82; tRex = -0.54;
+      }
+      tCurlL = 0.38;
+      tCurlR = 0.38;
+    } else if (state === 'sit' || state === 'ride_bike' || state === 'drive_f1' || state === 'tube_relax') {
+      tCurlL = 0.65;
+      tCurlR = 0.65;
+      tLly = 0.06;
+      tRly = -0.06;
+    } else {
+      tLaz = 0.02;
+      tRaz = -0.02;
+      tCurlL = 0.32;
+      tCurlR = 0.32;
+    }
+
+    if (gs.landTimer > 0 && state !== 'jump' && state !== 'sit' && state !== 'ride_bike') {
+      const kLand = Math.sin((gs.landTimer / 0.24) * Math.PI);
+      tHipsY -= kLand * 0.085;
+      tSpineRx += kLand * 0.18;
+      tHeadRx -= kLand * 0.10;
+      tLkx += kLand * 0.50;
+      tRkx += kLand * 0.46;
+      tLlx -= kLand * 0.28;
+      tRlx -= kLand * 0.26;
+      tLax -= kLand * 0.18;
+      tRax -= kLand * 0.18;
+    } else if (gs.stopRecoverTimer > 0 && state === 'idle') {
+      const kStop = gs.stopRecoverTimer / 0.22;
+      tSpineRx += kStop * 0.09;
+      tHipsY -= kStop * 0.022;
+      tLlx -= kStop * 0.14;
+      tRlx += kStop * 0.10;
+      tLkx += kStop * 0.18;
+    }
+
+    const immediate = state === 'sit' || state === 'ride_bike' || state === 'drive_f1' || state === 'swim' || state === 'dive';
+    const blendAlpha = (safeDt <= 0 || immediate) ? 1 : 1 - Math.exp(-13.5 * safeDt);
+    const L = THREE.MathUtils.lerp;
+    gs.hipsY = L(gs.hipsY, tHipsY, blendAlpha);
+    gs.hipsX = L(gs.hipsX, tHipsX, blendAlpha);
+    gs.hipsZ = L(gs.hipsZ, tHipsZ, blendAlpha);
+    gs.hipsRx = L(gs.hipsRx, tHipsRx, blendAlpha);
+    gs.hipsRy = L(gs.hipsRy, tHipsRy, blendAlpha);
+    gs.hipsRz = L(gs.hipsRz, tHipsRz, blendAlpha);
+    gs.spineRx = L(gs.spineRx, tSpineRx, blendAlpha);
+    gs.spineRy = L(gs.spineRy, tSpineRy, blendAlpha);
+    gs.spineRz = L(gs.spineRz, tSpineRz, blendAlpha);
+    gs.headRx = L(gs.headRx, tHeadRx, blendAlpha);
+    gs.headRy = L(gs.headRy, tHeadRy, blendAlpha);
+    gs.headRz = L(gs.headRz, tHeadRz, blendAlpha);
+    gs.shL = L(gs.shL, tShL, blendAlpha);
+    gs.shR = L(gs.shR, tShR, blendAlpha);
+    gs.lax = L(gs.lax, tLax, blendAlpha);
+    gs.lay = L(gs.lay, tLay, blendAlpha);
+    gs.laz = L(gs.laz, tLaz, blendAlpha);
+    gs.lex = L(gs.lex, tLex, blendAlpha);
+    gs.rax = L(gs.rax, tRax, blendAlpha);
+    gs.ray = L(gs.ray, tRay, blendAlpha);
+    gs.raz = L(gs.raz, tRaz, blendAlpha);
+    gs.rex = L(gs.rex, tRex, blendAlpha);
+    gs.curlL = L(gs.curlL, tCurlL, blendAlpha);
+    gs.curlR = L(gs.curlR, tCurlR, blendAlpha);
+    gs.llx = L(gs.llx, tLlx, blendAlpha);
+    gs.lly = L(gs.lly, tLly, blendAlpha);
+    gs.llz = L(gs.llz, tLlz, blendAlpha);
+    gs.lkx = L(gs.lkx, tLkx, blendAlpha);
+    gs.lfx = L(gs.lfx, tLfx, blendAlpha);
+    gs.ltx = L(gs.ltx, tLtx, blendAlpha);
+    gs.rlx = L(gs.rlx, tRlx, blendAlpha);
+    gs.rly = L(gs.rly, tRly, blendAlpha);
+    gs.rlz = L(gs.rlz, tRlz, blendAlpha);
+    gs.rkx = L(gs.rkx, tRkx, blendAlpha);
+    gs.rfx = L(gs.rfx, tRfx, blendAlpha);
+    gs.rtx = L(gs.rtx, tRtx, blendAlpha);
 
     if (b.Hips) {
       b.Hips.bone.position.set(
-        b.Hips.restPos.x,
-        b.Hips.restPos.y + (p.by || 0) * invS,
-        b.Hips.restPos.z + (p.bz || 0) * invS
+        b.Hips.restPos.x + gs.hipsX * invS,
+        b.Hips.restPos.y + gs.hipsY * invS,
+        b.Hips.restPos.z + gs.hipsZ * invS
       );
-      _setGlbBoneCharRot(b.Hips, p.brx || 0, 0, 0);
+      _setGlbBoneCharRot(b.Hips, gs.hipsRx, gs.hipsRy, gs.hipsRz);
     }
 
-    const tx = this.torso ? this.torso.rotation.x : p.tx;
-    const ty = this.torso ? this.torso.rotation.y : p.ty;
-    const tz = this.torso ? this.torso.rotation.z : p.tz;
-    _setGlbBoneCharRot(b.Spine, tx * 0.40, ty * 0.40, tz * 0.40);
-    _setGlbBoneCharRot(b.Spine1, tx * 0.35, ty * 0.35, tz * 0.35);
-    _setGlbBoneCharRot(b.Spine2, tx * 0.25, ty * 0.25, tz * 0.25);
+    _setGlbBoneCharRot(b.Spine, gs.spineRx * 0.36, gs.spineRy * 0.34, gs.spineRz * 0.34);
+    _setGlbBoneCharRot(b.Spine1, gs.spineRx * 0.34, gs.spineRy * 0.36, gs.spineRz * 0.36);
+    _setGlbBoneCharRot(b.Spine2, gs.spineRx * 0.30, gs.spineRy * 0.30, gs.spineRz * 0.30);
 
-    const hx = this.headGroup ? this.headGroup.rotation.x : p.hx;
-    const hy = this.headGroup ? this.headGroup.rotation.y : p.hy;
-    const hz = this.headGroup ? this.headGroup.rotation.z : p.hz;
-    _setGlbBoneCharRot(b.Neck, hx * 0.35, hy * 0.35, hz * 0.35);
-    _setGlbBoneCharRot(b.Head, hx * 0.65, hy * 0.65, hz * 0.65);
+    _setGlbBoneCharRot(b.Neck, gs.headRx * 0.35, gs.headRy * 0.35, gs.headRz * 0.35);
+    _setGlbBoneCharRot(b.Head, gs.headRx * 0.65, gs.headRy * 0.65, gs.headRz * 0.65);
 
-    _setGlbBoneCharRot(b.LeftShoulder, 0, 0, -0.06);
-    _setGlbBoneCharRot(b.RightShoulder, 0, 0, 0.06);
+    _setGlbBoneCharRot(b.LeftShoulder, 0, 0, gs.shL);
+    _setGlbBoneCharRot(b.RightShoulder, 0, 0, gs.shR);
 
-    const lax = this.leftArmPivot ? this.leftArmPivot.rotation.x : p.lax;
-    const lay = this.leftArmPivot ? this.leftArmPivot.rotation.y : p.lay;
-    const laz = this.leftArmPivot ? this.leftArmPivot.rotation.z : p.laz;
-    const lex = this.leftElbowPivot ? this.leftElbowPivot.rotation.x : p.lex;
-    _setGlbArmCharRot(b.LeftArm, -1.28, lax, lay, laz);
-    _setGlbBoneCharRot(b.LeftForeArm, 0, lex, 0);
+    _setGlbArmCharRot(b.LeftArm, -1.40, gs.lax, gs.lay, gs.laz);
+    _setGlbBoneCharRot(b.LeftForeArm, 0, gs.lex, 0);
+    _setGlbBoneCharRot(b.LeftHand, 0, -0.14, 0.04);
+    _applyGlbFingerCurl(b, 'Left', -1, gs.curlL);
 
-    const rax = this.rightArmPivot ? this.rightArmPivot.rotation.x : p.rax;
-    const ray = this.rightArmPivot ? this.rightArmPivot.rotation.y : p.ray;
-    const raz = this.rightArmPivot ? this.rightArmPivot.rotation.z : p.raz;
-    const rex = this.rightElbowPivot ? this.rightElbowPivot.rotation.x : p.rex;
-    _setGlbArmCharRot(b.RightArm, 1.28, rax, ray, raz);
-    _setGlbBoneCharRot(b.RightForeArm, 0, -(rex || 0), 0);
+    _setGlbArmCharRot(b.RightArm, 1.40, gs.rax, gs.ray, gs.raz);
+    _setGlbBoneCharRot(b.RightForeArm, 0, -gs.rex, 0);
+    _setGlbBoneCharRot(b.RightHand, 0, 0.14, -0.04);
+    _applyGlbFingerCurl(b, 'Right', 1, gs.curlR);
 
-    _setGlbBoneCharRot(b.LeftUpLeg, p.llx || 0, lly || 0, p.llz || 0);
-    _setGlbBoneCharRot(b.LeftLeg, p.lkx || 0, 0, 0);
-    _setGlbBoneCharRot(b.LeftFoot, -(p.lkx || 0) * 0.12, 0, 0);
+    _setGlbBoneCharRot(b.LeftUpLeg, gs.llx, gs.lly, gs.llz);
+    _setGlbBoneCharRot(b.LeftLeg, gs.lkx, 0, 0);
+    _setGlbBoneCharRot(b.LeftFoot, gs.lfx, 0, 0);
+    _setGlbBoneCharRot(b.LeftToeBase, gs.ltx, 0, 0);
 
-    _setGlbBoneCharRot(b.RightUpLeg, p.rlx || 0, rly || 0, p.rlz || 0);
-    _setGlbBoneCharRot(b.RightLeg, p.rkx || 0, 0, 0);
-    _setGlbBoneCharRot(b.RightFoot, -(p.rkx || 0) * 0.12, 0, 0);
+    _setGlbBoneCharRot(b.RightUpLeg, gs.rlx, gs.rly, gs.rlz);
+    _setGlbBoneCharRot(b.RightLeg, gs.rkx, 0, 0);
+    _setGlbBoneCharRot(b.RightFoot, gs.rfx, 0, 0);
+    _setGlbBoneCharRot(b.RightToeBase, gs.rtx, 0, 0);
   }
 
   setCastShadow(enabled) {
@@ -1972,7 +2292,7 @@ export class CharacterRig {
     this._lastGlbFootYaw[0] = lly;
     this._lastGlbFootYaw[1] = rly;
     if (this._glbLoaded && this._glbRoot && !this._activeF1SuitKey) {
-      this._applyGlbPose(p, lly, rly);
+      this._applyGlbPose(p, lly, rly, state, dt, speed);
     }
   }
 }
