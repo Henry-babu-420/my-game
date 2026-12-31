@@ -8,6 +8,7 @@ export class InputController {
   constructor(options = {}) {
     this.canvas = options.canvas || null;
     this.keys = {};
+    this._shiftHeld = false;
     this.touchJoy = { x: 0, y: 0 };
     this.isDragging = false;
     this.lastMouse = { x: 0, y: 0 };
@@ -28,6 +29,7 @@ export class InputController {
     for (const k of Object.keys(this.keys)) {
       this.keys[k] = false;
     }
+    this._shiftHeld = false;
     this.isDragging = false;
     this._joyTouchId = null;
     this._camTouchId = null;
@@ -54,6 +56,7 @@ export class InputController {
 
     this._listen(window, 'keydown', (e) => {
       this.callbacks.onPointerEngage?.();
+      this._shiftHeld = Boolean(e.shiftKey);
       if ((e.key === 'Escape' || e.code === 'Escape') && this.callbacks.isStarted?.()) {
         this.callbacks.onEscape?.();
         return;
@@ -73,6 +76,8 @@ export class InputController {
       }
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) {
         e.preventDefault();
+      } else if (e.shiftKey && (e.code === 'KeyE' || e.key?.toLowerCase() === 'e')) {
+        e.preventDefault();
       }
       if (document.activeElement && document.activeElement.tagName === 'BUTTON') {
         document.activeElement.blur();
@@ -86,6 +91,7 @@ export class InputController {
     });
 
     this._listen(window, 'keyup', (e) => {
+      this._shiftHeld = Boolean(e.shiftKey);
       this.keys[e.code] = false;
       if (e.key && e.key.toLowerCase() === 'e') this.keys.KeyE = false;
     });
@@ -199,7 +205,7 @@ export class InputController {
       };
     }
     const spaceHeld = Boolean(this.keys.Space);
-    const shiftHeld = Boolean(this.keys.ShiftLeft || this.keys.ShiftRight);
+    const shiftHeld = Boolean(this.keys.ShiftLeft || this.keys.ShiftRight || this._shiftHeld);
     const eHeld = Boolean(this.keys.KeyE);
     const qHeld = Boolean(this.keys.KeyQ);
     const cOrCtrl = Boolean(this.keys.KeyC || this.keys.ControlLeft);

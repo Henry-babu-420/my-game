@@ -4840,7 +4840,7 @@ export class Vehicle {
 
         // Trigger C: Manual [Shift + E] Overdrive + MGU-K Braking Harvesting + Slipstream & Soft Catch-Up ERS Recovery
         if (this.harvestFlashTimer > 0) this.harvestFlashTimer = Math.max(0, this.harvestFlashTimer - simDt);
-        const manualWantBoost = isControlled && !!input.boost && throttle > 0 && this.speed > 4.0;
+        const manualWantBoost = isControlled && !!input.boost && throttle > 0 && this.speed > 0.5;
         let manualIgnited = false;
         let harvestingNow = false;
 
