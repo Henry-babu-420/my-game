@@ -33,29 +33,57 @@ function makeSpinnerSpiralTex() {
 
 const SPINNER_SPIRAL_TEX = makeSpinnerSpiralTex();
 
-function makeCabinWindowTex() {
+function makeCabinWindowTex(bodyHex = 0xf5f7fa, accentHex = 0x163c8c, trimHex = 0x3ea4f0) {
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 64;
+  c.width = 1024;
+  c.height = 128;
   const ctx = c.getContext('2d');
-  ctx.clearRect(0, 0, 512, 64);
-  for (let i = 0; i < 16; i++) {
-    const x = 14 + i * 31;
+  const hexCss = (h) => '#' + Number(h).toString(16).padStart(6, '0');
+  ctx.fillStyle = hexCss(bodyHex);
+  ctx.fillRect(0, 0, 1024, 128);
+
+  // Subtle fuselage panel seams & rivet lines
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.10)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < 1024; x += 64) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, 128);
+    ctx.stroke();
+  }
+
+  // Sleek airline cheatline & trim stripe below window belt
+  ctx.fillStyle = hexCss(accentHex);
+  ctx.fillRect(0, 92, 1024, 18);
+  ctx.fillStyle = hexCss(trimHex);
+  ctx.fillRect(0, 86, 1024, 6);
+
+  // Framed oval airliner passenger windows (clear alpha pane for [V] Window View)
+  for (let i = 0; i < 20; i++) {
+    const cx = 34 + i * 49;
+    const cy = 50;
     ctx.fillStyle = '#1e293b';
-    ctx.fillRect(x - 1, 14, 18, 34);
-    const grd = ctx.createLinearGradient(0, 16, 0, 46);
-    grd.addColorStop(0, '#bae6fd');
-    grd.addColorStop(0.55, '#e0f2fe');
-    grd.addColorStop(1, '#38bdf8');
-    ctx.fillStyle = grd;
-    ctx.fillRect(x + 1, 16, 14, 30);
+    ctx.beginPath();
+    ctx.roundRect(cx - 12, cy - 18, 24, 36, 9);
+    ctx.fill();
+    ctx.clearRect(cx - 9, cy - 14, 18, 28);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   return tex;
 }
 
-const CABIN_WINDOW_TEX = makeCabinWindowTex();
+const CABIN_WINDOW_TEX_CACHE = new Map();
+function getCabinWindowTex(bodyHex, accentHex, trimHex) {
+  const k = `${bodyHex}|${accentHex}|${trimHex}`;
+  let tex = CABIN_WINDOW_TEX_CACHE.get(k);
+  if (!tex) {
+    tex = makeCabinWindowTex(bodyHex, accentHex, trimHex);
+    CABIN_WINDOW_TEX_CACHE.set(k, tex);
+  }
+  return tex;
+}
 
 const SHARED_AIR_GEOS = {
   fanBlade: new THREE.BoxGeometry(0.56, 0.085, 0.028),
@@ -262,9 +290,11 @@ export class AirportTrafficSystem {
         liftPt(520 + laneOff * 0.4, altBand, 95),
         liftPt(385, altBand, 465 + laneOff),
         liftPt(20, altBand, 425 + laneOff),
-        liftPt(-315, altBand, 465 + laneOff),
-        liftPt(dst.runwayX + laneOff * 0.25, altBand, dst.rwySouthZ + 245),
-        new THREE.Vector3(dst.runwayX, 46, dst.rwySouthZ + 220),
+        liftPt(-315, altBand, 485 + laneOff * 0.4),
+        // Straight-in West Airport final approach alignment well south of the ridge (zero circling!)
+        liftPt(dst.runwayX, 82, dst.rwySouthZ + 430),
+        new THREE.Vector3(dst.runwayX, 54, dst.rwySouthZ + 305),
+        new THREE.Vector3(dst.runwayX, 32, dst.rwySouthZ + 195),
       ];
     } else {
       const p0 = startPos ? startPos.clone() : new THREE.Vector3(src.runwayX, 14, -95);
@@ -277,8 +307,10 @@ export class AirportTrafficSystem {
         liftPt(115, altBand, -280 - laneOff * 0.3),
         liftPt(428 + laneOff * 0.25, altBand, -225),
         liftPt(428 + laneOff * 0.25, altBand, 165),
-        liftPt(422, altBand, 445),
-        new THREE.Vector3(dst.runwayX, 46, dst.rwySouthZ + 220),
+        liftPt(418, altBand, 445),
+        new THREE.Vector3(dst.runwayX, 74, dst.rwySouthZ + 395),
+        new THREE.Vector3(dst.runwayX, 48, dst.rwySouthZ + 280),
+        new THREE.Vector3(dst.runwayX, 30, dst.rwySouthZ + 190),
       ];
     }
     if (this.map) {
@@ -309,7 +341,7 @@ export class AirportTrafficSystem {
       new THREE.Vector2(1.36, 0.90),
       new THREE.Vector2(1.44, 0.0),
     ];
-    this._noseGeo = new THREE.LatheGeometry(nosePts, 24);
+    this._noseGeo = new THREE.LatheGeometry(nosePts, 32);
     this._noseGeo.rotateX(Math.PI / 2);
 
     const tailPts = [
@@ -320,14 +352,33 @@ export class AirportTrafficSystem {
       new THREE.Vector2(0.24, -3.1),
       new THREE.Vector2(0.16, -3.3),
     ];
-    this._tailConeGeo = new THREE.LatheGeometry(tailPts, 24);
+    this._tailConeGeo = new THREE.LatheGeometry(tailPts, 32);
     this._tailConeGeo.rotateX(Math.PI / 2);
 
     const cabL = 14.8;
-    this._bellyShellGeo = new THREE.CylinderGeometry(1.44, 1.44, cabL, 20, 1, false, Math.PI * 0.65, Math.PI * 0.70);
-    this._bellyShellGeo.rotateX(Math.PI / 2);
-    this._crownShellGeo = new THREE.CylinderGeometry(1.44, 1.44, cabL + 0.15, 20, 1, false, -Math.PI * 0.36, Math.PI * 0.72);
+    // Closed seamless fuselage arcs meeting flush at the curved window belts (zero gaps, zero detached strips!)
+    this._crownShellGeo = new THREE.CylinderGeometry(1.44, 1.44, cabL + 0.04, 28, 1, true, Math.PI * 0.58, Math.PI * 0.84);
     this._crownShellGeo.rotateX(Math.PI / 2);
+    this._bellyShellGeo = new THREE.CylinderGeometry(1.44, 1.44, cabL, 28, 1, true, -Math.PI * 0.42, Math.PI * 0.84);
+    this._bellyShellGeo.rotateX(Math.PI / 2);
+    const swapCylinderUV = (geo, flipU = false) => {
+      const uv = geo.attributes.uv;
+      for (let i = 0; i < uv.count; i++) {
+        const u = uv.getX(i);
+        const v = uv.getY(i);
+        uv.setXY(i, flipU ? (1 - v) : v, u);
+      }
+      uv.needsUpdate = true;
+      return geo;
+    };
+    this._winBeltGeoR = swapCylinderUV(new THREE.CylinderGeometry(1.442, 1.442, cabL, 6, 1, true, Math.PI * 0.41, Math.PI * 0.18), false);
+    this._winBeltGeoR.rotateX(Math.PI / 2);
+    this._winBeltGeoL = swapCylinderUV(new THREE.CylinderGeometry(1.442, 1.442, cabL, 6, 1, true, -Math.PI * 0.59, Math.PI * 0.18), true);
+    this._winBeltGeoL.rotateX(Math.PI / 2);
+    this._winGlassArcGeoR = new THREE.CylinderGeometry(1.425, 1.425, cabL - 0.2, 4, 1, true, Math.PI * 0.41, Math.PI * 0.18);
+    this._winGlassArcGeoR.rotateX(Math.PI / 2);
+    this._winGlassArcGeoL = new THREE.CylinderGeometry(1.425, 1.425, cabL - 0.2, 4, 1, true, -Math.PI * 0.59, Math.PI * 0.18);
+    this._winGlassArcGeoL.rotateX(Math.PI / 2);
 
     const wShape = new THREE.Shape();
     wShape.moveTo(0, 2.35);
@@ -470,33 +521,40 @@ export class AirportTrafficSystem {
           color: spec.bodyHex,
           map: skinTex,
           roughnessMap: VEHICLE_PBR.aircraftPanelRough,
-          metalness: 0.42,
-          roughness: 0.13,
-          envMapIntensity: 1.75,
+          metalness: 0.16,
+          roughness: 0.28,
+          envMapIntensity: 1.35,
+          side: THREE.DoubleSide,
+        }),
+        winBeltMat: new THREE.MeshStandardMaterial({
+          map: getCabinWindowTex(spec.bodyHex, spec.accentHex, spec.trimHex || 0xd6a44e),
+          roughness: 0.28,
+          metalness: 0.14,
+          alphaTest: 0.5,
           side: THREE.DoubleSide,
         }),
         accentMat: new THREE.MeshStandardMaterial({
           color: spec.accentHex,
-          metalness: 0.62,
-          roughness: 0.15,
-          envMapIntensity: 1.55,
+          metalness: 0.28,
+          roughness: 0.24,
+          envMapIntensity: 1.35,
         }),
         tailMat: new THREE.MeshStandardMaterial({
           color: spec.tailHex,
-          metalness: 0.52,
-          roughness: 0.17,
-          envMapIntensity: 1.50,
+          metalness: 0.22,
+          roughness: 0.28,
+          envMapIntensity: 1.30,
         }),
         trimMat: new THREE.MeshStandardMaterial({
           color: spec.trimHex || 0xd6a44e,
-          metalness: 0.80,
-          roughness: 0.17,
-          envMapIntensity: 1.50,
+          metalness: 0.65,
+          roughness: 0.24,
+          envMapIntensity: 1.40,
         }),
       };
       this._liveryCache.set(livKey, livery);
     }
-    const { whiteMat, accentMat, tailMat, trimMat } = livery;
+    const { whiteMat, winBeltMat, accentMat, tailMat, trimMat } = livery;
 
     if (!this._airSharedMats) {
       this._airSharedMats = {
@@ -506,9 +564,9 @@ export class AirportTrafficSystem {
           normalMap: VEHICLE_PBR.brushedNorm,
           normalScale: new THREE.Vector2(0.16, 0.16),
           roughnessMap: VEHICLE_PBR.brushedRough,
-          metalness: 0.66,
-          roughness: 0.16,
-          envMapIntensity: 1.50,
+          metalness: 0.28,
+          roughness: 0.46,
+          envMapIntensity: 1.25,
         }),
         seatBlue: new THREE.MeshStandardMaterial({ color: 0x1b468c, roughness: 0.72 }),
         seatNavy: new THREE.MeshStandardMaterial({ color: 0x263952, roughness: 0.72 }),
@@ -533,7 +591,6 @@ export class AirportTrafficSystem {
           depthWrite: false,
           side: THREE.DoubleSide,
         }),
-        cabinWinMat: new THREE.MeshBasicMaterial({ map: CABIN_WINDOW_TEX, transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
         ptvMat: new THREE.MeshStandardMaterial({ color: 0x0f2744, emissive: 0x1e64a8, emissiveIntensity: 0.7 }),
         npcSkinMat: new THREE.MeshStandardMaterial({ color: 0xc58c64, roughness: 0.62 }),
         npcHairMat: new THREE.MeshStandardMaterial({ color: 0x18161a, roughness: 0.72 }),
@@ -589,45 +646,20 @@ export class AirportTrafficSystem {
       bellyShell.castShadow = true;
       crownShell = new THREE.Mesh(this._crownShellGeo, whiteMat);
       crownShell.position.set(0, 2.25, 0);
-      const underBellySkirt = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.24, cabL - 1.2), accentMat);
-      underBellySkirt.position.set(0, 0.85, 0);
-      staticBuild.add(bellyShell, crownShell, underBellySkirt);
+      const winBeltR = new THREE.Mesh(this._winBeltGeoR, winBeltMat);
+      winBeltR.position.set(0, 2.25, 0);
+      const winBeltL = new THREE.Mesh(this._winBeltGeoL, winBeltMat);
+      winBeltL.position.set(0, 2.25, 0);
+      const winGlassR = new THREE.Mesh(this._winGlassArcGeoR, cabinGlassMat);
+      winGlassR.position.set(0, 2.25, 0);
+      const winGlassL = new THREE.Mesh(this._winGlassArcGeoL, cabinGlassMat);
+      winGlassL.position.set(0, 2.25, 0);
+      staticBuild.add(bellyShell, crownShell, winBeltR, winBeltL, winGlassR, winGlassL);
 
       for (const sx of [-1, 1]) {
-        const lowWall = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.64, cabL), whiteMat);
-        lowWall.position.set(sx * 1.32, 1.66, 0);
-        const topWall = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.46, cabL), whiteMat);
-        topWall.position.set(sx * 1.32, 2.98, 0);
-        const cheatline = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.14, cabL), accentMat);
-        cheatline.position.set(sx * 1.34, 1.64, 0);
-        const trimStripe = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.05, cabL), trimMat);
-        trimStripe.position.set(sx * 1.345, 1.74, 0);
-        const bin = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.34, cabL - 1.6), whiteMat);
-        bin.position.set(sx * 1.04, 3.04, -0.3);
-        staticBuild.add(lowWall, topWall, cheatline, trimStripe, bin);
-
-        if (sx === 1) {
-          const glassR = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.78, cabL - 1.0), cabinGlassMat);
-          glassR.position.set(1.32, 2.36, 0);
-          const winRowR = new THREE.Mesh(new THREE.PlaneGeometry(cabL - 1.2, 0.52), sm.cabinWinMat);
-          winRowR.rotation.y = Math.PI / 2;
-          winRowR.position.set(1.35, 2.36, 0);
-          staticBuild.add(glassR, winRowR);
-        } else {
-          const glassLMain = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.78, 11.8), cabinGlassMat);
-          glassLMain.position.set(-1.32, 2.36, -0.95);
-          const winRowL = new THREE.Mesh(new THREE.PlaneGeometry(11.6, 0.52), sm.cabinWinMat);
-          winRowL.rotation.y = -Math.PI / 2;
-          winRowL.position.set(-1.35, 2.36, -0.95);
-          staticBuild.add(glassLMain, winRowL);
-        }
-        for (const mz of [-5.35, -3.05, -0.75, 1.55, 3.85]) {
-          const post = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.78, 0.16), whiteMat);
-          post.position.set(sx * 1.32, 2.36, mz);
-          const bezel = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.76, 0.05), darkMetal);
-          bezel.position.set(sx * 1.32, 2.36, mz);
-          staticBuild.add(post, bezel);
-        }
+        const bin = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.30, cabL - 1.6), whiteMat);
+        bin.position.set(sx * 1.00, 3.04, -0.3);
+        staticBuild.add(bin);
       }
 
       const cockBulkhead = new THREE.Mesh(new THREE.BoxGeometry(1.78, 1.9, 0.14), wingMat);
@@ -1483,47 +1515,7 @@ export class AirportTrafficSystem {
           particles.emit(this._tmpVec.set(f.pos.x - wx, f.pos.y + 2.1, f.pos.z - wz), 0xf4f8fc, 1, 0.3, 0.1, 0.45, 0.7);
         }
 
-        if (u >= 0.86) {
-          const otherWaiting = this._hasEarlierHoldFor(f.destIdx, f.id, Number.POSITIVE_INFINITY);
-          const busy = otherWaiting || this._isRunwayOrApronBusy(f.destIdx, f.id, false) || this._countGatesOccupied(f.destIdx, f.id) >= 3;
-          if (busy) {
-            // Enter wide high-altitude downwind holding BEFORE descending through other jets' flight levels!
-            f.phase = 'holding_orbit';
-            f.holdSince = tSec;
-            f.holdAngle = Math.atan2(f.pos.z - (dst.rwySouthZ + 175), f.pos.x - dst.runwayX);
-            f.holding = true;
-          } else if (u >= 0.992) {
-            f.gateIdx = this._allocateFreeGate(f.destIdx, f.gateIdx, f.id);
-            f.phase = 'approach_land';
-            f.phaseT = 0;
-            f.derotateTimer = 0;
-          }
-        }
-      } else if (f.phase === 'holding_orbit') {
-        f.holding = true;
-        targetFlap = 0.22;
-        f.speed = 44;
-        // Clean Runway-Aligned Elongated Holding Racetrack STRICTLY INSIDE each carved flat valley (terrH == 0m everywhere!)
-        // Every aircraft ID holds at EXACT altBand (142 + id*22 -> ZERO vertical crossing between any planes!)
-        const holdCx = dst.runwayX;
-        const holdCz = dst.rwySouthZ + 175;
-        const holdRx = 42;
-        const holdRz = 72;
-        const holdAltBase = 142 + f.id * 22;
-        f.holdAngle = (f.holdAngle || 0) + (f.speed / 68) * dt;
-        const tx = holdCx + Math.cos(f.holdAngle) * holdRx;
-        const tz = holdCz + Math.sin(f.holdAngle) * holdRz;
-        const terrAtT = this.map ? Math.max(0, this.map.getMountainHeight(tx, tz)) : 0;
-        const holdAlt = Math.max(holdAltBase, terrAtT + 34);
-        this._moveTowardPoint(f, tx, holdAlt, tz, f.speed, dt, 2.6);
-        if (this.map && f.pos.y > 4) {
-          const terrH = Math.max(0, this.map.getMountainHeight(f.pos.x, f.pos.z));
-          if (f.pos.y < terrH + 28) f.pos.y = terrH + 28;
-        }
-        const firstInQueue = !this._hasEarlierHoldFor(f.destIdx, f.id, f.holdSince);
-        const freeToLand = !this._isRunwayOrApronBusy(f.destIdx, f.id, false) && this._countGatesOccupied(f.destIdx, f.id) < 3;
-        const rollingInbound = f.pos.z > dst.rwySouthZ + 155 && Math.abs(f.pos.x - dst.runwayX) < 44;
-        if (firstInQueue && freeToLand && rollingInbound) {
+        if (u >= 0.992) {
           f.gateIdx = this._allocateFreeGate(f.destIdx, f.gateIdx, f.id);
           f.phase = 'approach_land';
           f.phaseT = 0;
@@ -1535,18 +1527,18 @@ export class AirportTrafficSystem {
         const touchdownZ = dst.rwySouthZ - 42;
         if (f.pos.z > touchdownZ + 2 && f.pos.y > 0.15) {
           const distRem = Math.max(1, f.pos.z - touchdownZ);
-          const targetSpd = THREE.MathUtils.lerp(33, 46, THREE.MathUtils.clamp(distRem / 320, 0, 1));
-          f.speed = THREE.MathUtils.lerp(f.speed, targetSpd, 1 - Math.exp(-2.2 * dt));
-          f.pos.x = THREE.MathUtils.lerp(f.pos.x, dst.runwayX, 1 - Math.exp(-3.6 * dt));
+          const targetSpd = THREE.MathUtils.lerp(31, 44, THREE.MathUtils.clamp(distRem / 260, 0, 1));
+          f.speed = THREE.MathUtils.lerp(f.speed, targetSpd, 1 - Math.exp(-2.4 * dt));
+          f.pos.x = THREE.MathUtils.lerp(f.pos.x, dst.runwayX, 1 - Math.exp(-4.2 * dt));
           const yawErr = Math.atan2(Math.sin(Math.PI - f.yaw), Math.cos(Math.PI - f.yaw));
-          f.yaw += yawErr * Math.min(1, dt * 4.5);
-          f.roll = THREE.MathUtils.lerp(f.roll, 0, 1 - Math.exp(-5.0 * dt));
+          f.yaw += yawErr * Math.min(1, dt * 5.0);
+          f.roll = THREE.MathUtils.lerp(f.roll, 0, 1 - Math.exp(-5.5 * dt));
 
-          const glideY = THREE.MathUtils.clamp((distRem / 262) * 48, 0, 82);
+          const glideY = THREE.MathUtils.clamp((distRem / 235) * 32, 0, 68);
           f.pos.z -= f.speed * dt;
-          const flareBlend = THREE.MathUtils.clamp(1 - f.pos.y / 8.5, 0, 1);
-          f.pos.y = THREE.MathUtils.lerp(f.pos.y, glideY, 1 - Math.exp(-(2.8 - flareBlend * 0.9) * dt));
-          const approachPitch = flareBlend > 0.14 ? flareBlend * 0.098 : -0.048;
+          const flareBlend = THREE.MathUtils.clamp(1 - f.pos.y / 7.5, 0, 1);
+          f.pos.y = THREE.MathUtils.lerp(f.pos.y, glideY, 1 - Math.exp(-(3.0 - flareBlend * 0.9) * dt));
+          const approachPitch = flareBlend > 0.14 ? flareBlend * 0.085 : -0.042;
           f.pitch = THREE.MathUtils.lerp(f.pitch, approachPitch, 1 - Math.exp(-4.0 * dt));
 
           if (f.pos.y <= 0.35) {
@@ -1554,6 +1546,9 @@ export class AirportTrafficSystem {
             f.derotateTimer = 1.45; // Smooth main-gear aerobraking before nosewheel sets softly onto asphalt!
             if (!f.touchdownEmitted) {
               f.touchdownEmitted = true;
+              if (sound && playerPos && f.pos.distanceTo(playerPos) < 160) {
+                sound.playNoiseBurst?.(0.11, 'lowpass', 240, 0.22);
+              }
               if (particles) {
                 this._tmpVec.set(dst.runwayX - 2.3, 0.2, f.pos.z);
                 particles.emitRoadDust(this._tmpVec);
