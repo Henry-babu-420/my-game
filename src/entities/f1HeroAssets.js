@@ -1439,23 +1439,23 @@ export function getF1HeroGeos() {
   const wheelBrowGeo = new THREE.CylinderGeometry(0.415, 0.415, 0.16, 14, 1, true, -0.35, 1.85);
   wheelBrowGeo.rotateZ(Math.PI / 2);
 
-  // 7. Curved Slender Halo & Endplates (clear driver sightline above sculpted wheel in Cockpit View!)
+  // 7. Curved Halo & Endplates
   const haloMainCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.23, 0.70, -0.22),
-    new THREE.Vector3(-0.26, 0.84, 0.08),
-    new THREE.Vector3(-0.15, 0.89, 0.34),
-    new THREE.Vector3(0.0, 0.89, 0.40),
-    new THREE.Vector3(0.15, 0.89, 0.34),
-    new THREE.Vector3(0.26, 0.84, 0.08),
-    new THREE.Vector3(0.23, 0.70, -0.22),
+    new THREE.Vector3(-0.23, 0.67, -0.22),
+    new THREE.Vector3(-0.25, 0.78, 0.08),
+    new THREE.Vector3(-0.14, 0.81, 0.34),
+    new THREE.Vector3(0.0, 0.79, 0.40),
+    new THREE.Vector3(0.14, 0.81, 0.34),
+    new THREE.Vector3(0.25, 0.78, 0.08),
+    new THREE.Vector3(0.23, 0.67, -0.22),
   ]);
-  const haloLoopGeo = new THREE.TubeGeometry(haloMainCurve, 24, 0.022, 8, false);
+  const haloLoopGeo = new THREE.TubeGeometry(haloMainCurve, 24, 0.028, 8, false);
   const haloPillarCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 0.56, 0.62),
-    new THREE.Vector3(0, 0.74, 0.50),
-    new THREE.Vector3(0, 0.89, 0.39),
+    new THREE.Vector3(0, 0.56, 0.60),
+    new THREE.Vector3(0, 0.69, 0.49),
+    new THREE.Vector3(0, 0.79, 0.39),
   ]);
-  const haloPillarGeo = new THREE.TubeGeometry(haloPillarCurve, 8, 0.017, 8, false);
+  const haloPillarGeo = new THREE.TubeGeometry(haloPillarCurve, 8, 0.026, 8, false);
 
   const rwEpShape = new THREE.Shape();
   rwEpShape.moveTo(-0.26, -0.28);
@@ -1772,104 +1772,15 @@ export function buildF1HeroCar(veh, liveryKeyOrName = 'f1-01', shared = {}) {
   }
   veh.chassisVisual.add(beamWing, rwMain, drsPivot, drsPod);
 
-  // 8. Sculpted F1 Butterfly Steering Wheel (Live Canvas OLED + Shift Paddles + Cockpit Gloved Hands)
+  // 8. F1 Butterfly Steering Wheel (LED shift lights + rotary dials) & Driver Helmet + Harness
   veh.steeringWheel = new THREE.Group();
-  veh.steeringWheel.position.set(0, 0.57, 0.33);
-  veh.steeringWheel.rotation.x = 0.28;
-
-  const lcdCan = document.createElement('canvas');
-  lcdCan.width = 256;
-  lcdCan.height = 128;
-  const lcdCtx = lcdCan.getContext('2d');
-  const lcdTex = new THREE.CanvasTexture(lcdCan);
-  lcdTex.colorSpace = THREE.SRGBColorSpace;
-  const lcdMat = new THREE.MeshBasicMaterial({ map: lcdTex });
-
-  const f1SwBar = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.135, 0.022), R.carbonMat);
-  const f1SwTop = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.020, 0.026), R.carbonMat);
-  f1SwTop.position.set(0, 0.068, 0);
-  const f1SwBot = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.018, 0.024), R.carbonMat);
-  f1SwBot.position.set(0, -0.068, 0);
-  const f1SwFace = new THREE.Mesh(new THREE.PlaneGeometry(0.23, 0.105), lcdMat);
+  veh.steeringWheel.position.set(0, 0.56, 0.34);
+  veh.steeringWheel.rotation.x = 0.25;
+  const f1SwBar = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.125, 0.024), R.carbonMat);
+  const f1SwFace = new THREE.Mesh(new THREE.PlaneGeometry(0.23, 0.105), R.steeringFaceMat);
   f1SwFace.rotation.y = Math.PI;
-  f1SwFace.position.z = -0.013;
-  veh.steeringWheel.add(f1SwBar, f1SwTop, f1SwBot, f1SwFace);
-
-  const gloveBaseMat = new THREE.MeshStandardMaterial({ color: 0x181c24, roughness: 0.78, metalness: 0.06 });
-  const handsGrp = new THREE.Group();
-  handsGrp.visible = false;
-  for (const sx of [-1, 1]) {
-    const grip = new THREE.Mesh(new THREE.CapsuleGeometry(0.017, 0.072, 4, 8), R.carbonMat);
-    grip.position.set(sx * 0.126, 0, 0.002);
-    const paddle = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.024, 0.008), R.titaniumMat);
-    paddle.position.set(sx * 0.088, 0.016, 0.024);
-    veh.steeringWheel.add(grip, paddle);
-
-    // Gloved Driver Hand + Team Nomex Wrist Cuff molded directly onto 9-and-3 grips
-    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.12, 8), L.paintMat);
-    cuff.rotation.x = Math.PI * 0.42;
-    cuff.rotation.z = sx * 0.24;
-    cuff.position.set(sx * 0.146, -0.034, -0.076);
-    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.068, 0.046), gloveBaseMat);
-    palm.position.set(sx * 0.130, 0.002, -0.008);
-    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.010, 0.024, 3, 6), L.paintMat);
-    thumb.rotation.z = sx * -0.82;
-    thumb.position.set(sx * 0.104, 0.024, -0.022);
-    handsGrp.add(cuff, palm, thumb);
-  }
-  veh.steeringWheel.add(handsGrp);
-  veh.cockpitHandsGroup = handsGrp;
-  veh._wheelLcdState = {
-    ctx: lcdCtx,
-    tex: lcdTex,
-    lastMs: -1,
-    sig: '',
-    draw(kmh = 0, gear = 'N', rpmNorm = 0.04, ersPct = 100, drsOpen = false) {
-      if (!lcdCtx) return;
-      const nowM = typeof performance !== 'undefined' ? performance.now() : 0;
-      const ledOnCount = Math.round(Math.max(0, Math.min(1, rpmNorm)) * 7);
-      const sig = `${kmh}|${gear}|${ledOnCount}|${ersPct}|${drsOpen ? 1 : 0}`;
-      if (sig === this.sig && (nowM - this.lastMs) < 90) return;
-      if ((nowM - this.lastMs) < 55) return;
-      this.sig = sig;
-      this.lastMs = nowM;
-
-      lcdCtx.fillStyle = '#11161e';
-      lcdCtx.fillRect(0, 0, 256, 128);
-      // 7 Top RPM Shift LEDs
-      const ledCols = ['#22c55e', '#22c55e', '#eab308', '#eab308', '#ef4444', '#ef4444', '#e879f9'];
-      for (let i = 0; i < 7; i++) {
-        lcdCtx.fillStyle = i < ledOnCount ? ledCols[i] : '#232a35';
-        lcdCtx.fillRect(58 + i * 20, 7, 15, 9);
-      }
-      // Central Telemetry OLED Box
-      lcdCtx.fillStyle = '#071019';
-      lcdCtx.fillRect(62, 22, 132, 68);
-      lcdCtx.strokeStyle = drsOpen ? '#22c55e' : '#38bdf8';
-      lcdCtx.lineWidth = 2;
-      lcdCtx.strokeRect(62, 22, 132, 68);
-      lcdCtx.fillStyle = '#fde047';
-      lcdCtx.font = 'bold 34px monospace';
-      lcdCtx.textAlign = 'center';
-      lcdCtx.textBaseline = 'middle';
-      lcdCtx.fillText(String(gear || 'N'), 96, 48);
-      lcdCtx.fillStyle = '#f8fafc';
-      lcdCtx.font = 'bold 24px monospace';
-      lcdCtx.fillText(String(kmh).padStart(3, ' '), 156, 44);
-      lcdCtx.fillStyle = '#7dd3fc';
-      lcdCtx.font = 'bold 13px monospace';
-      lcdCtx.fillText(`ERS ${ersPct}%${drsOpen ? ' DRS' : ''}`, 128, 76);
-      // Colored Rotary Knobs on lower wheel
-      for (const [kx, ky, col] of [[52, 106, '#ef4444'], [98, 108, '#eab308'], [158, 108, '#3b82f6'], [204, 106, '#22c55e']]) {
-        lcdCtx.fillStyle = col;
-        lcdCtx.beginPath();
-        lcdCtx.arc(kx, ky, 10, 0, Math.PI * 2);
-        lcdCtx.fill();
-      }
-      lcdTex.needsUpdate = true;
-    },
-  };
-  veh._wheelLcdState.draw(0, 'N', 0.04, 100, false);
+  f1SwFace.position.z = -0.014;
+  veh.steeringWheel.add(f1SwBar, f1SwFace);
   veh.chassisVisual.add(veh.steeringWheel);
 
   veh.heroHelmet = new THREE.Group();

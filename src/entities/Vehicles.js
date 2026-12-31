@@ -5026,15 +5026,6 @@ export class Vehicle {
       this.throttlePedal = isControlled && throttle > 0 ? 1.0 : 0.0;
       this.brakePedal = isControlled && (brake || (throttle < 0 && this.speed > 2.5)) ? 1.0 : 0.0;
       this.latAccel = THREE.MathUtils.clamp((isControlled ? steer : 0) * Math.min(1, absSpd / 42), -1, 1);
-      if (this.type === 'f1' && isControlled && this._wheelLcdState) {
-        this._wheelLcdState.draw(
-          Math.round(absSpd * 3.6),
-          this.gear || 'N',
-          this.rpmNorm,
-          Math.round(this.boostMeter ?? 100),
-          !!this.drsOpen
-        );
-      }
       this.audioFlags.speedAbs = absSpd;
       this.audioFlags.rpmNorm = this.rpmNorm;
       this.audioFlags.slipRatio = f1SlipRatio;

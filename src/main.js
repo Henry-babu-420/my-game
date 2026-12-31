@@ -1731,17 +1731,16 @@ class ChandilGame {
       const cur = order.includes(this.player.amusementCamMode) ? this.player.amusementCamMode : 'chase';
       this.setAmusementCamMode(order[(order.indexOf(cur) + 1) % order.length]);
     } else if (code === 'KeyC' && this.player.vehicle?.type === 'f1') {
-      const order = ['close', 'wide', 'tcam', 'cockpit'];
+      const order = ['close', 'wide', 'tcam'];
       const cur = order.includes(this.f1CamMode) ? this.f1CamMode : 'close';
       const nxt = order[(order.indexOf(cur) + 1) % order.length];
       this.f1CamMode = nxt;
-      this.airCockpitCam = nxt === 'tcam' || nxt === 'cockpit';
+      this.airCockpitCam = nxt === 'tcam';
       this.freeLookHoldTimer = 0;
       const msgMap = {
-        close: '🏎️ F1 Close Chase Cam',
+        close: '🏎️ F1 Close Chase Cam (Default Heroic View)',
         wide: '🎥 F1 Wide Chase Cam',
-        tcam: '📡 F1 T-Cam Onboard Pod View',
-        cockpit: '🪖 F1 Driver Cockpit View (Hands + Live Wheel)',
+        tcam: '📡 F1 T-Cam / Onboard Pod View',
       };
       this.hud.toast(msgMap[nxt], 1800);
     } else if (code === 'KeyC' && this.player.amusementRideState) {
@@ -1786,18 +1785,10 @@ class ChandilGame {
     } else if (code === 'KeyV' && this.player.vehicle) {
       const vt = this.player.vehicle.type;
       if (vt === 'f1') {
-        const order = ['close', 'wide', 'tcam', 'cockpit'];
-        const cur = order.includes(this.f1CamMode) ? this.f1CamMode : 'close';
-        const nxt = order[(order.indexOf(cur) + 1) % order.length];
+        const nxt = (this.f1CamMode === 'tcam' || this.airCockpitCam) ? 'close' : 'tcam';
         this.f1CamMode = nxt;
-        this.airCockpitCam = nxt === 'tcam' || nxt === 'cockpit';
-        const msgMap = {
-          close: '🏎️ F1 Close Chase Cam',
-          wide: '🎥 F1 Wide Chase Cam',
-          tcam: '📡 F1 T-Cam Onboard Pod View',
-          cockpit: '🪖 F1 Driver Cockpit View (Hands + Live Wheel)',
-        };
-        this.hud.toast(msgMap[nxt], 1800);
+        this.airCockpitCam = nxt === 'tcam';
+        this.hud.toast(nxt === 'tcam' ? '📡 F1 T-Cam / Onboard Pod View' : '🏎️ F1 Close Chase Cam', 1800);
       } else {
         this.airCockpitCam = !this.airCockpitCam;
         const isAir = vt === 'plane' || vt === 'jet' || vt === 'heli';
@@ -3443,47 +3434,28 @@ class ChandilGame {
     const vehType = this.player.vehicle ? this.player.vehicle.type : null;
     const isF1Veh = vehType === 'f1';
     const f1Mode = isF1Veh
-      ? (this.f1CamMode === 'cockpit'
-          ? 'cockpit'
-          : (this.airCockpitCam || this.f1CamMode === 'tcam')
-            ? 'tcam'
-            : (this.f1CamMode === 'wide' ? 'wide' : 'close'))
+      ? ((this.airCockpitCam || this.f1CamMode === 'tcam') ? 'tcam' : (this.f1CamMode === 'wide' ? 'wide' : 'close'))
       : null;
-    const isF1Onboard = f1Mode === 'tcam' || f1Mode === 'cockpit';
-    if (this.player.rig?.group) {
-      const showRig = f1Mode !== 'cockpit';
-      if (this.player.rig.group.visible !== showRig) this.player.rig.group.visible = showRig;
-    }
-    if (isF1Veh && this.player.vehicle?.cockpitHandsGroup) {
-      const showHands = f1Mode === 'cockpit';
-      if (this.player.vehicle.cockpitHandsGroup.visible !== showHands) this.player.vehicle.cockpitHandsGroup.visible = showHands;
-    }
     const vehSpd = this.player.vehicle ? Math.abs(this.player.vehicle.speed || 0) : 0;
     const vehBoost = (isF1Veh && this.player.vehicle) ? (this.player.vehicle.boostIntensity || 0) : 0;
     const vRef = this.player.vehicle;
     if (isF1Veh && vRef) {
       const kickTarget = vRef.audioFlags?.braking
-        ? -0.28
-        : ((vRef.fovKickTimer > 0 ? 0.36 : 0) + vehBoost * 0.48);
+        ? -0.26
+        : ((vRef.fovKickTimer > 0 ? 0.34 : 0) + vehBoost * 0.44);
       this._f1CamLongKick = THREE.MathUtils.lerp(this._f1CamLongKick, kickTarget, 1 - Math.exp(-10 * dt));
-      const apexTarget = (vRef.audioFlags?.steer || 0) * THREE.MathUtils.clamp(vehSpd / 82, 0, 1) * (f1Mode === 'cockpit' ? 1.85 : 1.05);
-      this._f1CamApexLean = THREE.MathUtils.lerp(this._f1CamApexLean, apexTarget, 1 - Math.exp(-8 * dt));
-      const rollTarget = -(vRef.audioFlags?.steer || 0) * THREE.MathUtils.clamp(vehSpd / 65, 0, 1) * (f1Mode === 'cockpit' ? 0.044 : 0.026);
-      this._f1CamRoll = THREE.MathUtils.lerp(this._f1CamRoll || 0, rollTarget, 1 - Math.exp(-9 * dt));
-      const diveTarget = THREE.MathUtils.clamp(-(vRef.longAccel || 0) * 0.0032, -0.04, 0.05);
-      this._f1CamDive = THREE.MathUtils.lerp(this._f1CamDive || 0, diveTarget, 1 - Math.exp(-12 * dt));
+      const apexTarget = (vRef.audioFlags?.steer || 0) * THREE.MathUtils.clamp(vehSpd / 85, 0, 1) * 0.95;
+      this._f1CamApexLean = THREE.MathUtils.lerp(this._f1CamApexLean, apexTarget, 1 - Math.exp(-7 * dt));
     } else {
       this._f1CamLongKick = 0;
       this._f1CamApexLean = 0;
-      this._f1CamRoll = 0;
-      this._f1CamDive = 0;
     }
     const spdPullBack = (vehType && vehType !== 'plane' && vehType !== 'jet' && vehType !== 'heli' && !this.airCockpitCam)
       ? (isF1Veh
           ? (THREE.MathUtils.clamp((vehSpd - 18) / 68, 0, 1) * (f1Mode === 'wide' ? 0.90 : 0.45) + vehBoost * (f1Mode === 'wide' ? 0.42 : 0.25) + this._f1CamLongKick)
           : (THREE.MathUtils.clamp((vehSpd - 14) / 76, 0, 1) * 1.15 + vehBoost * 0.55))
       : 0;
-    if (isF1Veh && !isF1Onboard) {
+    if (isF1Veh && f1Mode !== 'tcam') {
       const f1Pos = this.player.vehicle.group.position;
       this._camFocus.set(f1Pos.x, f1Pos.y + 0.50, f1Pos.z);
     }
@@ -3601,11 +3573,10 @@ class ChandilGame {
           }
         }
       }
-    } else if ((this.airCockpitCam || isF1Onboard) && this.player.vehicle) {
+    } else if ((this.airCockpitCam || f1Mode === 'tcam') && this.player.vehicle) {
       // First-Person Cockpit / F1 T-Cam Pod / Hood / Rider View
       const v = this.player.vehicle;
       v.group.updateMatrixWorld(true);
-      const diveOff = isF1Veh ? (this._f1CamDive || 0) : 0;
       const localEye = vehType === 'heli'
         ? this._tmpWorkA.set(-0.34, 1.64, 1.52)
         : vehType === 'jet'
@@ -3620,24 +3591,14 @@ class ChandilGame {
                   ? this._tmpWorkA.set(0, 1.34, 0.25)
                   : vehType === 'boat'
                     ? this._tmpWorkA.set(-0.36, 1.28, 0.70)
-                    : f1Mode === 'cockpit'
-                      ? this._tmpWorkA.set(0, 0.79 - diveOff * 0.35, -0.04)
-                      : vehType === 'f1'
-                        ? this._tmpWorkA.set(0, 1.32 - diveOff * 0.25, -0.24)
-                        : this._tmpWorkA.set(-0.38, vehType === 'suv' || vehType === 'police' ? 1.42 : 1.28, 0.52);
+                    : vehType === 'f1'
+                      ? this._tmpWorkA.set(0, 1.32, -0.24)
+                      : this._tmpWorkA.set(-0.38, vehType === 'suv' || vehType === 'police' ? 1.42 : 1.28, 0.52);
       const eyeW = localEye.applyMatrix4(v.group.matrixWorld);
       this._camTarget.copy(eyeW);
       if (isF1Veh && !dragging && this.freeLookHoldTimer <= 0) {
         const vy = v.group.rotation.y;
-        const rightX = Math.cos(vy);
-        const rightZ = -Math.sin(vy);
-        const aimLat = (this._f1CamApexLean || 0) * (f1Mode === 'cockpit' ? 1.5 : 0.75);
-        const focusDrop = f1Mode === 'cockpit' ? (1.45 + diveOff * 3.2) : (0.14 + diveOff * 2.0);
-        this._camFocus.set(
-          eyeW.x + Math.sin(vy) * 42 + rightX * aimLat,
-          eyeW.y - focusDrop,
-          eyeW.z + Math.cos(vy) * 42 + rightZ * aimLat
-        );
+        this._camFocus.set(eyeW.x + Math.sin(vy) * 42, eyeW.y - 0.14, eyeW.z + Math.cos(vy) * 42);
       } else {
         const dx = -Math.sin(this.camYaw) * Math.cos(pitch) * 40;
         const dy = -Math.sin(pitch) * 40;
@@ -3757,10 +3718,10 @@ class ChandilGame {
 
     const speedFovGain = (this.player.vehicle && vehType !== 'plane' && vehType !== 'jet' && vehType !== 'heli')
       ? (isF1Veh
-          ? (THREE.MathUtils.clamp((vehSpd - 14) / 118, 0, 1) * (f1Mode === 'cockpit' ? 13.5 : isF1Onboard ? 12.0 : 16.0) + vehBoost * (isF1Onboard ? 3.5 : 4.6) + ((this.player.vehicle.fovKickTimer > 0) ? 2.0 : 0))
+          ? (THREE.MathUtils.clamp((vehSpd - 14) / 122, 0, 1) * (f1Mode === 'tcam' ? 12.0 : 15.0) + vehBoost * (f1Mode === 'tcam' ? 3.2 : 4.2) + ((this.player.vehicle.fovKickTimer > 0) ? 1.8 : 0))
           : (THREE.MathUtils.clamp((vehSpd - 14) / 76, 0, 1) * 9.5 + vehBoost * 5.0))
       : 0;
-    const baseVehFov = isF1Veh ? (f1Mode === 'cockpit' ? 66 : f1Mode === 'tcam' ? 64 : f1Mode === 'wide' ? 60 : 58) : 62;
+    const baseVehFov = isF1Veh ? (f1Mode === 'tcam' ? 64 : f1Mode === 'wide' ? 60 : 58) : 62;
     const targetFov = (this.player.flightIdx >= 0)
       ? (this.player.flightCamMode === 'sky' ? 72 : (this.player.flightCamMode === 'window' || tailWingFlightMode) ? 68 : 64)
       : (this.player.trainCoachIdx > 0)
@@ -3768,7 +3729,7 @@ class ChandilGame {
         : (vehType === 'plane' || vehType === 'jet' || vehType === 'heli') ? (this.airCockpitCam ? 70 : 65) : (baseVehFov + speedFovGain);
 
     // Heroic F1 Chase LookAt Horizon Lead (aims ahead down track during driving + apex lean, orbits car smoothly when dragging)
-    if (isF1Veh && !isF1Onboard && !isSkyPitch) {
+    if (isF1Veh && f1Mode !== 'tcam' && !isSkyPitch) {
       const f1Pos = this.player.vehicle.group.position;
       const aimX = -Math.sin(this.camYaw);
       const aimZ = -Math.cos(this.camYaw);
@@ -3787,12 +3748,10 @@ class ChandilGame {
     if (this.player.vehicle && vehType !== 'plane' && vehType !== 'jet' && vehType !== 'heli') {
       const offRd = this.map?.isOnDrivableSurface && !this.map.isOnDrivableSurface(this.player.vehicle.group.position.x, this.player.vehicle.group.position.z);
       const onKerbVib = isF1Veh && (this.player.vehicle._kerbVibTimer || 0) > 0;
-      const hiSpeedVib = isF1Veh && vehSpd > 77.7; // > 280 km/h high-speed chassis/helmet buffeting
-      if (vehSpd > 44.4 || (offRd && vehSpd > 16) || onKerbVib || hiSpeedVib) {
-        const spdVibScale = isF1Veh ? THREE.MathUtils.clamp((vehSpd - 44.4) / 80, 0.30, 1.95) : 1.0;
-        const cockpitDamp = f1Mode === 'cockpit' ? 0.52 : 1.0;
-        const vibAmp = (offRd ? 0.014 : onKerbVib ? 0.017 : hiSpeedVib ? 0.012 : (isF1Veh ? 0.010 : 0.009)) * Math.max(0.45, spdVibScale) * cockpitDamp;
-        const vt = performance.now() * 0.068;
+      if (vehSpd > 44.4 || (offRd && vehSpd > 16) || onKerbVib) {
+        const spdVibScale = isF1Veh ? THREE.MathUtils.clamp((vehSpd - 44.4) / 86, 0.25, 1.85) : 1.0;
+        const vibAmp = (offRd ? 0.013 : onKerbVib ? 0.016 : (isF1Veh ? 0.011 : 0.009)) * Math.max(0.45, spdVibScale);
+        const vt = performance.now() * 0.062;
         this._camTarget.x += Math.sin(vt * 1.13) * vibAmp * 0.65;
         this._camTarget.y += Math.cos(vt) * vibAmp;
       }
@@ -3840,7 +3799,7 @@ class ChandilGame {
     }
 
     // Rigid Frame Lock inside high-speed planes/helicopters/trains + critically damped F1 car follow (zero 300+ km/h drift)
-    const rigidAirOrCabin = onTrainSeated || onTrainWalking || onFlightSeated || onFlightWalking || vehType === 'plane' || vehType === 'jet' || vehType === 'heli' || isF1Onboard;
+    const rigidAirOrCabin = onTrainSeated || onTrainWalking || onFlightSeated || onFlightWalking || vehType === 'plane' || vehType === 'jet' || vehType === 'heli' || (isF1Veh && f1Mode === 'tcam');
     if (rigidAirOrCabin || rigidAirOrCabin !== !!this._wasInTrainCoach) {
       this._wasInTrainCoach = rigidAirOrCabin;
       this.camera.position.copy(this._camTarget);
@@ -3854,18 +3813,11 @@ class ChandilGame {
         this._f1CamRelOffset.lerp(this._tmpF1DesiredRel, 1 - Math.exp(-18 * dt));
       }
       this.camera.position.copy(f1Pos).add(this._f1CamRelOffset);
+      this.camera.up.set(0, 1, 0);
     } else {
       const smoothRate = (this.player.isPassenger && this.player.vehicle) ? 12 : 22;
       const camSmooth = 1 - Math.exp(-smoothRate * dt);
       this.camera.position.lerp(this._camTarget, camSmooth);
-    }
-    if (isF1Veh && Math.abs(this._f1CamRoll || 0) > 0.0005 && !dragging && this.freeLookHoldTimer <= 0) {
-      const vyRoll = this.player.vehicle.group.rotation.y;
-      const rxRoll = Math.cos(vyRoll);
-      const rzRoll = -Math.sin(vyRoll);
-      this.camera.up.set(rxRoll * this._f1CamRoll, 1, rzRoll * this._f1CamRoll).normalize();
-    } else {
-      this.camera.up.set(0, 1, 0);
     }
     this.camera.lookAt(this._camFocus);
   }

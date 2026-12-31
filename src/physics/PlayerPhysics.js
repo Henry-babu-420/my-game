@@ -38,9 +38,7 @@ export class PlayerPhysics {
       g.map.amusementPark?.onPlayerExitedRide?.(ar.type);
       if (g.player.rig) {
         g.player.rig.group.rotation.order = 'YXZ';
-        if (v.cockpitHandsGroup) v.cockpitHandsGroup.visible = false;
-      g.player.rig.group.visible = true;
-      g.player.rig.group.rotation.set(0, g.player.yaw, 0);
+        g.player.rig.group.rotation.set(0, g.player.yaw, 0);
       }
       g.camera.up.set(0, 1, 0);
       if (ar.exitPos) {
@@ -252,8 +250,6 @@ export class PlayerPhysics {
       this.velX = 0;
       this.velZ = 0;
 
-      if (v.cockpitHandsGroup) v.cockpitHandsGroup.visible = false;
-      g.player.rig.group.visible = true;
       g.player.rig.group.rotation.set(0, g.player.yaw, 0);
       g.player.rig?.setF1Suit?.(null);
       g.sound.playDoorClunk();
@@ -562,7 +558,6 @@ export class PlayerPhysics {
           v._wasDrsChime = !!v.drsOpen;
         } else {
           v._wasDrsChime = false;
-          if (v.cockpitHandsGroup && v.cockpitHandsGroup.visible) v.cockpitHandsGroup.visible = false;
         }
         g.player.rig.animate(g.player.anim, dt, Math.abs(v.speed));
         const raceHudSnap = g.f1Race?.isRacingLocal?.() ? g.f1Race._buildLocalHudSnapshot() : null;
@@ -570,7 +565,6 @@ export class PlayerPhysics {
       }
     } else {
       g.player.rig?.setF1Suit?.(null);
-      if (g.player.rig?.group) g.player.rig.group.visible = true;
       this.updateOnFootMovement(dt, input);
     }
 
@@ -762,9 +756,7 @@ export class PlayerPhysics {
         this.velZ = 0;
         g.player.rig.group.position.copy(g.player.pos);
         g.player.rig.group.rotation.order = 'YXZ';
-        if (v.cockpitHandsGroup) v.cockpitHandsGroup.visible = false;
-      g.player.rig.group.visible = true;
-      g.player.rig.group.rotation.set(0, g.player.yaw, 0);
+        g.player.rig.group.rotation.set(0, g.player.yaw, 0);
         g.player.rig.animate('tube_relax', dt, 0);
         g.hud.updateVehicleHUD(null, { inWater: true, y: g.player.pos.y, waterLevel: 0.02 });
         return;
