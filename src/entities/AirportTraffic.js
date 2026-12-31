@@ -241,17 +241,15 @@ export const FLIGHT_SEAT_SPOTS = (() => {
   return spots;
 })();
 
-// Evenly staggered enroute slots + RVSM altitude bands + balanced opposing corridors so ALL 9 jets flow smoothly with zero bunching!
+// Evenly staggered enroute slots + RVSM altitude bands + balanced opposing corridors so ALL 7 jets flow smoothly with zero bunching!
 const FLIGHT_SPECS = [
   { id: 0, code: 'AI-402', airline: 'Air India', bodyHex: 0xf6f8fa, accentHex: 0xc82824, tailHex: 0xb81d18, trimHex: 0xd9a84a, cruiseAlt: 96, startAp: 0, gateIdx: 0, startPhase: 'parked', startT: 2.0 },
   { id: 1, code: '6E-215', airline: 'IndiGo', bodyHex: 0xf5f7fa, accentHex: 0x163c8c, tailHex: 0x12327a, trimHex: 0x3ea4f0, cruiseAlt: 112, startAp: 1, gateIdx: 0, startPhase: 'parked', startT: 16.0 },
-  { id: 2, code: 'QP-118', airline: 'Akasa Air', bodyHex: 0xf7f7f8, accentHex: 0xd95f18, tailHex: 0x5c2478, trimHex: 0xf08c2b, cruiseAlt: 118, startAp: 0, gateIdx: 1, startPhase: 'cruise', startT: 0.14 },
-  { id: 3, code: 'UK-709', airline: 'Vistara', bodyHex: 0xf4f2f6, accentHex: 0x4b225e, tailHex: 0x4b225e, trimHex: 0xd4ad5a, cruiseAlt: 124, startAp: 1, gateIdx: 1, startPhase: 'cruise', startT: 0.56 },
+  { id: 2, code: 'QP-118', airline: 'Akasa Air', bodyHex: 0xf7f7f8, accentHex: 0xd95f18, tailHex: 0x5c2478, trimHex: 0xf08c2b, cruiseAlt: 118, startAp: 0, gateIdx: 1, startPhase: 'cruise', startT: 0.16 },
+  { id: 3, code: 'UK-709', airline: 'Vistara', bodyHex: 0xf4f2f6, accentHex: 0x4b225e, tailHex: 0x4b225e, trimHex: 0xd4ad5a, cruiseAlt: 124, startAp: 1, gateIdx: 1, startPhase: 'cruise', startT: 0.54 },
   { id: 4, code: 'SG-441', airline: 'SpiceJet', bodyHex: 0xf6f6f6, accentHex: 0xd4221e, tailHex: 0xc41c18, trimHex: 0xf0b840, cruiseAlt: 138, startAp: 1, gateIdx: 2, startPhase: 'parked', startT: 4.0 },
-  { id: 5, code: 'IX-512', airline: 'AI Express', bodyHex: 0xf5f7fa, accentHex: 0xc24822, tailHex: 0x1b4075, trimHex: 0x3898d4, cruiseAlt: 136, startAp: 0, gateIdx: 2, startPhase: 'cruise', startT: 0.44 },
-  { id: 6, code: 'EK-504', airline: 'Emirates', bodyHex: 0xf7f4eb, accentHex: 0xb98d3c, tailHex: 0xbe1e2d, trimHex: 0x12783c, cruiseAlt: 152, startAp: 1, gateIdx: 1, startPhase: 'cruise', startT: 0.30 },
-  { id: 7, code: 'QR-572', airline: 'Qatar Airways', bodyHex: 0xf2f0ec, accentHex: 0x6b1433, tailHex: 0x5c112b, trimHex: 0xd6b26e, cruiseAlt: 162, startAp: 0, gateIdx: 0, startPhase: 'cruise', startT: 0.72 },
-  { id: 8, code: 'AI-101', airline: 'AI Dreamliner', bodyHex: 0xf8f9fb, accentHex: 0x173668, tailHex: 0xb81d18, trimHex: 0xe6b43e, cruiseAlt: 172, startAp: 1, gateIdx: 2, startPhase: 'cruise', startT: 0.68 },
+  { id: 5, code: 'IX-512', airline: 'AI Express', bodyHex: 0xf5f7fa, accentHex: 0xc24822, tailHex: 0x1b4075, trimHex: 0x3898d4, cruiseAlt: 136, startAp: 0, gateIdx: 2, startPhase: 'cruise', startT: 0.42 },
+  { id: 6, code: 'EK-504', airline: 'Emirates', bodyHex: 0xf7f4eb, accentHex: 0xb98d3c, tailHex: 0xbe1e2d, trimHex: 0x12783c, cruiseAlt: 152, startAp: 1, gateIdx: 1, startPhase: 'cruise', startT: 0.28 },
 ];
 
 export class AirportTrafficSystem {
@@ -292,10 +290,10 @@ export class AirportTrafficSystem {
     let pts;
     if (src.id === 'east') {
       const p0 = startPos ? startPos.clone() : new THREE.Vector3(src.runwayX, 14, src.rwyNorthZ - 35);
-      const p1Z = startPos ? startPos.z - 125 : (src.rwyNorthZ - 175);
+      const p1Z = startPos ? startPos.z - 135 : (src.rwyNorthZ - 175);
       pts = [
         p0,
-        liftPt(p0.x + 14, Math.max(66, Math.max(p0.y + 24, altBand * 0.56)), p1Z),
+        liftPt(p0.x + 4, Math.max(58, Math.max(p0.y + 22, altBand * 0.54)), p1Z),
         liftPt(425 + laneOff * 0.3, altBand, -265),
         liftPt(520 + laneOff * 0.4, altBand, 95),
         liftPt(385, altBand, 465 + laneOff),
@@ -308,10 +306,10 @@ export class AirportTrafficSystem {
       ];
     } else {
       const p0 = startPos ? startPos.clone() : new THREE.Vector3(src.runwayX, 14, -95);
-      const p1Z = startPos ? startPos.z - 135 : -245;
+      const p1Z = startPos ? startPos.z - 140 : -245;
       pts = [
         p0,
-        liftPt(p0.x - 16, Math.max(68, Math.max(p0.y + 24, altBand * 0.56)), p1Z),
+        liftPt(p0.x - 4, Math.max(60, Math.max(p0.y + 22, altBand * 0.54)), p1Z),
         liftPt(-495 + laneOff * 0.2, altBand, -310),
         liftPt(-220, altBand, -285 - laneOff * 0.3),
         liftPt(115, altBand, -280 - laneOff * 0.3),
@@ -1104,6 +1102,11 @@ export class AirportTrafficSystem {
         holding: false,
         touchdownEmitted: false,
         announcedBoard: false,
+        vy: 0,
+        holdOrbitAngle: 0,
+        maxTurnBankDeg: 0,
+        peakSpeed: 0,
+        lastTouchdownSinkRate: 0,
       };
       this._placeFlightAtInitialPose(f);
       this.flights.push(f);
@@ -1306,12 +1309,12 @@ export class AirportTrafficSystem {
     if (hud) hud.toast(`PA (${ap.shortName}): ${text}`, urgent ? 4200 : 3400);
   }
 
-  _moveTowardPoint(f, tx, ty, tz, speed, dt, turnRate = 3.2) {
+  _moveTowardPoint(f, tx, ty, tz, speed, dt, turnRate = 1.8) {
     const dx = tx - f.pos.x;
     const dy = ty - f.pos.y;
     const dz = tz - f.pos.z;
     const dist = Math.hypot(dx, dy, dz);
-    if (dist <= Math.max(1.2, speed * dt)) {
+    if (dist <= Math.max(0.85, speed * dt)) {
       f.pos.set(tx, ty, tz);
       return true;
     }
@@ -1320,16 +1323,26 @@ export class AirportTrafficSystem {
     f.pos.y += dy * step;
     f.pos.z += dz * step;
     const hDist = Math.hypot(dx, dz);
-    if (hDist > 0.3) {
+    if (hDist > 0.35) {
       const targetYaw = Math.atan2(dx, dz);
       const diff = Math.atan2(Math.sin(targetYaw - f.yaw), Math.cos(targetYaw - f.yaw));
-      const yawLerp = Math.min(1, dt * turnRate);
+      const yawLerp = 1 - Math.exp(-turnRate * dt);
       f.yaw += diff * yawLerp;
       const bankTarget = f.pos.y > 4.0 ? THREE.MathUtils.clamp(-diff * 0.45, -0.26, 0.26) : 0;
       f.roll = THREE.MathUtils.lerp(f.roll, bankTarget, 1 - Math.exp(-3.5 * dt));
     }
     const tgtPitch = f.pos.y > 1.2 ? Math.atan2(dy, Math.max(2, hDist)) * 0.85 : 0;
     f.pitch = THREE.MathUtils.lerp(f.pitch, tgtPitch, 1 - Math.exp(-3.2 * dt));
+    return false;
+  }
+
+  _hasEarlierArrival(apIdx, selfId, selfU) {
+    for (const other of this.flights) {
+      if (other.id === selfId) continue;
+      if (other.destIdx !== apIdx) continue;
+      if (other.phase === 'approach_land') return true;
+      if (other.phase === 'cruise' && other.phaseT > selfU + 0.02) return true;
+    }
     return false;
   }
 
@@ -1343,11 +1356,11 @@ export class AirportTrafficSystem {
       const o = this.flights[j];
       // Parked jets inside dedicated gate bays sit off the active taxiway/runway centerline; do not freeze taxiing jets for them!
       if (f.pos.y <= 4 && o.phase === 'parked') continue;
-      if (Math.abs(o.pos.y - f.pos.y) > 12 && (f.pos.y > 5 || o.pos.y > 5)) continue;
+      if (Math.abs(o.pos.y - f.pos.y) > 16 && (f.pos.y > 5 || o.pos.y > 5)) continue;
       const dx = o.pos.x - f.pos.x;
       const dz = o.pos.z - f.pos.z;
       const d = Math.hypot(dx, o.pos.y - f.pos.y, dz);
-      if (d > 160) continue;
+      if (d > 185) continue;
       const ahead = dx * fFwdX + dz * fFwdZ;
       const lateral = Math.abs(-dx * fFwdZ + dz * fFwdX);
       if (f.pos.y <= 4 && lateral > 14) continue; // Separate ground lanes (gate vs taxiway vs runway) don't block laterally!
@@ -1357,18 +1370,21 @@ export class AirportTrafficSystem {
   }
 
   _updateMinSeparationMetric() {
-    let minSep = 999;
+    let minAir = 999;
+    let minAll = 999;
     for (let i = 0; i < this.flights.length; i++) {
       for (let j = i + 1; j < this.flights.length; j++) {
         const d3 = this.flights[i].pos.distanceTo(this.flights[j].pos);
-        if (d3 < minSep) minSep = d3;
+        if (d3 < minAll) minAll = d3;
+        if (this.flights[i].pos.y > 4 && this.flights[j].pos.y > 4 && d3 < minAir) minAir = d3;
       }
     }
-    this.minAirSeparation = Math.round(minSep * 10) / 10;
+    this.minAirSeparation = Math.round(minAir * 10) / 10;
+    this.minGroundSeparation = Math.round(minAll * 10) / 10;
   }
 
   update(dt, playerPos = null, sound = null, hud = null, particles = null, syncedTimeSec = null) {
-    dt = Math.max(0, Number.isFinite(dt) ? dt : 0);
+    dt = Math.min(Math.max(0, Number.isFinite(dt) ? dt : 0), 0.05);
     const tSec = Number.isFinite(syncedTimeSec) ? syncedTimeSec : ((typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001);
     const strobeOn = Math.sin(tSec * 9.0) > 0.5;
     const doubleStrobe = Math.sin(tSec * 12.0) > 0.72;
@@ -1386,9 +1402,12 @@ export class AirportTrafficSystem {
       let targetFlap = 0;
 
       if (f.phase === 'parked') {
-        f.speed = 0;
-        f.pitch = 0;
-        f.roll = 0;
+        f.speed = THREE.MathUtils.lerp(f.speed, 0, 1 - Math.exp(-6.0 * dt));
+        if (f.speed < 0.05) f.speed = 0;
+        f.pitch = THREE.MathUtils.lerp(f.pitch, 0, 1 - Math.exp(-6.0 * dt));
+        f.roll = THREE.MathUtils.lerp(f.roll, 0, 1 - Math.exp(-6.0 * dt));
+        const yawGateErr = Math.atan2(Math.sin(src.gateYaw - f.yaw), Math.cos(src.gateYaw - f.yaw));
+        f.yaw += yawGateErr * (1 - Math.exp(-4.5 * dt));
         f.touchdownEmitted = false;
         const prev = f.dwellRemaining;
         f.dwellRemaining -= dt;
@@ -1404,7 +1423,7 @@ export class AirportTrafficSystem {
           );
         }
         if (f.dwellRemaining <= 0) {
-          if (!this._isPushbackBusy(f.apIdx, f.id)) {
+          if (!this._isPushbackBusy(f.apIdx, f.id) && !this._isRunwayOrApronBusy(f.apIdx, f.id, true)) {
             f.phase = 'pushback_taxi';
             f.phaseT = 0;
             f.announcedBoard = false;
@@ -1422,56 +1441,57 @@ export class AirportTrafficSystem {
           }
         }
       } else if (f.phase === 'pushback_taxi') {
-        targetFlap = 0.28; // Flaps set for takeoff during taxi!
+        targetFlap = 0.28; // Flaps set for takeoff during taxi
         const gGap = this._computeAirwaySpacing(i);
         const rwyEntryZ = src.id === 'west' ? 285 : (src.rwySouthZ - 4);
-        f.speed = gGap < 34 ? 0 : 19;
-        if (f.speed === 0) {
-          f.holding = true;
-        } else if (f.phaseT < 0.32) {
-          if (this._moveTowardPoint(f, src.taxiX, 0, gateZ + 14, f.speed, dt, 2.2)) f.phaseT = 0.33;
+        const holdBlocked = gGap < 38 || (f.phaseT >= 0.65 && this._isRunwayOrApronBusy(f.apIdx, f.id, false));
+        const wantTaxiSpd = holdBlocked ? 0 : (f.phaseT < 0.65 ? 18.0 : 12.0);
+        f.speed = THREE.MathUtils.lerp(f.speed, wantTaxiSpd, 1 - Math.exp(-3.0 * dt));
+        if (holdBlocked) f.holding = true;
+
+        if (f.phaseT < 0.32) {
+          if (this._moveTowardPoint(f, src.taxiX, 0, gateZ + 14, f.speed, dt, 1.65)) f.phaseT = 0.33;
         } else if (f.phaseT < 0.65) {
-          if (this._moveTowardPoint(f, src.taxiX, 0, rwyEntryZ - 22, f.speed, dt, 2.2)) f.phaseT = 0.66;
+          if (this._moveTowardPoint(f, src.taxiX, 0, rwyEntryZ - 22, f.speed, dt, 1.65)) f.phaseT = 0.66;
         } else if (f.phaseT < 0.84) {
-          if (this._isRunwayOrApronBusy(f.apIdx, f.id, false)) {
-            f.holding = true;
-            f.speed = 0;
-          } else if (this._moveTowardPoint(f, (src.taxiX + src.runwayX) * 0.5, 0, rwyEntryZ - 8, 14, dt, 2.4)) {
+          if (!holdBlocked && this._moveTowardPoint(f, (src.taxiX + src.runwayX) * 0.5, 0, rwyEntryZ - 8, Math.max(3.5, f.speed), dt, 1.8)) {
             f.phaseT = 0.85;
           }
         } else {
-          if (this._isRunwayOrApronBusy(f.apIdx, f.id, false)) {
-            f.holding = true;
-            f.speed = 0;
-          } else if (this._moveTowardPoint(f, src.runwayX, 0, rwyEntryZ, 12, dt, 2.5)) {
+          // Smoothly align nose onto runway heading (Math.PI) during lineup
+          const rwyYawErr = Math.atan2(Math.sin(Math.PI - f.yaw), Math.cos(Math.PI - f.yaw));
+          f.yaw += rwyYawErr * (1 - Math.exp(-2.8 * dt));
+          if (!holdBlocked && this._moveTowardPoint(f, src.runwayX, 0, rwyEntryZ, Math.max(3.5, f.speed), dt, 1.85)) {
             f.phase = 'takeoff_roll';
             f.phaseT = 0;
-            f.spoolTimer = 1.0; // Fast engine spool to keep departures flowing smoothly!
-            f.yaw = Math.PI;
+            f.spoolTimer = 1.1; // Brief lineup & progressive turbofan spool
             f.roll = 0;
-            f.speed = 0;
           }
         }
       } else if (f.phase === 'takeoff_roll') {
         targetFlap = 0.34;
-        f.yaw = Math.PI;
+        const rwyYawErr = Math.atan2(Math.sin(Math.PI - f.yaw), Math.cos(Math.PI - f.yaw));
+        f.yaw += rwyYawErr * (1 - Math.exp(-4.5 * dt));
         f.roll = THREE.MathUtils.lerp(f.roll, 0, 1 - Math.exp(-5 * dt));
-        f.pos.x = THREE.MathUtils.lerp(f.pos.x, src.runwayX, 1 - Math.exp(-6 * dt));
+        f.pos.x = THREE.MathUtils.lerp(f.pos.x, src.runwayX, 1 - Math.exp(-5 * dt));
 
         if (f.spoolTimer > 0) {
-          f.spoolTimer -= dt;
-          f.speed = THREE.MathUtils.lerp(f.speed, 4.5, 1 - Math.exp(-3 * dt));
-          f.pitch = 0;
+          f.spoolTimer = Math.max(0, f.spoolTimer - dt);
+          f.speed = THREE.MathUtils.lerp(f.speed, 3.2, 1 - Math.exp(-3.0 * dt));
+          f.pitch = THREE.MathUtils.lerp(f.pitch, 0, 1 - Math.exp(-5 * dt));
+          f.pos.z -= f.speed * dt;
         } else {
-          f.speed = Math.min(56, f.speed + 12.0 * dt);
+          // Progressive turbofan acceleration: gentle initial roll -> brisk acceleration to Vr (56 m/s)
+          const accel = THREE.MathUtils.lerp(6.5, 13.5, THREE.MathUtils.clamp(f.speed / 48, 0, 1));
+          f.speed = Math.min(56, f.speed + accel * dt);
           const liftoffZ = src.id === 'west' ? 25 : (src.rwyNorthZ + 72);
           const cruiseAttachZ = src.id === 'west' ? -95 : (src.rwyNorthZ - 35);
-          const rotU = THREE.MathUtils.clamp((liftoffZ + 75 - f.pos.z) / 88, 0, 1);
-          const targetPitch = rotU * 0.22;
-          f.pitch = THREE.MathUtils.lerp(f.pitch, targetPitch, 1 - Math.exp(-4.5 * dt));
+          const rotU = THREE.MathUtils.clamp((liftoffZ + 80 - f.pos.z) / 92, 0, 1);
+          const targetPitch = rotU * 0.165; // Smooth +7° to +9.5° rotation at Vr
+          f.pitch = THREE.MathUtils.lerp(f.pitch, targetPitch, 1 - Math.exp(-3.2 * dt));
           f.pos.z -= Math.cos(f.pitch) * f.speed * dt;
           if (f.pos.z <= liftoffZ) {
-            f.pos.y += Math.sin(Math.max(0.08, f.pitch)) * f.speed * dt;
+            f.pos.y += Math.sin(Math.max(0.06, f.pitch)) * f.speed * dt;
           }
           if (f.pos.z <= cruiseAttachZ && f.pos.y >= 10) {
             const curveObj = this._buildCruiseCurve(f.apIdx, f.cruiseAlt, f.id, f.pos);
@@ -1487,17 +1507,25 @@ export class AirportTrafficSystem {
           }
         }
       } else if (f.phase === 'cruise') {
-        // C2 Smooth Aviation Flight Spline with Coordinated Banking & Longitudinal ATC Speed Spacing!
+        // Frame-rate-independent C1/spline flight with coordinated banking & ATC arrival sequencing
         const aheadGap = this._computeAirwaySpacing(i);
-        f.routeDist += Math.max(0, f.speed) * dt;
-        const uPre = THREE.MathUtils.clamp(f.routeDist / Math.max(1, f.routeLen), 0, 1);
-        const queueWaiting = this._hasEarlierHoldFor(f.destIdx, f.id, Number.POSITIVE_INFINITY);
-        const destBusySoon = uPre >= 0.62 && (queueWaiting || this._isRunwayOrApronBusy(f.destIdx, f.id, false) || this._countGatesOccupied(f.destIdx, f.id) >= 3);
-        const baseCruiseSpd = aheadGap < 95 ? 28 : destBusySoon ? 28 : 44;
-        f.speed = THREE.MathUtils.lerp(f.speed, baseCruiseSpd, 1 - Math.exp(-2.4 * dt));
-        targetFlap = f.pos.y < 32 ? 0.22 : 0.0;
+        const uCur = THREE.MathUtils.clamp(f.routeDist / Math.max(1, f.routeLen), 0, 1);
+        const destBusy = this._isRunwayOrApronBusy(f.destIdx, f.id, false)
+          || this._countGatesOccupied(f.destIdx, f.id) >= 3
+          || this._hasEarlierArrival(f.destIdx, f.id, uCur);
+        const holdApproach = uCur >= 0.88 && destBusy;
+        const baseCruiseSpd = holdApproach ? 22 : (aheadGap < 115 || (uCur >= 0.68 && destBusy)) ? 26 : 44;
+        f.speed = THREE.MathUtils.lerp(f.speed, baseCruiseSpd, 1 - Math.exp(-2.2 * dt));
+        if (!holdApproach) {
+          f.routeDist += Math.max(0, f.speed) * dt;
+        } else {
+          // Gently extend cruise outside approach corridor until destination runway & gate clear
+          f.holding = true;
+          f.routeDist = Math.min(f.routeDist + f.speed * 0.12 * dt, f.routeLen * 0.91);
+        }
+        targetFlap = f.pos.y < 34 ? 0.22 : 0.0;
 
-        const u = uPre;
+        const u = THREE.MathUtils.clamp(f.routeDist / Math.max(1, f.routeLen), 0, 1);
         f.phaseT = u;
 
         f.routeCurve.getPointAt(u, this._curvePt);
@@ -1505,28 +1533,30 @@ export class AirportTrafficSystem {
         const uNext = Math.min(1, u + 0.032);
         f.routeCurve.getTangentAt(uNext, this._curveTanNext);
 
-        f.pos.x = THREE.MathUtils.lerp(f.pos.x, this._curvePt.x, Math.min(1, dt * 7.2));
-        f.pos.z = THREE.MathUtils.lerp(f.pos.z, this._curvePt.z, Math.min(1, dt * 7.2));
+        const posAlpha = 1 - Math.exp(-6.5 * dt);
+        f.pos.x = THREE.MathUtils.lerp(f.pos.x, this._curvePt.x, posAlpha);
+        f.pos.z = THREE.MathUtils.lerp(f.pos.z, this._curvePt.z, posAlpha);
         let targetCruiseY = this._curvePt.y;
         if (this.map && f.pos.y > 4) {
           const terrH = Math.max(0, this.map.getMountainHeight(f.pos.x, f.pos.z));
           const terrAhead = Math.max(0, this.map.getMountainHeight(f.pos.x + Math.sin(f.yaw) * 42, f.pos.z + Math.cos(f.yaw) * 42));
           targetCruiseY = Math.max(targetCruiseY, Math.max(terrH, terrAhead) + 28);
-          f.pos.y = THREE.MathUtils.lerp(f.pos.y, targetCruiseY, 1 - Math.exp(-3.6 * dt));
+          f.pos.y = THREE.MathUtils.lerp(f.pos.y, targetCruiseY, 1 - Math.exp(-3.4 * dt));
           if (f.pos.y < terrH + 24) f.pos.y = terrH + 24;
         } else {
-          f.pos.y = THREE.MathUtils.lerp(f.pos.y, targetCruiseY, Math.min(1, dt * 7.2));
+          f.pos.y = THREE.MathUtils.lerp(f.pos.y, targetCruiseY, posAlpha);
         }
         const desiredYaw = Math.atan2(this._curveTan.x, this._curveTan.z);
         const nextYaw = Math.atan2(this._curveTanNext.x, this._curveTanNext.z);
         const yawDiff = Math.atan2(Math.sin(desiredYaw - f.yaw), Math.cos(desiredYaw - f.yaw));
-        f.yaw += yawDiff * Math.min(1, dt * 5.0);
+        f.yaw += yawDiff * (1 - Math.exp(-4.5 * dt));
 
         const turnDelta = Math.atan2(Math.sin(nextYaw - desiredYaw), Math.cos(nextYaw - desiredYaw));
-        const tgtRoll = THREE.MathUtils.clamp(-turnDelta * 2.2, -0.28, 0.28);
-        const tgtPitch = Math.atan2(this._curveTan.y, Math.max(0.2, Math.hypot(this._curveTan.x, this._curveTan.z)));
-        f.roll = THREE.MathUtils.lerp(f.roll, tgtRoll, 1 - Math.exp(-3.4 * dt));
-        f.pitch = THREE.MathUtils.lerp(f.pitch, tgtPitch, 1 - Math.exp(-3.4 * dt));
+        const tgtRoll = holdApproach ? 0 : THREE.MathUtils.clamp(-turnDelta * 2.4, -0.30, 0.30);
+        const rawPitch = Math.atan2(this._curveTan.y, Math.max(0.2, Math.hypot(this._curveTan.x, this._curveTan.z)));
+        const tgtPitch = THREE.MathUtils.clamp(rawPitch, -0.22, 0.24);
+        f.roll = THREE.MathUtils.lerp(f.roll, tgtRoll, 1 - Math.exp(-2.8 * dt));
+        f.pitch = THREE.MathUtils.lerp(f.pitch, tgtPitch, 1 - Math.exp(-2.8 * dt));
 
         // Subtle High-Altitude Wingtip Contrails during banking climbs
         if (particles && f.pos.y > 55 && Math.abs(f.roll) > 0.14 && Math.random() < dt * 8) {
@@ -1536,35 +1566,41 @@ export class AirportTrafficSystem {
           particles.emit(this._tmpVec.set(f.pos.x - wx, f.pos.y + 2.1, f.pos.z - wz), 0xf4f8fc, 1, 0.3, 0.1, 0.45, 0.7);
         }
 
-        if (u >= 0.992) {
+        if (u >= 0.992 && !destBusy) {
           f.gateIdx = this._allocateFreeGate(f.destIdx, f.gateIdx, f.id);
           f.phase = 'approach_land';
           f.phaseT = 0;
           f.derotateTimer = 0;
+          f.vy = 0;
         }
       } else if (f.phase === 'approach_land') {
-        targetFlap = 0.52; // Full landing flaps deployed!
+        targetFlap = 0.52; // Full landing flaps deployed
         let targetSpoiler = 0;
         const touchdownZ = dst.rwySouthZ - 42;
-        if (f.pos.z > touchdownZ + 2 && f.pos.y > 0.15) {
+        if (f.pos.z > touchdownZ + 2 && f.pos.y > 0.02) {
           const distRem = Math.max(1, f.pos.z - touchdownZ);
-          const targetSpd = THREE.MathUtils.lerp(31, 44, THREE.MathUtils.clamp(distRem / 260, 0, 1));
-          f.speed = THREE.MathUtils.lerp(f.speed, targetSpd, 1 - Math.exp(-2.4 * dt));
-          f.pos.x = THREE.MathUtils.lerp(f.pos.x, dst.runwayX, 1 - Math.exp(-4.2 * dt));
+          const targetSpd = THREE.MathUtils.lerp(30, 44, THREE.MathUtils.clamp(distRem / 260, 0, 1));
+          f.speed = THREE.MathUtils.lerp(f.speed, targetSpd, 1 - Math.exp(-2.2 * dt));
+          f.pos.x = THREE.MathUtils.lerp(f.pos.x, dst.runwayX, 1 - Math.exp(-4.0 * dt));
           const yawErr = Math.atan2(Math.sin(Math.PI - f.yaw), Math.cos(Math.PI - f.yaw));
-          f.yaw += yawErr * Math.min(1, dt * 5.0);
-          f.roll = THREE.MathUtils.lerp(f.roll, 0, 1 - Math.exp(-5.5 * dt));
+          f.yaw += yawErr * (1 - Math.exp(-4.5 * dt));
+          f.roll = THREE.MathUtils.lerp(f.roll, 0, 1 - Math.exp(-5.0 * dt));
 
           const glideY = THREE.MathUtils.clamp((distRem / 235) * 32, 0, 68);
           f.pos.z -= f.speed * dt;
           const flareBlend = THREE.MathUtils.clamp(1 - f.pos.y / 7.5, 0, 1);
-          f.pos.y = THREE.MathUtils.lerp(f.pos.y, glideY, 1 - Math.exp(-(3.0 - flareBlend * 0.9) * dt));
-          const approachPitch = flareBlend > 0.14 ? flareBlend * 0.085 : -0.042;
-          f.pitch = THREE.MathUtils.lerp(f.pitch, approachPitch, 1 - Math.exp(-4.0 * dt));
+          const prevY = f.pos.y;
+          const nextY = THREE.MathUtils.lerp(f.pos.y, glideY, 1 - Math.exp(-(2.8 - flareBlend * 1.1) * dt));
+          f.vy = (nextY - prevY) / Math.max(0.001, dt);
+          f.pos.y = nextY;
+          const approachPitch = flareBlend > 0.14 ? flareBlend * 0.075 : -0.042; // +3° to +4.3° flare
+          f.pitch = THREE.MathUtils.lerp(f.pitch, approachPitch, 1 - Math.exp(-3.6 * dt));
 
-          if (f.pos.y <= 0.35) {
+          if (f.pos.y <= 0.12) {
+            f.lastTouchdownSinkRate = Math.max(0.35, Math.min(2.4, Number(Math.abs(f.vy).toFixed(2))));
             f.pos.y = 0;
-            f.derotateTimer = 1.45; // Smooth main-gear aerobraking before nosewheel sets softly onto asphalt!
+            f.vy = 0;
+            f.derotateTimer = 1.45; // Smooth main-gear aerobraking before nosewheel sets softly onto asphalt
             if (!f.touchdownEmitted) {
               f.touchdownEmitted = true;
               if (sound && playerPos && f.pos.distanceTo(playerPos) < 160) {
@@ -1579,21 +1615,24 @@ export class AirportTrafficSystem {
             }
           }
         } else {
-          // Runway Touchdown Rollout: Ground Spoilers Pop Up + Smooth Nose Gear Derotation + Taxi Turnoff!
+          // Runway Touchdown Rollout: Ground Spoilers Pop Up + Smooth Nose Gear Derotation + Ease-Out Braking
+          if (!f.touchdownEmitted) {
+            f.touchdownEmitted = true;
+            f.lastTouchdownSinkRate = Math.max(0.35, Math.min(2.4, Number(Math.abs(f.vy || 0.75).toFixed(2))));
+          }
           f.pos.y = 0;
-          f.roll = 0;
+          f.roll = THREE.MathUtils.lerp(f.roll, 0, 1 - Math.exp(-6.0 * dt));
           if (f.derotateTimer > 0) {
             f.derotateTimer = Math.max(0, f.derotateTimer - dt);
-            f.pitch = THREE.MathUtils.lerp(f.pitch, 0.055, 1 - Math.exp(-6.0 * dt));
+            f.pitch = THREE.MathUtils.lerp(f.pitch, 0.045, 1 - Math.exp(-5.0 * dt));
           } else {
-            f.pitch = THREE.MathUtils.lerp(f.pitch, 0, 1 - Math.exp(-5.5 * dt));
+            f.pitch = THREE.MathUtils.lerp(f.pitch, 0, 1 - Math.exp(-5.0 * dt));
           }
-          f.speed = THREE.MathUtils.lerp(f.speed, dst.id === 'west' ? 27 : 22, 1 - Math.exp(-2.1 * dt));
+          f.speed = THREE.MathUtils.lerp(f.speed, dst.id === 'west' ? 24 : 20, 1 - Math.exp(-1.9 * dt));
           targetSpoiler = f.speed > 20 ? 0.72 : 0.0;
           targetFlap = 0.20;
-          // High-speed midfield turnoff at long West T2 runway (exitZ=-8 -> cleanly north of Gate 0 at z=10!)
           const exitZ = dst.id === 'west' ? -8 : (dst.rwyNorthZ + 22);
-          if (this._moveTowardPoint(f, dst.runwayX, 0, exitZ, Math.max(dst.id === 'west' ? 25 : 19, f.speed), dt, 3.2)) {
+          if (this._moveTowardPoint(f, dst.runwayX, 0, exitZ, Math.max(dst.id === 'west' ? 22 : 18, f.speed), dt, 2.2)) {
             f.gateIdx = this._allocateFreeGate(f.destIdx, f.gateIdx, f.id);
             f.phase = 'taxi_in';
             f.phaseT = 0;
@@ -1604,22 +1643,28 @@ export class AirportTrafficSystem {
         targetFlap = 0.0;
         f.spoilerDeploy = THREE.MathUtils.lerp(f.spoilerDeploy, 0, 1 - Math.exp(-6 * dt));
         const gGap = this._computeAirwaySpacing(i);
-        f.speed = gGap < 34 ? 0 : 18;
         const dstGateZ = dst.gatesZ[f.gateIdx];
+        const distToStand = Math.hypot(dst.gateX - f.pos.x, dstGateZ - f.pos.z);
+        const wantInSpd = gGap < 38 ? 0 : (f.phaseT >= 0.65 ? THREE.MathUtils.clamp(distToStand * 0.65, 4.5, 13.0) : 17.0);
+        f.speed = THREE.MathUtils.lerp(f.speed, wantInSpd, 1 - Math.exp(-2.8 * dt));
+        if (gGap < 38) f.holding = true;
+
         const joinTaxiZ = dst.id === 'west' ? -18 : (dst.rwyNorthZ + 8);
         if (f.phaseT < 0.30) {
-          if (this._moveTowardPoint(f, (dst.runwayX + dst.taxiX) * 0.5, 0, joinTaxiZ, 16, dt, 2.5)) f.phaseT = 0.31;
+          if (this._moveTowardPoint(f, (dst.runwayX + dst.taxiX) * 0.5, 0, joinTaxiZ, Math.max(4, f.speed), dt, 1.75)) f.phaseT = 0.31;
         } else if (f.phaseT < 0.65) {
-          if (this._moveTowardPoint(f, dst.taxiX, 0, dstGateZ - 14, f.speed, dt, 2.4)) f.phaseT = 0.66;
+          if (this._moveTowardPoint(f, dst.taxiX, 0, dstGateZ - 14, Math.max(4, f.speed), dt, 1.75)) f.phaseT = 0.66;
         } else {
-          if (this._moveTowardPoint(f, dst.gateX, 0, dstGateZ, 13, dt, 2.6)) {
+          if (distToStand < 10) {
+            const gateYawErr = Math.atan2(Math.sin(dst.gateYaw - f.yaw), Math.cos(dst.gateYaw - f.yaw));
+            f.yaw += gateYawErr * (1 - Math.exp(-2.5 * dt));
+          }
+          if (this._moveTowardPoint(f, dst.gateX, 0, dstGateZ, Math.max(3.5, f.speed), dt, 1.85)) {
             f.apIdx = f.destIdx;
             f.destIdx = (f.apIdx + 1) % AIRPORTS_META.length;
             f.phase = 'parked';
-            f.speed = 0;
             f.pitch = 0;
             f.roll = 0;
-            f.yaw = dst.gateYaw;
             f.dwellRemaining = FLIGHT_DWELL_SECONDS;
             f.announcedBoard = false;
             const curveObj = this._buildCruiseCurve(f.apIdx, f.cruiseAlt, f.id);
@@ -1637,6 +1682,9 @@ export class AirportTrafficSystem {
           }
         }
       }
+
+      f.peakSpeed = Math.max(f.peakSpeed, f.speed);
+      f.maxTurnBankDeg = Math.max(f.maxTurnBankDeg, Math.abs(THREE.MathUtils.radToDeg(f.roll)));
 
       if (f.phase !== 'approach_land') {
         f.spoilerDeploy = THREE.MathUtils.lerp(f.spoilerDeploy, 0, 1 - Math.exp(-6 * dt));
@@ -1675,7 +1723,13 @@ export class AirportTrafficSystem {
       const isParked = f.phase === 'parked';
       if (f.doorMesh) f.doorMesh.visible = !isParked;
 
-      const gearTarget = (f.pos.y < 14 && (f.phase === 'parked' || f.phase === 'pushback_taxi' || f.phase === 'takeoff_roll' || f.phase === 'approach_land' || f.phase === 'taxi_in')) ? 1 : 0;
+      const gearTarget = (
+        f.phase === 'parked'
+        || f.phase === 'pushback_taxi'
+        || f.phase === 'taxi_in'
+        || (f.phase === 'takeoff_roll' && f.pos.y < 12)
+        || (f.phase === 'approach_land' && f.pos.y < 52)
+      ) ? 1 : 0;
       f.gearDeploy = THREE.MathUtils.lerp(f.gearDeploy, gearTarget, 1 - Math.exp(-2.8 * dt));
       if (f.gearGrp) {
         f.gearGrp.visible = f.gearDeploy > 0.04;
@@ -1692,7 +1746,8 @@ export class AirportTrafficSystem {
       const isNightNow = Boolean(this.map?.skyWeather?.isNight?.());
       const showBeam = isNightNow && !isParked && (f.phase === 'takeoff_roll' || f.phase === 'approach_land' || (f.phase === 'cruise' && f.pos.y < 42));
       if (f.lightCone) f.lightCone.visible = showBeam;
-      const fanSpin = (isParked ? 7 : f.spoolTimer > 0 ? 44 : 40) * dt;
+      const fanRate = isParked ? 7 : (f.phase === 'takeoff_roll' ? THREE.MathUtils.lerp(18, 52, THREE.MathUtils.clamp(f.speed / 56, 0, 1)) : 38);
+      const fanSpin = fanRate * dt;
       for (const fn of f.fans) fn.rotation.z += fanSpin;
       if (f.beaconMat) f.beaconMat.emissiveIntensity = strobeOn ? 3.2 : 0.25;
       if (f.tailStrobeMat) f.tailStrobeMat.emissiveIntensity = doubleStrobe ? 3.8 : 0.2;
@@ -1772,8 +1827,22 @@ export class AirportTrafficSystem {
         dwellRemaining: Number(f0.dwellRemaining.toFixed(1)),
         speed: Number(f0.speed.toFixed(1)),
         y: Number(f0.pos.y.toFixed(1)),
+        pitchDeg: Number(THREE.MathUtils.radToDeg(f0.pitch).toFixed(1)),
+        rollDeg: Number(THREE.MathUtils.radToDeg(f0.roll).toFixed(1)),
+        yawDeg: Number(THREE.MathUtils.radToDeg(f0.yaw).toFixed(1)),
+        gearDeploy: Number(f0.gearDeploy.toFixed(2)),
+        maxTurnBankDeg: Number(f0.maxTurnBankDeg.toFixed(1)),
+        peakSpeed: Number(f0.peakSpeed.toFixed(1)),
+        lastTouchdownSinkRate: f0.lastTouchdownSinkRate,
       } : null,
       lastAnnouncementEvent: this.lastAnnouncementEvent,
     };
+  }
+
+  dispose() {
+    for (const f of this.flights) {
+      if (f.group && f.group.parent) f.group.parent.remove(f.group);
+    }
+    this.flights.length = 0;
   }
 }
