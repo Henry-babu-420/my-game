@@ -1431,6 +1431,10 @@ export class CharacterRig {
       tRlx = -softRight * 0.025;
       tHeadRx = breath * 0.016;
       tHeadRy = Math.sin(t * 0.45) * 0.085;
+      // Forward/backward slope posture alignment
+      const slPitch = mc?.slopePitch || 0;
+      tSpineRx += slPitch;
+      tHeadRx -= slPitch * 0.45;
     } else if (state === 'walk') {
       const ph = gs.stridePhase;
       const s = Math.sin(ph);
@@ -1441,7 +1445,7 @@ export class CharacterRig {
       tHipsX = -c * 0.018 * spdScale;
       tHipsRz = c * 0.038 * spdScale + gs.turnBank * 0.38;
       tHipsRy = -s * 0.088 * spdScale;
-      tSpineRx = 0.045 * spdScale + gs.sAccelPitch.x * 0.65;
+      tSpineRx = 0.045 * spdScale + gs.sAccelPitch.x * 0.65 + (mc?.slopePitch || 0);
       tSpineRy = s * 0.135 * spdScale;
       tSpineRz = -c * 0.028 * spdScale + gs.turnBank * 0.65;
       tShL = -0.06 - s * 0.035 * spdScale;
@@ -1478,7 +1482,7 @@ export class CharacterRig {
       tHipsX = -c * 0.016;
       tHipsRz = c * 0.044 + gs.turnBank * 0.48;
       tHipsRy = -s * 0.125;
-      tSpineRx = 0.21 + gs.sAccelPitch.x * 0.80;
+      tSpineRx = 0.21 + gs.sAccelPitch.x * 0.80 + (mc?.slopePitch || 0) * 0.85;
       tSpineRy = s * 0.215;
       tSpineRz = -c * 0.036 + gs.turnBank * 0.82;
       tShL = -0.07 - s * 0.05;
@@ -1855,8 +1859,18 @@ export class CharacterRig {
   }
 
   animate(state, dt, speed = 0) {
-    const rate = state === 'run' ? (9.4 + Math.min(3.6, speed * 0.22)) : state === 'walk' ? (5.8 + Math.min(2.2, speed * 0.35)) : (state === 'pedal' || state === 'swim') ? 9 : 6.4;
-    this.animTime += dt * rate;
+    // Synchronize walk/run stride phase with actual ground velocity (prevents foot sliding for player & NPCs)
+    const clampedDt = Math.min(0.05, Math.max(0, dt || 0));
+    if (state === 'walk') {
+      const effSpd = Math.max(0.45, Number.isFinite(speed) ? speed : 1.5);
+      this.animTime += (effSpd / 1.55) * Math.PI * 2 * clampedDt;
+    } else if (state === 'run') {
+      const effSpd = Math.max(2.6, Number.isFinite(speed) ? speed : 6.8);
+      this.animTime += (effSpd / 2.45) * Math.PI * 2 * clampedDt;
+    } else {
+      const rate = (state === 'pedal' || state === 'swim') ? 9 : 6.4;
+      this.animTime += clampedDt * rate;
+    }
     this.talkTime += dt;
     const t = this.talkTime;
 
@@ -1882,7 +1896,10 @@ export class CharacterRig {
 
     if (state === 'walk' || state === 'run') {
       const isRun = state === 'run';
-      const amp = isRun ? Math.min(1.06, 0.82 + speed * 0.020) : Math.min(0.56, 0.28 + speed * 0.055);
+      const slopeP = this.slopePitch || 0;
+      const amp = isRun
+        ? Math.min(1.06, 0.72 + (speed || 6.8) * 0.028)
+        : Math.min(0.60, 0.24 + (speed || 2.0) * 0.075);
       const s = Math.sin(this.animTime);
       const c = Math.cos(this.animTime);
       if (isRun) {
@@ -1906,7 +1923,7 @@ export class CharacterRig {
         rex = -1.32 - lKick * 0.56;
         laz = -0.15;
         raz = 0.15;
-        tx = 0.22 + Math.min(0.08, Math.max(0, speed - 6) * 0.012);
+        tx = 0.22 + Math.min(0.08, Math.max(0, speed - 6) * 0.012) + slopeP * 0.75;
         ty = s * 0.19;
         tz = c * 0.048;
         hy = -s * 0.12;
@@ -1926,7 +1943,7 @@ export class CharacterRig {
         rex = -0.28 - Math.max(0, s) * 0.36;
         laz = -0.085;
         raz = 0.085;
-        tx = 0.045;
+        tx = 0.045 + slopeP;
         ty = s * 0.09;
         tz = c * 0.028;
         hy = -s * 0.045;

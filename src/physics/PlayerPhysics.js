@@ -16,6 +16,11 @@ export class PlayerPhysics {
     this._lastVehToggle = 0;
     this.velX = 0;
     this.velZ = 0;
+    this.smoothedSpeed = 0;
+    this.coyoteTimer = 0;
+    this.jumpBufferTimer = 0;
+    this._prevJumpHeld = false;
+    this.groundSlopePitch = 0;
     this._prevVelX = 0;
     this._prevVelZ = 0;
     this.pivotTimer = 0;
@@ -52,6 +57,7 @@ export class PlayerPhysics {
       footDeltaR: 0,
       lookYaw: 0,
       lookPitch: 0,
+      slopePitch: 0,
       dropImpact: 0.45,
       stopStepActive: false,
       knockdownProgress: 0,
@@ -805,6 +811,10 @@ export class PlayerPhysics {
     const usesGlbPhys = !!g.player.rig?.usesGlbPhysics;
     if (this.pivotTimer > 0) this.pivotTimer = Math.max(0, this.pivotTimer - dt);
     if (this.bumpCooldown > 0) this.bumpCooldown = Math.max(0, this.bumpCooldown - dt);
+    if (this.jumpBufferTimer > 0) this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
+    const jumpPressedEdge = !!input.jump && !this._prevJumpHeld;
+    this._prevJumpHeld = !!input.jump;
+    if (jumpPressedEdge) this.jumpBufferTimer = 0.14;
 
     if (usesGlbPhys && this.knockdownTimer > 0) {
       this.knockdownTimer = Math.max(0, this.knockdownTimer - dt);
@@ -814,6 +824,7 @@ export class PlayerPhysics {
       const slideDecel = Math.exp(-5.5 * dt);
       this.velX *= slideDecel;
       this.velZ *= slideDecel;
+      this.smoothedSpeed = Math.hypot(this.velX, this.velZ);
       this._glbMotionCtx.knockdownProgress = kdProg;
       this._glbMotionCtx.kdSide = this.knockdownSide * 0.45;
     } else if (g.player.romanceAnimTimer > 0) {
@@ -823,6 +834,7 @@ export class PlayerPhysics {
       this.trackCamOnFoot = false;
       this.velX = 0;
       this.velZ = 0;
+      this.smoothedSpeed = 0;
       this._glbMotionCtx.knockdownProgress = 0;
     } else if (g.player.sittingSpot) {
       this._glbMotionCtx.knockdownProgress = 0;
@@ -835,68 +847,91 @@ export class PlayerPhysics {
         g.player.anim = g.player.sittingSpot.isLounger ? 'lounger_sunbathe' : 'sit';
         this.velX = 0;
         this.velZ = 0;
+        this.smoothedSpeed = 0;
       }
     } else if (moveX !== 0 || moveZ !== 0) {
       this._glbMotionCtx.knockdownProgress = 0;
       if (input.forward && !input.crouch) this.forwardHoldTime += dt;
-      else this.forwardHoldTime = 0;
+      else this.forwardHoldTime = Math.max(0, this.forwardHoldTime - dt * 2.5);
 
-      const isTurbo = this.forwardHoldTime >= 4.5 || (input.sprint && this.forwardHoldTime >= 2.2);
-      const isRunning = input.sprint || this.forwardHoldTime >= 1.8;
+      const isSprint = (input.sprint && this.forwardHoldTime >= 1.6) || this.forwardHoldTime >= 4.2;
+      const isJog = input.sprint || this.forwardHoldTime >= 1.4;
       const angle = Math.atan2(moveX, moveZ) + g.camYaw;
-      const speed = input.crouch ? 2.4 : isTurbo ? 11.8 : isRunning ? 7.8 : 4.8;
-      const targetVx = Math.sin(angle) * speed;
-      const targetVz = Math.cos(angle) * speed;
-      if (usesGlbPhys) {
+      // Ground slope sampling ahead (+0.65m) to scale uphill/downhill speed and lean posture naturally
+      let slopeMult = 1.0;
+      if (g.player.onGround && !g.player.inWater) {
+        const curY = g.player.pos.y;
+        const aheadY = g.map.getSurfaceHeight(g.player.pos.x + Math.sin(angle) * 0.65, g.player.pos.z + Math.cos(angle) * 0.65, curY + 0.35);
+        const slope = THREE.MathUtils.clamp((aheadY - curY) / 0.65, -0.55, 0.55);
+        this.groundSlopePitch = THREE.MathUtils.lerp(this.groundSlopePitch, slope * 0.32, 1 - Math.exp(-10 * dt));
+        slopeMult = slope > 0 ? Math.max(0.68, 1.0 - slope * 0.36) : Math.min(1.12, 1.0 + (-slope) * 0.14);
+      } else {
+        this.groundSlopePitch = THREE.MathUtils.lerp(this.groundSlopePitch, 0, 1 - Math.exp(-6 * dt));
+      }
+
+      const rawTargetSpd = (input.crouch ? 2.2 : isSprint ? 10.8 : isJog ? 6.8 : 3.6) * slopeMult;
+      this.smoothedSpeed = THREE.MathUtils.lerp(this.smoothedSpeed, rawTargetSpd, 1 - Math.exp(-8.5 * dt));
+
+      const targetVx = Math.sin(angle) * this.smoothedSpeed;
+      const targetVz = Math.cos(angle) * this.smoothedSpeed;
+      if (g.player.onGround || g.player.inWater) {
         const curSpd = Math.hypot(this.velX, this.velZ);
         if (curSpd > 2.2) {
           const align = (this.velX * Math.sin(angle) + this.velZ * Math.cos(angle)) / curSpd;
           if (align < -0.28 && this.pivotTimer <= 0) this.pivotTimer = 0.16;
         }
         const accelBlend = this.pivotTimer > 0
-          ? 1 - Math.exp(-16 * dt)
-          : 1 - Math.exp(-8.5 * dt);
+          ? 1 - Math.exp(-15 * dt)
+          : 1 - Math.exp(-9.0 * dt);
         const effTargetVx = this.pivotTimer > 0 ? targetVx * 0.18 : targetVx;
         const effTargetVz = this.pivotTimer > 0 ? targetVz * 0.18 : targetVz;
         this.velX += (effTargetVx - this.velX) * accelBlend;
         this.velZ += (effTargetVz - this.velZ) * accelBlend;
-        const yawRate = this.pivotTimer > 0 ? 11.5 : 16.5;
+        const yawRate = this.pivotTimer > 0 ? 11.0 : 14.5;
         const yawDiff = Math.atan2(Math.sin(angle - g.player.yaw), Math.cos(angle - g.player.yaw));
         g.player.yaw += yawDiff * (1 - Math.exp(-yawRate * dt));
       } else {
-        const accelBlend = 1 - Math.exp(-28 * dt);
-        this.velX += (targetVx - this.velX) * accelBlend;
-        this.velZ += (targetVz - this.velZ) * accelBlend;
+        // Airborne momentum preserved: minimal air drag + gentle ~28% mid-air trajectory steering & slow yaw turn
+        const airDrag = Math.exp(-0.35 * dt);
+        this.velX *= airDrag;
+        this.velZ *= airDrag;
+        const airControl = 1 - Math.exp(-2.4 * dt);
+        this.velX += (targetVx - this.velX) * airControl;
+        this.velZ += (targetVz - this.velZ) * airControl;
         const yawDiff = Math.atan2(Math.sin(angle - g.player.yaw), Math.cos(angle - g.player.yaw));
-        g.player.yaw += yawDiff * (1 - Math.exp(-26 * dt));
+        g.player.yaw += yawDiff * (1 - Math.exp(-4.5 * dt));
       }
 
-      g.player.anim = input.crouch ? 'crouch' : isRunning ? 'run' : 'walk';
+      const realSpd = Math.hypot(this.velX, this.velZ);
+      g.player.anim = input.crouch ? 'crouch' : (isJog || realSpd >= 5.2) ? 'run' : 'walk';
       this.trackCamOnFoot = moveX !== 0 || moveZ < 0;
 
       if (!usesGlbPhys || g.player.inWater) {
         this.footstepTimer += dt;
-        if (this.footstepTimer > (isTurbo ? 0.2 : isRunning ? 0.27 : 0.43)) {
+        const stepInterval = realSpd > 0.4 ? Math.max(0.18, Math.min(0.55, 1.55 / (2 * realSpd))) : 0.45;
+        if (this.footstepTimer > stepInterval && !input.crouch && g.player.onGround) {
           this.footstepTimer = 0;
-          if (!input.crouch) {
-            const surfaceType = g.player.inWater ? 'water'
-              : (Math.abs(g.player.pos.x + 94) < 16 && g.player.pos.y > 0.4) ? 'bridge'
-              : g.map.isOnDrivableSurface?.(g.player.pos.x, g.player.pos.z) ? 'asphalt'
-              : 'grass';
-            g.sound.playFootstep(false, isRunning, surfaceType);
-          }
+          const surfaceType = g.player.inWater ? 'water'
+            : (Math.abs(g.player.pos.x + 94) < 16 && g.player.pos.y > 0.4) ? 'bridge'
+            : g.map.isOnDrivableSurface?.(g.player.pos.x, g.player.pos.z) ? 'asphalt'
+            : 'grass';
+          g.sound.playFootstep(false, realSpd >= 5.2, surfaceType);
         }
       }
     } else {
       this._glbMotionCtx.knockdownProgress = 0;
       this.forwardHoldTime = 0;
       this.trackCamOnFoot = false;
-      const decel = Math.exp((usesGlbPhys ? -10.5 : -15) * dt);
+      this.groundSlopePitch = THREE.MathUtils.lerp(this.groundSlopePitch, 0, 1 - Math.exp(-8 * dt));
+      const decel = g.player.onGround ? Math.exp(-10.5 * dt) : Math.exp(-0.4 * dt);
       this.velX *= decel;
       this.velZ *= decel;
-      if (Math.hypot(this.velX, this.velZ) < 0.08) {
+      const remSpd = Math.hypot(this.velX, this.velZ);
+      this.smoothedSpeed = remSpd;
+      if (remSpd < 0.08 && g.player.onGround) {
         this.velX = 0;
         this.velZ = 0;
+        this.smoothedSpeed = 0;
       }
       const onClubFloor = !input.crouch && g.map.djClub?.isOnDanceFloor(g.player.pos.x, g.player.pos.z, g.player.pos.y);
       const onRainDance = !input.crouch && g.map.waterPark?.isOnRainDanceFloor?.(g.player.pos.x, g.player.pos.z, g.player.pos.y);
@@ -905,7 +940,9 @@ export class PlayerPhysics {
         ? 'crouch'
         : dancingHere
           ? 'dance'
-          : 'idle';
+          : (remSpd > 0.45 && g.player.onGround)
+            ? (remSpd >= 5.2 ? 'run' : 'walk')
+            : 'idle';
       if (dancingHere && g.player.rig) {
         g.player.rig.danceStyle = Math.floor((g.player.rig.talkTime || 0) / 4.2) % 5;
       }
@@ -1291,9 +1328,21 @@ export class PlayerPhysics {
       if (!g.player.manualScuba) g.player.scubaEnabled = false;
       g.player.rig.setScubaGear(g.player.scubaEnabled);
 
-      if (input.jump && g.player.onGround && g.player.jumpCooldown <= 0 && g.player.romanceAnimTimer <= 0 && !g.player.sittingSpot) {
-        g.player.vy = 6.95;
+      // Coyote Time (0.12s after leaving ledge) + Jump Buffer (0.14s before landing), anti-double-jump
+      if (g.player.onGround) this.coyoteTimer = 0.12;
+      else if (this.coyoteTimer > 0) this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
+
+      const canJumpNow = (g.player.onGround || this.coyoteTimer > 0)
+        && g.player.jumpCooldown <= 0
+        && g.player.romanceAnimTimer <= 0
+        && !g.player.sittingSpot
+        && this.knockdownTimer <= 0;
+
+      if (this.jumpBufferTimer > 0 && canJumpNow) {
+        g.player.vy = 7.05;
         g.player.onGround = false;
+        this.coyoteTimer = 0;
+        this.jumpBufferTimer = 0;
         g.player.jumpCooldown = 0.25;
         g.sound.playFootstep(false, true);
       }
@@ -1315,12 +1364,18 @@ export class PlayerPhysics {
           }
           if (g.player.vy < -4.2) {
             g.sound.playFootstep(false, true);
-            if (g.player.rig?.usesGlbPhysics && g.particles?.emit) {
+            if (g.particles?.emit) {
               this._fxTmp.set(g.player.pos.x, surfY + 0.05, g.player.pos.z);
               g.particles.emit(this._fxTmp, 0xc8c0b4, Math.round(3 + dropImpact * 4), 1.6 + dropImpact, 0.28, 0.09, 0.7);
             }
           }
-          if (g.player.vy < -3.6) g.player.landTimer = 0.16;
+          if (g.player.vy < -3.2) {
+            g.player.landTimer = 0.16 + dropImpact * 0.12;
+            if (dropImpact > 0.55) {
+              this.velX *= 0.78;
+              this.velZ *= 0.78;
+            }
+          }
           g.player.pos.y = surfY;
           g.player.vy = 0;
           g.player.onGround = true;
@@ -1333,7 +1388,7 @@ export class PlayerPhysics {
         if (g.player.pos.y > surfY + 0.65) {
           g.player.onGround = false;
           g.player.vy = -0.5;
-          if (this.knockdownTimer <= 0) g.player.anim = 'jump';
+          if (this.knockdownTimer <= 0 && this.coyoteTimer <= 0) g.player.anim = 'jump';
         } else {
           g.player.pos.y = THREE.MathUtils.lerp(g.player.pos.y, surfY, 1 - Math.exp(-22 * dt));
           g.player.vy = 0;
@@ -1348,10 +1403,11 @@ export class PlayerPhysics {
       }
     }
 
+    const hSpd = Math.hypot(this.velX, this.velZ);
+    if (g.player.rig) g.player.rig.slopePitch = this.groundSlopePitch;
     if (g.player.rig?.usesGlbPhysics) {
       const mCtx = this._glbMotionCtx;
       const safeDt = Math.max(0.001, Math.min(0.05, dt));
-      const hSpd = Math.hypot(this.velX, this.velZ);
       const ax = (this.velX - this._prevVelX) / safeDt;
       const az = (this.velZ - this._prevVelZ) / safeDt;
       const yaw = g.player.yaw || 0;
@@ -1359,6 +1415,7 @@ export class PlayerPhysics {
       mCtx.accelFwd = ax * Math.sin(yaw) + az * Math.cos(yaw);
       mCtx.vy = g.player.vy || 0;
       mCtx.onGround = !!g.player.onGround && !g.player.inWater;
+      mCtx.slopePitch = this.groundSlopePitch;
       mCtx.stopStepActive = !input.forward && !input.backward && !input.left && !input.right && hSpd > 0.3;
       const camYawDiff = Math.atan2(Math.sin(g.camYaw - yaw), Math.cos(g.camYaw - yaw));
       mCtx.lookYaw = THREE.MathUtils.clamp(camYawDiff, -0.61, 0.61);
@@ -1381,8 +1438,7 @@ export class PlayerPhysics {
 
     g.player.rig.group.position.copy(g.player.pos);
     g.player.rig.group.rotation.y = g.player.yaw;
-    const runAnimSpd = (this.forwardHoldTime >= 4.5 || (input.sprint && this.forwardHoldTime >= 2.2)) ? 11.8 : (this.forwardHoldTime >= 1.8 || input.sprint) ? 7.8 : 4.8;
-    g.player.rig.animate(g.player.anim, dt, g.player.anim === 'jump' ? g.player.vy : (g.player.rig?.usesGlbPhysics ? Math.hypot(this.velX, this.velZ) : runAnimSpd));
+    g.player.rig.animate(g.player.anim, dt, g.player.anim === 'jump' ? g.player.vy : hSpd);
     if (g.map.waterUniforms?.uSwimmers?.value?.[0]) {
       g.map.waterUniforms.uSwimmers.value[0].set(
         g.player.pos.x,

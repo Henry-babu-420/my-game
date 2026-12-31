@@ -3368,10 +3368,34 @@ class ChandilGame {
     const onFlightSeated = this.player.flightIdx >= 0 && !!this.player.flightSeat;
     const onFlightWalking = this.player.flightIdx >= 0 && !this.player.flightSeat;
     const onStationBench = !!(this.player.sittingSpot?.isStationBench);
+    let onFootBobY = 0;
+    let onFootBobX = 0;
+    if (!this.player.vehicle && !onTrainSeated && !onTrainWalking && !onFlightSeated && !onFlightWalking && !onStationBench && !this.player.sittingSpot && !this.player.waterSlideState && !this.player.waterTubeState && !this.player.inWater) {
+      const fSpd = Math.hypot(this.physics?.velX || 0, this.physics?.velZ || 0);
+      const safeDt = Math.min(0.05, Math.max(0, dt || 0));
+      if (this.player.onGround && fSpd > 0.35) {
+        const strideLen = fSpd >= 5.2 ? 2.45 : 1.55;
+        this._camBobPhase = (this._camBobPhase || 0) + (fSpd / strideLen) * Math.PI * 2 * safeDt;
+        const bobAmpY = Math.min(0.036, 0.012 + fSpd * 0.0024);
+        const bobAmpX = Math.min(0.014, 0.004 + fSpd * 0.0009);
+        const tgtBobY = Math.sin(this._camBobPhase * 2) * bobAmpY;
+        const tgtBobX = Math.cos(this._camBobPhase) * bobAmpX;
+        const bAlpha = 1 - Math.exp(-16 * safeDt);
+        this._camBobY = THREE.MathUtils.lerp(this._camBobY || 0, tgtBobY, bAlpha);
+        this._camBobX = THREE.MathUtils.lerp(this._camBobX || 0, tgtBobX, bAlpha);
+      } else {
+        const settle = 1 - Math.exp(-10 * safeDt);
+        this._camBobY = THREE.MathUtils.lerp(this._camBobY || 0, 0, settle);
+        this._camBobX = THREE.MathUtils.lerp(this._camBobX || 0, 0, settle);
+      }
+      const landDip = this.player.landTimer > 0 ? Math.sin((this.player.landTimer / 0.24) * Math.PI) * -0.055 : 0;
+      onFootBobY = (this._camBobY || 0) + landDip;
+      onFootBobX = this._camBobX || 0;
+    }
     this._camFocus.set(
-      this.player.pos.x,
-      this.player.pos.y + (onTrainSeated || onFlightSeated ? 0.98 : onStationBench ? 0.92 : (onTrainWalking || onFlightWalking) ? 1.24 : 1.48),
-      this.player.pos.z
+      this.player.pos.x + Math.cos(this.camYaw) * onFootBobX,
+      this.player.pos.y + (onTrainSeated || onFlightSeated ? 0.98 : onStationBench ? 0.92 : (onTrainWalking || onFlightWalking) ? 1.24 : 1.48) + onFootBobY,
+      this.player.pos.z - Math.sin(this.camYaw) * onFootBobX
     );
 
     const activeFlightManualLook = (onFlightSeated || onFlightWalking) && (this.isDragging || this.flightLookTimer > 0);

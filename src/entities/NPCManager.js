@@ -42,6 +42,15 @@ export class NPCManager {
       patrolPts: meta.patrolPts || null,
       patrolIdx: 0,
       speed: meta.speed || 2.1,
+      baseSpeed: (meta.speed || 1.6) * (0.86 + (this.npcs.length % 7) * 0.06),
+      curSpeed: 0,
+      velX: 0,
+      velZ: 0,
+      pauseTimer: 0,
+      nextPauseIn: 8 + (this.npcs.length % 11) * 1.4,
+      panicTimer: 0,
+      panicDirX: 0,
+      panicDirZ: 0,
       nightPos: meta.nightPos || pos.clone(),
       dayPos: pos.clone(),
       talkLine: meta.talkLine || `${name}: Sab badhiya hai.`,
@@ -770,6 +779,51 @@ export class NPCManager {
         if (inAnimRange) npc.rig.animate(npc.keepPose ? npc.defaultAnim : 'idle', dt, 0);
         continue;
       }
+      // Startled check: nearby fast speeding or honking vehicles startle roaming pedestrians into a natural jog/run away
+      if (visibleNow && !npc.isFamilyAlert && !npc.keepPose && npc.panicTimer <= 0 && vehicles.length) {
+        for (let vi = 0; vi < vehicles.length; vi++) {
+          const v = vehicles[vi];
+          if (v.destroyed || Math.abs(npc.pos.y - v.group.position.y) > 2.2) continue;
+          const vSpd = Math.abs(v.speed || 0);
+          const honkDanger = !!v.sirenOn || !!v.audioFlags?.horn;
+          if (vSpd < 8.5 && !honkDanger) continue;
+          const vdx = npc.pos.x - v.group.position.x;
+          const vdz = npc.pos.z - v.group.position.z;
+          const d2 = vdx * vdx + vdz * vdz;
+          const scareR = honkDanger ? 7.5 : 9.2;
+          if (d2 < scareR * scareR && d2 > 0.01) {
+            const dInv = 1 / Math.sqrt(d2);
+            npc.panicTimer = 3.2 + Math.random() * 1.4;
+            npc.pauseTimer = 0;
+            npc.panicDirX = vdx * dInv;
+            npc.panicDirZ = vdz * dInv;
+            break;
+          }
+        }
+      }
+
+      if (npc.panicTimer > 0 && !npc.isFamilyAlert) {
+        npc.panicTimer = Math.max(0, npc.panicTimer - dt);
+        const fleeTargetSpd = 4.2;
+        npc.curSpeed += (fleeTargetSpd - (npc.curSpeed || 0)) * (1 - Math.exp(-9.0 * dt));
+        const px = npc.pos.x;
+        const pz = npc.pos.z;
+        npc.pos.x += npc.panicDirX * npc.curSpeed * dt;
+        npc.pos.z += npc.panicDirZ * npc.curSpeed * dt;
+        this.map.resolveHorizontalCollision(npc.pos, 0.42, npc.pos.y);
+        if (Math.hypot(npc.pos.x - px, npc.pos.z - pz) < npc.curSpeed * dt * 0.25) {
+          const tx = -npc.panicDirZ;
+          const tz = npc.panicDirX;
+          npc.panicDirX = tx;
+          npc.panicDirZ = tz;
+        }
+        const aim = Math.atan2(npc.panicDirX, npc.panicDirZ);
+        const diff = Math.atan2(Math.sin(aim - npc.rig.group.rotation.y), Math.cos(aim - npc.rig.group.rotation.y));
+        npc.rig.group.rotation.y += diff * (1 - Math.exp(-10.5 * dt));
+        if (inAnimRange) npc.rig.animate('run', dt, npc.curSpeed);
+        continue;
+      }
+
       if (npc.isFamilyAlert && isNight) {
         // Move to night patrol points when night falls
         if (npc.patrolPts && npc.patrolPts.length > 1) {
@@ -783,37 +837,88 @@ export class NPCManager {
           } else {
             const px = npc.pos.x;
             const pz = npc.pos.z;
-            let stepX = (dx / dist) * npc.speed * dt;
-            let stepZ = (dz / dist) * npc.speed * dt;
+            npc.curSpeed += (npc.speed - (npc.curSpeed || 0)) * (1 - Math.exp(-7.0 * dt));
+            let stepX = (dx / dist) * npc.curSpeed * dt;
+            let stepZ = (dz / dist) * npc.curSpeed * dt;
             npc.pos.x += stepX;
             npc.pos.z += stepZ;
             this.map.resolveHorizontalCollision(npc.pos, 0.42, npc.pos.y);
-            if (Math.hypot(npc.pos.x - px, npc.pos.z - pz) < npc.speed * dt * 0.3) {
+            if (Math.hypot(npc.pos.x - px, npc.pos.z - pz) < npc.curSpeed * dt * 0.3) {
               const side = npc._steerSign || 1;
               npc.pos.x = px + (-stepZ * side + stepX * 0.35);
               npc.pos.z = pz + (stepX * side + stepZ * 0.35);
               this.map.resolveHorizontalCollision(npc.pos, 0.42, npc.pos.y);
               if (Math.hypot(npc.pos.x - px, npc.pos.z - pz) < 0.01) npc._steerSign = -side;
             }
-            npc.rig.group.rotation.y = Math.atan2(npc.pos.x - px || dx, npc.pos.z - pz || dz);
+            const aim = Math.atan2(npc.pos.x - px || dx, npc.pos.z - pz || dz);
+            const rDiff = Math.atan2(Math.sin(aim - npc.rig.group.rotation.y), Math.cos(aim - npc.rig.group.rotation.y));
+            npc.rig.group.rotation.y += rDiff * (1 - Math.exp(-8.0 * dt));
           }
-          if (inAnimRange) npc.rig.animate('walk', dt, npc.speed);
+          if (inAnimRange) npc.rig.animate('walk', dt, npc.curSpeed);
         } else {
           npc.pos.lerp(npc.nightPos, dt * 1.5);
           if (inAnimRange) npc.rig.animate('idle', dt, 0);
         }
       } else if (npc.patrolPts && npc.patrolPts.length > 1 && !npc.isFamilyAlert) {
+        // Occasional natural idle pause to look around before resuming walk
+        if (npc.pauseTimer > 0) {
+          npc.pauseTimer = Math.max(0, npc.pauseTimer - dt);
+          npc.curSpeed *= Math.exp(-9.0 * dt);
+          if (inAnimRange) npc.rig.animate(npc.curSpeed > 0.35 ? 'walk' : 'idle', dt, npc.curSpeed);
+          continue;
+        }
+        npc.nextPauseIn = (npc.nextPauseIn ?? 12) - dt;
+        if (npc.nextPauseIn <= 0) {
+          npc.pauseTimer = 1.6 + Math.random() * 2.2;
+          npc.nextPauseIn = 11 + Math.random() * 11;
+        }
+
         const target = npc.patrolPts[npc.patrolIdx];
         const dx = target.x - npc.pos.x;
         const dz = target.z - npc.pos.z;
         const dist = Math.hypot(dx, dz);
-        if (dist < 0.35) {
+        if (dist < 0.45) {
           npc.patrolIdx = (npc.patrolIdx + 1) % npc.patrolPts.length;
         } else {
           const px = npc.pos.x;
           const pz = npc.pos.z;
-          let moveX = (dx / dist) * npc.speed * dt;
-          let moveZ = (dz / dist) * npc.speed * dt;
+          const desiredSpd = npc.baseSpeed || npc.speed;
+          npc.curSpeed += (desiredSpd - (npc.curSpeed || 0)) * (1 - Math.exp(-6.5 * dt));
+
+          // Desired direction + soft peer/player/vehicle avoidance steering
+          let dirX = dx / dist;
+          let dirZ = dz / dist;
+          if (visibleNow) {
+            if (playerPos && Math.abs(npc.pos.y - playerPos.y) < 1.8) {
+              const pdx = npc.pos.x - playerPos.x;
+              const pdz = npc.pos.z - playerPos.z;
+              const pDist = Math.hypot(pdx, pdz);
+              if (pDist < 1.35 && pDist > 0.01) {
+                const push = (1.35 - pDist) * 1.4;
+                dirX += (pdx / pDist) * push;
+                dirZ += (pdz / pDist) * push;
+              }
+            }
+            for (let ni = 0; ni < this.npcs.length; ni++) {
+              const other = this.npcs[ni];
+              if (other === npc || !other.rig.group.visible || Math.abs(npc.pos.y - other.pos.y) > 1.5) continue;
+              const odx = npc.pos.x - other.pos.x;
+              const odz = npc.pos.z - other.pos.z;
+              const oD2 = odx * odx + odz * odz;
+              if (oD2 < 1.44 && oD2 > 0.0001) {
+                const oD = Math.sqrt(oD2);
+                const w = (1.2 - oD) * 1.25;
+                dirX += (odx / oD) * w;
+                dirZ += (odz / oD) * w;
+              }
+            }
+          }
+          const dMag = Math.hypot(dirX, dirZ) || 1;
+          dirX /= dMag;
+          dirZ /= dMag;
+
+          let moveX = dirX * npc.curSpeed * dt;
+          let moveZ = dirZ * npc.curSpeed * dt;
           npc.pos.x += moveX;
           npc.pos.z += moveZ;
           this.map.resolveHorizontalCollision(npc.pos, 0.42, npc.pos.y);
@@ -831,7 +936,7 @@ export class NPCManager {
               }
             }
           }
-          if (Math.hypot(npc.pos.x - px, npc.pos.z - pz) < npc.speed * dt * 0.3) {
+          if (Math.hypot(npc.pos.x - px, npc.pos.z - pz) < npc.curSpeed * dt * 0.3) {
             const side = npc._steerSign || 1;
             npc.pos.x = px + (-moveZ * side + moveX * 0.35);
             npc.pos.z = pz + (moveX * side + moveZ * 0.35);
@@ -840,9 +945,11 @@ export class NPCManager {
           }
           const mdx = npc.pos.x - px;
           const mdz = npc.pos.z - pz;
-          npc.rig.group.rotation.y = (mdx * mdx + mdz * mdz > 0.0001) ? Math.atan2(mdx, mdz) : Math.atan2(dx, dz);
+          const aim = (mdx * mdx + mdz * mdz > 0.0001) ? Math.atan2(mdx, mdz) : Math.atan2(dx, dz);
+          const rDiff = Math.atan2(Math.sin(aim - npc.rig.group.rotation.y), Math.cos(aim - npc.rig.group.rotation.y));
+          npc.rig.group.rotation.y += rDiff * (1 - Math.exp(-7.5 * dt));
         }
-        if (inAnimRange) npc.rig.animate('walk', dt, npc.speed);
+        if (inAnimRange) npc.rig.animate(npc.curSpeed >= 3.2 ? 'run' : 'walk', dt, npc.curSpeed);
       } else {
         if (visibleNow) {
           npc.pos.lerp(npc.dayPos, dt * 1.5);
