@@ -370,6 +370,66 @@ function makeChicaneHazardTex() {
   return tex;
 }
 
+function makeSpeedBreakerTex() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#23272e';
+    ctx.fillRect(0, 0, 256, 64);
+    ctx.fillStyle = '#e5a91a';
+    for (let x = -64; x < 320; x += 48) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x + 24, 0);
+      ctx.lineTo(x + 42, 64);
+      ctx.lineTo(x + 18, 64);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(20, 23, 28, 0.42)';
+    ctx.fillRect(0, 0, 256, 10);
+    ctx.fillRect(0, 54, 256, 10);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.repeat.set(6, 1);
+  tex.anisotropy = 4;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function buildSmoothBreakerGeometry(width = 20.6, length = 2.6, height = 0.085) {
+  const segZ = 10;
+  const hw = width * 0.5;
+  const hl = length * 0.5;
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  for (let iz = 0; iz <= segZ; iz++) {
+    const t = iz / segZ;
+    const z = -hl + t * length;
+    const y = Math.sin(t * Math.PI) * Math.sin(t * Math.PI) * height;
+    positions.push(-hw, y, z, hw, y, z);
+    uvs.push(0, t, 1, t);
+  }
+  for (let iz = 0; iz < segZ; iz++) {
+    const a = iz * 2;
+    const b = a + 1;
+    const c = a + 2;
+    const d = a + 3;
+    indices.push(a, c, b, b, c, d);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function makeBrakingBoardTex(meters) {
   const c = document.createElement('canvas');
   c.width = 128;
@@ -2169,18 +2229,18 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     }
   }
 
-  // 8. Realistic F1 Alternating Left <-> Right Chicanes across ALL 4 Straights (East, South, West, North; clear >= 9.5m gates!)
+  // 8. Realistic F1 Alternating Left <-> Right Chicanes across ALL 4 Straights (spaced 65m-110m apart for smooth top-speed flow!)
   // sideSign = -1 anchors barrier to Driver's RIGHT (-rx) leaving open LEFT corridor; +1 anchors to LEFT (+rx) leaving open RIGHT corridor
   const chicaneSpecs = [
-    { id: 'E1', groupName: 'East Straight Chicane', x: 520, z: -44, sideSign: -1 },   // Flick Left (+X)
-    { id: 'E2', groupName: 'East Straight Chicane', x: 520, z: -10, sideSign: 1 },    // Flick Right (-X)
-    { id: 'S1', groupName: 'South Valley Chicane', x: -355, z: 464, sideSign: -1 },   // Flick Left (Southward)
-    { id: 'S2', groupName: 'South Valley Chicane', x: -395, z: 463, sideSign: 1 },    // Flick Right -> Exit
-    { id: 'W1', groupName: 'West Back Straight Chicane', x: -635, z: 10, sideSign: 1 },   // Flick Right (+X)
-    { id: 'W2', groupName: 'West Back Straight Chicane', x: -635, z: -24, sideSign: -1 }, // Flick Left (-X)
-    { id: 'W3', groupName: 'West Back Straight Chicane', x: -635, z: -58, sideSign: 1 },  // Flick Right -> Exit
-    { id: 'N1', groupName: 'North Panorama Chicane', x: 18, z: -677, sideSign: 1 },   // Flick Right
-    { id: 'N2', groupName: 'North Panorama Chicane', x: 56, z: -676, sideSign: -1 },  // Flick Left -> Tunnel Approach
+    { id: 'E1', groupName: 'East Straight Chicane', x: 520, z: -70, sideSign: -1 },   // Flick Left (+X)
+    { id: 'E2', groupName: 'East Straight Chicane', x: 520, z: -5, sideSign: 1 },     // Flick Right (-X) [65m gap]
+    { id: 'S1', groupName: 'South Valley Chicane', x: -295, z: 465, sideSign: -1 },   // Flick Left (Southward)
+    { id: 'S2', groupName: 'South Valley Chicane', x: -395, z: 463, sideSign: 1 },    // Flick Right -> Exit [100m gap]
+    { id: 'W1', groupName: 'West Back Straight Chicane', x: -635, z: 125, sideSign: 1 },   // Flick Right (+X)
+    { id: 'W2', groupName: 'West Back Straight Chicane', x: -635, z: 35, sideSign: -1 },   // Flick Left (-X) [90m gap]
+    { id: 'W3', groupName: 'West Back Straight Chicane', x: -635, z: -55, sideSign: 1 },   // Flick Right -> Exit [90m gap]
+    { id: 'N1', groupName: 'North Panorama Chicane', x: -95, z: -677, sideSign: 1 },  // Flick Right
+    { id: 'N2', groupName: 'North Panorama Chicane', x: 15, z: -677, sideSign: -1 },  // Flick Left -> Tunnel Approach [110m gap]
   ];
 
   const chicaneObstacles = [];
@@ -2548,6 +2608,56 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     scene.add(skidInst);
   }
 
+  // Smooth Low-Profile Asphalt + Yellow/Black Striped F1 Speed Breakers (spaced ~180-320m apart, clear of tunnels & junctions!)
+  const speedBreakerZones = [];
+  {
+    const breakerSpecs = [
+      { x: 520, z: 245 },    // East Southbound straight (after Tunnel 3)
+      { x: 240, z: 465 },    // SE straightaway
+      { x: -205, z: 465 },   // South straight (before S1)
+      { x: -635, z: 245 },   // West straight (before W1)
+      { x: -635, z: -195 },  // West straight (after W3, before West Connector)
+      { x: 355, z: -668 },   // NE fast straight (after Tunnel 2)
+    ];
+    const brkGeo = buildSmoothBreakerGeometry(20.6, 2.6, 0.085);
+    const brkMat = new THREE.MeshStandardMaterial({
+      map: makeSpeedBreakerTex(),
+      roughness: 0.86,
+      metalness: 0.04,
+    });
+    const brkInst = new THREE.InstancedMesh(brkGeo, brkMat, breakerSpecs.length);
+    brkInst.castShadow = false;
+    brkInst.receiveShadow = true;
+    for (let i = 0; i < breakerSpecs.length; i++) {
+      const bs = breakerSpecs[i];
+      const u = findClosestLoopU(bs.x, bs.z);
+      const bp = getPoseAtU(u, 0);
+      const bt = loopCurve.getTangentAt(bp.u);
+      bt.y = 0;
+      if (bt.lengthSq() > 1e-6) bt.normalize();
+      const yaw = Math.atan2(bt.x, bt.z);
+      dummy.position.set(bp.x, bp.y + 0.036, bp.z);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      brkInst.setMatrixAt(i, dummy.matrix);
+      speedBreakerZones.push({
+        x: bp.x,
+        y: bp.y,
+        z: bp.z,
+        tx: bt.x,
+        tz: bt.z,
+        rx: bt.z,
+        rz: -bt.x,
+        halfLen: 1.4,
+        halfW: 10.3,
+      });
+    }
+    brkInst.instanceMatrix.needsUpdate = true;
+    brkInst.computeBoundingSphere();
+    scene.add(brkInst);
+  }
+
   // FIA Compact Trackside Marshal / Digital LED Flag Panels (InstancedMesh, zero bloom blowout!)
   {
     const marshalSpots = [];
@@ -2626,59 +2736,148 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     }
   }
 
-  // 3d. Grade-1 Covered Spectator Grandstands (3 landmarks, 1 merged structure + 1 crowd texture, castShadow=false)
+  // 3d. Grade-1 Covered Spectator Grandstands (Stepped Tiers + Real 3D Animated InstancedMesh Crowd + Waving Flags)
+  const standCrowdAnim = {
+    stands: [],
+    spectators: [],
+    flags: [],
+    bodyInst: null,
+    headInst: null,
+    capInst: null,
+    armInst: null,
+    flagInst: null,
+    cheerBoost: 0,
+    accum: 0,
+    phase: 0,
+    lastFlybyAtMs: 0,
+  };
   {
-    const crowdCan = document.createElement('canvas');
-    crowdCan.width = 256;
-    crowdCan.height = 128;
-    const cctx = crowdCan.getContext('2d');
-    if (cctx) {
-      cctx.fillStyle = '#1f242d';
-      cctx.fillRect(0, 0, 256, 128);
-      const palette = ['#dc2626', '#38bdf8', '#facc15', '#f8fafc', '#f97316', '#10b981', '#cbd5e1'];
-      for (let row = 0; row < 16; row++) {
-        cctx.fillStyle = 'rgba(255,255,255,0.06)';
-        cctx.fillRect(0, row * 8, 256, 1);
-        for (let col = 0; col < 64; col++) {
-          const h = ((row * 31 + col * 17) % 13);
-          if (h > 2) {
-            cctx.fillStyle = palette[(row * 7 + col * 3) % palette.length];
-            cctx.fillRect(col * 4, row * 8 + 2, 3, 5);
-          }
-        }
-      }
-    }
-    const crowdTex = new THREE.CanvasTexture(crowdCan);
-    crowdTex.colorSpace = THREE.SRGBColorSpace;
-    crowdTex.anisotropy = 4;
-    const crowdMat = new THREE.MeshStandardMaterial({ map: crowdTex, roughness: 0.85, side: THREE.FrontSide });
-    const standStructMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.14 });
+    const standStructMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0.12 });
     const gsStructParts = [];
-    const gsCrowdParts = [];
     const standSpecs = [
-      { x: 547, z: -155, yaw: -Math.PI * 0.5, len: 56 }, // Main Start/Finish Straight East Side
+      { x: 547, z: -155, yaw: -Math.PI * 0.5, len: 56 }, // Main Start/Finish Straight East Side (behind JHAR AERO)
       { x: -30, z: -704, yaw: 0, len: 48 },               // North Dalma Panorama
       { x: 220, z: 492, yaw: Math.PI, len: 46 },          // South Straight Spectators
     ];
-    for (const sp of standSpecs) {
+
+    const clothingPalette = [
+      0x992b2b, 0xc25e1a, 0x1e3a5f, 0x2d333d, 0xd9dde3,
+      0x4b5d3b, 0x3b5978, 0x334e6e, 0x6b2737, 0xb5852a,
+    ];
+    const skinPalette = [0xd9a883, 0xc48b63, 0xa86f49, 0xe3bfa0, 0x8c5938];
+    const capPalette = [0x1a1c20, 0x33241c, 0x1e3a5f, 0xa62626, 0xc85d19];
+    const flagPalette = [0xdc2626, 0x1d4ed8, 0xf97316, 0x047857, 0xeab308];
+
+    const numRows = 6;
+    const rowStepZ = 1.28;
+    const rowStepY = 0.64;
+
+    for (let sIdx = 0; sIdx < standSpecs.length; sIdx++) {
+      const sp = standSpecs[sIdx];
       const groundH = Math.max(querySegHeight(loopSegs, sp.x, sp.z, 34), 0);
       const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, sp.yaw, 0));
       const baseY = Math.max(0, groundH - 0.3);
-      const plinthH = baseY + 1.9;
-      pushColoredBox(gsStructParts, sp.len, plinthH, 9.5, 0x333c48, q, sp.x, plinthH * 0.5 - 0.4, sp.z);
-      pushColoredBox(gsStructParts, sp.len, 1.2, 5.2, 0x475569, q, sp.x, baseY + 2.4, sp.z, 0, 0, -2.0);
-      pushColoredBox(gsStructParts, sp.len + 0.8, 0.35, 11.4, 0x1e2530, q, sp.x, baseY + 6.4, sp.z, 0, 0, 0.6);
-      for (const sx of [-sp.len * 0.44, 0, sp.len * 0.44]) {
-        pushColoredBox(gsStructParts, 0.42, 6.2, 0.42, 0x334155, q, sp.x, baseY + 3.1, sp.z, sx, 0, -3.9);
-      }
-      const cg = new THREE.PlaneGeometry(sp.len - 1.2, 7.6);
-      cg.rotateX(-0.38);
-      cg.rotateY(sp.yaw);
       const fwdX = Math.sin(sp.yaw);
       const fwdZ = Math.cos(sp.yaw);
-      cg.translate(sp.x + fwdX * 0.35, baseY + 2.95, sp.z + fwdZ * 0.35);
-      gsCrowdParts.push(cg);
+      const rightX = Math.cos(sp.yaw);
+      const rightZ = -Math.sin(sp.yaw);
+
+      standCrowdAnim.stands.push({ x: sp.x, y: baseY + 2.0, z: sp.z, len: sp.len });
+
+      // Concrete foundation plinth, back wall, canopy roof, rear pillars & front safety rail
+      const plinthH = baseY + 1.05;
+      pushColoredBox(gsStructParts, sp.len, plinthH, 9.6, 0x2b323c, q, sp.x, plinthH * 0.5 - 0.4, sp.z);
+      pushColoredBox(gsStructParts, sp.len, 3.6, 0.55, 0x38424f, q, sp.x, baseY + 2.9, sp.z, 0, 0, -4.35);
+      pushColoredBox(gsStructParts, sp.len + 1.2, 0.34, 11.8, 0x1e2530, q, sp.x, baseY + 6.45, sp.z, 0, 0, 0.4);
+      for (const sx of [-sp.len * 0.44, 0, sp.len * 0.44]) {
+        pushColoredBox(gsStructParts, 0.42, 6.2, 0.42, 0x334155, q, sp.x, baseY + 3.1, sp.z, sx, 0, -4.1);
+      }
+      // Front safety guardrail & end side walls
+      pushColoredBox(gsStructParts, sp.len - 0.4, 0.08, 0.08, 0x64748b, q, sp.x, baseY + 1.65, sp.z, 0, 0, 4.15);
+      for (let p = -sp.len * 0.46; p <= sp.len * 0.46 + 0.1; p += sp.len * 0.23) {
+        pushColoredBox(gsStructParts, 0.08, 0.72, 0.08, 0x475569, q, sp.x, baseY + 1.32, sp.z, p, 0, 4.15);
+      }
+
+      const aisle1 = -sp.len * 0.25;
+      const aisle2 = sp.len * 0.25;
+
+      // 6 stepped concrete tiers + dark charcoal/navy plastic bucket-seat benches + 2 stair aisles
+      for (let r = 0; r < numRows; r++) {
+        const rz = 3.25 - r * rowStepZ;
+        const ry = baseY + 1.05 + r * rowStepY;
+        const tierCol = r % 2 === 0 ? 0x3b4452 : 0x333c48;
+        pushColoredBox(gsStructParts, sp.len - 0.4, 0.56, 1.32, tierCol, q, sp.x, ry - 0.28, sp.z, 0, 0, rz);
+        // Plastic bench seat & backrest (split around the 2 stair aisles)
+        const segments = [
+          [-sp.len * 0.47, aisle1 - 0.95],
+          [aisle1 + 0.95, aisle2 - 0.95],
+          [aisle2 + 0.95, sp.len * 0.47],
+        ];
+        const benchCol = r % 2 === 0 ? 0x1e293b : 0x243144;
+        for (const [x0, x1] of segments) {
+          const segW = x1 - x0;
+          if (segW < 1.0) continue;
+          const cx = (x0 + x1) * 0.5;
+          pushColoredBox(gsStructParts, segW, 0.10, 0.46, benchCol, q, sp.x, ry + 0.08, sp.z, cx, 0, rz + 0.08);
+          pushColoredBox(gsStructParts, segW, 0.34, 0.08, benchCol, q, sp.x, ry + 0.26, sp.z, cx, 0, rz - 0.14);
+        }
+        // Stair steps in both aisles
+        for (const ax of [aisle1, aisle2]) {
+          pushColoredBox(gsStructParts, 1.65, 0.30, 0.64, 0x475569, q, sp.x, ry - 0.12, sp.z, ax, 0, rz + 0.32);
+        }
+
+        // Populate real 3D spectators along this tier (~75% seated, ~25% standing, ~20% empty seats)
+        const seatStep = 1.06;
+        const halfSpan = sp.len * 0.46;
+        const colCount = Math.floor((halfSpan * 2) / seatStep);
+        for (let c = 0; c <= colCount; c++) {
+          const lx = -halfSpan + c * seatStep + (((sIdx * 13 + r * 7 + c * 5) % 5) - 2) * 0.04;
+          if (Math.abs(lx - aisle1) < 1.02 || Math.abs(lx - aisle2) < 1.02) continue;
+          const h = ((sIdx * 97 + r * 37 + c * 53) >>> 0) % 100;
+          if (h < 20) continue; // ~20% empty seat realism
+
+          const isStanding = (r === 0 && h < 45) || (Math.abs(Math.abs(lx) - Math.abs(aisle1)) < 1.65 && h < 52) || h >= 82;
+          const scale = 0.92 + ((h * 17) % 17) * 0.01;
+          const yawOff = (((h * 29) % 29) - 14) * 0.017; // +-14 deg
+          const wx = sp.x + rightX * lx + fwdX * (rz + (isStanding ? 0.16 : 0.08));
+          const wz = sp.z + rightZ * lx + fwdZ * (rz + (isStanding ? 0.16 : 0.08));
+          const wy = ry + (isStanding ? 0.38 : 0.18);
+
+          standCrowdAnim.spectators.push({
+            standIdx: sIdx,
+            x: wx,
+            y: wy,
+            z: wz,
+            yaw: sp.yaw + yawOff,
+            scale,
+            standing: isStanding,
+            phase: ((sIdx * 31 + r * 19 + c * 11) % 628) * 0.01,
+            shirtCol: clothingPalette[(sIdx * 3 + r * 5 + c * 7) % clothingPalette.length],
+            skinCol: skinPalette[(sIdx + r * 3 + c * 2) % skinPalette.length],
+            capCol: capPalette[(sIdx * 2 + r + c * 3) % capPalette.length],
+            hasFlags: false,
+          });
+        }
+      }
+
+      // 8 softly waving team flags along front rail & top row per grandstand
+      for (let f = 0; f < 8; f++) {
+        const lx = -sp.len * 0.42 + (f / 7) * (sp.len * 0.84);
+        const topRow = f % 2 === 1;
+        const rz = topRow ? (3.25 - 5 * rowStepZ - 0.1) : 4.02;
+        const ry = baseY + (topRow ? (1.05 + 5 * rowStepY + 0.95) : 1.98);
+        standCrowdAnim.flags.push({
+          standIdx: sIdx,
+          x: sp.x + rightX * lx + fwdX * rz,
+          y: ry,
+          z: sp.z + rightZ * lx + fwdZ * rz,
+          yaw: sp.yaw,
+          phase: f * 0.85 + sIdx * 1.4,
+          col: flagPalette[(f + sIdx) % flagPalette.length],
+        });
+      }
     }
+
     if (gsStructParts.length) {
       const gm = new THREE.Mesh(mergeGeometries(gsStructParts, false), standStructMat);
       gm.castShadow = false;
@@ -2686,11 +2885,76 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
       scene.add(gm);
       for (const g of gsStructParts) g.dispose();
     }
-    if (gsCrowdParts.length) {
-      const cm = new THREE.Mesh(mergeGeometries(gsCrowdParts, false), crowdMat);
-      cm.castShadow = false;
-      scene.add(cm);
-      for (const g of gsCrowdParts) g.dispose();
+
+    // Build shared low-poly spectator InstancedMeshes (5 draw calls total across all 3 grandstands!)
+    const specCount = standCrowdAnim.spectators.length;
+    if (specCount > 0) {
+      const torsoGeo = new THREE.CylinderGeometry(0.165, 0.14, 0.44, 7);
+      torsoGeo.translate(0, 0.22, 0);
+      const shoulderGeo = new THREE.SphereGeometry(0.175, 7, 5);
+      shoulderGeo.scale(1.16, 0.44, 0.68);
+      shoulderGeo.translate(0, 0.40, 0);
+      const bodyGeo = mergeGeometries([torsoGeo, shoulderGeo], false);
+      torsoGeo.dispose();
+      shoulderGeo.dispose();
+
+      const headGeo = new THREE.SphereGeometry(0.11, 7, 5);
+      headGeo.translate(0, 0.56, 0.01);
+
+      const capGeo = new THREE.SphereGeometry(0.118, 7, 4, 0, Math.PI * 2, 0, Math.PI * 0.56);
+      capGeo.translate(0, 0.565, 0.005);
+
+      const armGeo = new THREE.CylinderGeometry(0.038, 0.032, 0.36, 5);
+      armGeo.translate(0, 0.16, 0);
+
+      const crowdMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.84, metalness: 0.02 });
+      const bodyInst = new THREE.InstancedMesh(bodyGeo, crowdMat, specCount);
+      const headInst = new THREE.InstancedMesh(headGeo, crowdMat, specCount);
+      const capInst = new THREE.InstancedMesh(capGeo, crowdMat, specCount);
+      const armInst = new THREE.InstancedMesh(armGeo, crowdMat, specCount * 2);
+
+      for (const inst of [bodyInst, headInst, capInst, armInst]) {
+        inst.castShadow = false;
+        inst.receiveShadow = false;
+        inst.frustumCulled = false;
+      }
+
+      const tmpC = new THREE.Color();
+      for (let i = 0; i < specCount; i++) {
+        const spc = standCrowdAnim.spectators[i];
+        bodyInst.setColorAt(i, tmpC.setHex(spc.shirtCol));
+        headInst.setColorAt(i, tmpC.setHex(spc.skinCol));
+        capInst.setColorAt(i, tmpC.setHex(spc.capCol));
+        armInst.setColorAt(i * 2, tmpC.setHex(spc.shirtCol));
+        armInst.setColorAt(i * 2 + 1, tmpC.setHex(spc.shirtCol));
+      }
+      if (bodyInst.instanceColor) bodyInst.instanceColor.needsUpdate = true;
+      if (headInst.instanceColor) headInst.instanceColor.needsUpdate = true;
+      if (capInst.instanceColor) capInst.instanceColor.needsUpdate = true;
+      if (armInst.instanceColor) armInst.instanceColor.needsUpdate = true;
+
+      standCrowdAnim.bodyInst = bodyInst;
+      standCrowdAnim.headInst = headInst;
+      standCrowdAnim.capInst = capInst;
+      standCrowdAnim.armInst = armInst;
+      scene.add(bodyInst, headInst, capInst, armInst);
+    }
+
+    if (standCrowdAnim.flags.length) {
+      const fGeo = new THREE.PlaneGeometry(0.72, 0.44);
+      fGeo.translate(0.36, 0, 0);
+      const fMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72, metalness: 0.02, side: THREE.DoubleSide });
+      const flagInst = new THREE.InstancedMesh(fGeo, fMat, standCrowdAnim.flags.length);
+      flagInst.castShadow = false;
+      flagInst.receiveShadow = false;
+      flagInst.frustumCulled = false;
+      const tmpC = new THREE.Color();
+      for (let i = 0; i < standCrowdAnim.flags.length; i++) {
+        flagInst.setColorAt(i, tmpC.setHex(standCrowdAnim.flags[i].col));
+      }
+      if (flagInst.instanceColor) flagInst.instanceColor.needsUpdate = true;
+      standCrowdAnim.flagInst = flagInst;
+      scene.add(flagInst);
     }
   }
 
@@ -2767,6 +3031,15 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
       for (const side of [-1, 1]) {
         const mx = bPose.x + bRx * (side * 12.65);
         const mz = bPose.z + bRz * (side * 12.65);
+        if (isInJunctionCutout(mx, mz)) continue;
+        let inTun = false;
+        for (const td of tunnelDefs) {
+          if (mx >= td.minX - 6 && mx <= td.maxX + 6 && mz >= td.minZ - 6 && mz <= td.maxZ + 6) {
+            inTun = true;
+            break;
+          }
+        }
+        if (inTun) continue;
         brakePostTransforms.push({ x: mx, y: bPose.y, z: mz });
         const faceYaw = bYaw + Math.PI;
         boardSlots[distM].push({ x: mx, y: bPose.y + 2.15, z: mz, yaw: faceYaw });
@@ -2958,6 +3231,113 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     setNightMode(isNight = false) {
       if (nightApexLedInst) nightApexLedInst.visible = !!isNight;
     },
+    triggerCrowdCheer(intensity = 1.0) {
+      standCrowdAnim.cheerBoost = Math.max(standCrowdAnim.cheerBoost, THREE.MathUtils.clamp(intensity, 0.2, 1.0));
+    },
+    grandstandCenters: standCrowdAnim.stands,
+    updateCrowd(dt, playerPos, vehicle = null, sound = null, gfxPreset = 'med') {
+      const ca = standCrowdAnim;
+      if (!ca.bodyInst || !ca.spectators.length) return;
+      if (ca.cheerBoost > 0) ca.cheerBoost = Math.max(0, ca.cheerBoost - dt * 0.28);
+
+      let nearAnyStand = !playerPos;
+      let nearestStandDist = 999;
+      if (playerPos) {
+        for (let s = 0; s < ca.stands.length; s++) {
+          const st = ca.stands[s];
+          const d = Math.hypot(playerPos.x - st.x, playerPos.z - st.z);
+          if (d < nearestStandDist) nearestStandDist = d;
+          if (d <= 165) nearAnyStand = true;
+        }
+      }
+
+      if (ca._initialized && !nearAnyStand) return;
+
+      const isF1 = vehicle?.type === 'f1';
+      const spd = vehicle ? Math.abs(vehicle.speed || 0) : 0;
+      const boosting = !!(isF1 && vehicle?.isBoosting);
+      if (isF1 && nearestStandDist < 72 && (spd > 50 || boosting)) {
+        ca.cheerBoost = Math.max(ca.cheerBoost, boosting ? 0.95 : 0.72);
+        const nowMs = performance.now();
+        if (nowMs - ca.lastFlybyAtMs > 9000) {
+          ca.lastFlybyAtMs = nowMs;
+          sound?.triggerF1CrowdCheer?.(boosting ? 0.95 : 0.75, false);
+        }
+      }
+
+      ca.accum += dt;
+      const stepDt = gfxPreset === 'low' ? 0.095 : 0.055;
+      if (ca._initialized && ca.accum < stepDt) return;
+      ca.accum = 0;
+      ca._initialized = true;
+      ca.phase += stepDt;
+
+      const t = ca.phase;
+      const excite = ca.cheerBoost;
+      const stride = gfxPreset === 'low' ? 2 : 1;
+      const specs = ca.spectators;
+
+      for (let i = 0; i < specs.length; i += stride) {
+        const spc = specs[i];
+        if (playerPos) {
+          const st = ca.stands[spc.standIdx];
+          if (Math.hypot(playerPos.x - st.x, playerPos.z - st.z) > 165) continue;
+        }
+        const ph = spc.phase;
+        const bounce = excite > 0.08
+          ? Math.abs(Math.sin(t * (7.2 + excite * 3.8) + ph)) * (spc.standing ? 0.14 : 0.08) * excite
+          : Math.sin(t * 2.1 + ph) * 0.012;
+        const swayYaw = spc.yaw + Math.sin(t * 1.4 + ph) * 0.09;
+        const s = spc.scale;
+
+        dummy.position.set(spc.x, spc.y + bounce, spc.z);
+        dummy.rotation.set(excite > 0.2 ? -0.06 * excite : 0, swayYaw, 0);
+        dummy.scale.set(s, s, s);
+        dummy.updateMatrix();
+        ca.bodyInst.setMatrixAt(i, dummy.matrix);
+
+        dummy.rotation.set(Math.sin(t * 1.9 + ph) * 0.06, swayYaw + Math.sin(t * 1.2 + ph * 1.7) * 0.16, 0);
+        dummy.updateMatrix();
+        ca.headInst.setMatrixAt(i, dummy.matrix);
+        ca.capInst.setMatrixAt(i, dummy.matrix);
+
+        const armRaise = excite > 0.12
+          ? (0.75 + Math.sin(t * 9.5 + ph) * 0.45) * excite
+          : (spc.standing && ((i % 5) === 0) ? 0.35 + Math.sin(t * 2.4 + ph) * 0.15 : 0.06);
+        const rx = Math.cos(swayYaw);
+        const rz = -Math.sin(swayYaw);
+        for (let side = -1; side <= 1; side += 2) {
+          const armIdx = i * 2 + (side < 0 ? 0 : 1);
+          dummy.position.set(
+            spc.x + rx * side * 0.21 * s,
+            spc.y + 0.36 * s + bounce,
+            spc.z + rz * side * 0.21 * s
+          );
+          dummy.rotation.set(0.35 + armRaise * 0.85, swayYaw, -side * (0.28 + armRaise * 0.65));
+          dummy.scale.set(s, s, s);
+          dummy.updateMatrix();
+          ca.armInst.setMatrixAt(armIdx, dummy.matrix);
+        }
+      }
+      ca.bodyInst.instanceMatrix.needsUpdate = true;
+      ca.headInst.instanceMatrix.needsUpdate = true;
+      ca.capInst.instanceMatrix.needsUpdate = true;
+      ca.armInst.instanceMatrix.needsUpdate = true;
+
+      if (ca.flagInst && ca.flags.length) {
+        const fStride = gfxPreset === 'low' ? 2 : 1;
+        for (let i = 0; i < ca.flags.length; i += fStride) {
+          const fl = ca.flags[i];
+          const wave = Math.sin(t * (4.8 + excite * 3.5) + fl.phase) * (0.28 + excite * 0.24);
+          dummy.position.set(fl.x, fl.y, fl.z);
+          dummy.rotation.set(wave * 0.35, fl.yaw + wave, Math.sin(t * 3.2 + fl.phase) * 0.16);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          ca.flagInst.setMatrixAt(i, dummy.matrix);
+        }
+        ca.flagInst.instanceMatrix.needsUpdate = true;
+      }
+    },
     consumeChicaneHit() {
       if (!lastChicaneHit.active) return null;
       lastChicaneHit.active = false;
@@ -3074,6 +3454,8 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
             };
             const trap = lapState.lastTrapKmh || lapState.topKmh;
             hud.toast(`🏁 Lap ${lapState.lap} Finished: ${fmt(lapMs)} (${trap} km/h)${isBest ? ' ★ NEW BEST!' : ''}`, 4200);
+            standCrowdAnim.cheerBoost = 1.0;
+            soundEngine?.triggerF1CrowdCheer?.(isBest ? 1.0 : 0.85, isBest);
             if (mp?.connected) {
               mp.send({ type: 'f1_lap_finish', name: playerName || 'Driver', lap: lapState.lap, lapMs, trapKmh: trap });
             }
@@ -3116,7 +3498,19 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     },
     isOnKerbOrBreaker(x, z, y = 0) {
       let onBreaker = false;
-      if (x >= chicaneMinX && x <= chicaneMaxX && z >= chicaneMinZ && z <= chicaneMaxZ) {
+      for (let i = 0; i < speedBreakerZones.length; i++) {
+        const sb = speedBreakerZones[i];
+        if (Math.abs(y - sb.y) > 2.2) continue;
+        const dx = x - sb.x;
+        const dz = z - sb.z;
+        const along = dx * sb.tx + dz * sb.tz;
+        const lat = dx * sb.rx + dz * sb.rz;
+        if (Math.abs(along) <= sb.halfLen && Math.abs(lat) <= sb.halfW) {
+          onBreaker = true;
+          break;
+        }
+      }
+      if (!onBreaker && x >= chicaneMinX && x <= chicaneMaxX && z >= chicaneMinZ && z <= chicaneMaxZ) {
         for (let i = 0; i < chicaneObstacles.length; i++) {
           const ch = chicaneObstacles[i];
           if (Math.abs(y - ch.cy) > 2.2) continue;
@@ -3350,6 +3744,15 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
       checkSegs(eastConnGrid, eastConnSegs, 8.0, false);
       if (resolveChicaneCollisions(pos, radius, y)) hit = true;
       return hit;
+    },
+    getCrowdStats() {
+      return {
+        stands: standCrowdAnim.stands.length,
+        spectators: standCrowdAnim.spectators.length,
+        flags: standCrowdAnim.flags.length,
+        breakers: speedBreakerZones.length,
+        chicanes: chicaneObstacles.length,
+      };
     },
   };
 }

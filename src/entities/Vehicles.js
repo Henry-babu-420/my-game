@@ -2180,6 +2180,8 @@ export class Vehicle {
     this._kerbVibTimer = 0;
     this._onKerb = false;
     this._onBreaker = false;
+    this._wasOnBreaker = false;
+    this._breakerDipTimer = 0;
     this._tyreSmokeTimer = 0;
     this.autoPopActiveTimer = 0;
     this._f1PopTimer = 0;
@@ -5168,7 +5170,19 @@ export class Vehicle {
 
         const kb = map.f1Loop?.isOnKerbOrBreaker?.(this.group.position.x, this.group.position.z, this.group.position.y);
         this._onKerb = Boolean(kb?.onKerb && absSpd > 10);
-        this._onBreaker = Boolean(kb?.onBreaker && absSpd > 10);
+        this._onBreaker = Boolean(kb?.onBreaker && absSpd > 6);
+        if (this._onBreaker && !this._wasOnBreaker) {
+          this._breakerDipTimer = 0.22;
+          soundEngine?.playNoiseBurst?.(0.055, 'lowpass', 180, 0.14);
+        }
+        this._wasOnBreaker = this._onBreaker;
+        if (this._breakerDipTimer > 0) {
+          this._breakerDipTimer = Math.max(0, this._breakerDipTimer - simDt);
+          const dipU = 1.0 - this._breakerDipTimer / 0.22;
+          this.chassisVisual.position.y = -Math.sin(dipU * Math.PI) * 0.032;
+        } else if (this.chassisVisual.position.y !== 0) {
+          this.chassisVisual.position.y = 0;
+        }
         if ((this._onKerb || this._onBreaker) || absSpd > 94.0) {
           if (this._onKerb || this._onBreaker) this._kerbVibTimer = 0.09;
           if (absSpd > 69.4 && this._f1KerbSparkTimer <= 0) {
@@ -5192,6 +5206,9 @@ export class Vehicle {
       } else {
         this._onKerb = false;
         this._onBreaker = false;
+        this._wasOnBreaker = false;
+        this._breakerDipTimer = 0;
+        if (this.chassisVisual.position.y !== 0) this.chassisVisual.position.y = 0;
       }
 
       if (hitWall) {

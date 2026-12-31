@@ -3922,6 +3922,8 @@ class ChandilGame {
     this.map.update(dt, this.player.pos, this.sound, this.hud, this.particles, this.vehicles, syncedTimeSec);
     if (this.started) {
       this.f1Race?.update?.(dt);
+      this.map.f1Loop?.updateCrowd?.(dt, this.player.pos, this.player.vehicle, this.sound, this.lighting?.graphicsPreset);
+      this.sound?.updateF1CrowdSpatialAudio?.(dt, this.player.pos, this.map.f1Loop?.grandstandCenters, this.player.vehicle);
       this.map.f1Loop?.updateLapTimer?.(
         dt,
         this.player.pos,

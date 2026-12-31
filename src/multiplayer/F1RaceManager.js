@@ -948,6 +948,8 @@ export class F1RaceManager {
     if (!this._finishAudioPlayed) {
       this._finishAudioPlayed = true;
       this._playFinishChime();
+      this.game?.map?.f1Loop?.triggerCrowdCheer?.(1.0);
+      this.game?.sound?.triggerF1CrowdCheer?.(1.0, true);
     }
 
     g.hud?.showF1ResultsModal?.({
@@ -1163,6 +1165,8 @@ export class F1RaceManager {
         this.goHideAtHostMs = nowHost + 750;
         g.hud?.showF1Countdown?.('GO!', 0, true);
         g.map?.f1Loop?.setGantryLights?.(0, true);
+        g.map?.f1Loop?.triggerCrowdCheer?.(1.0);
+        g.sound?.triggerF1CrowdCheer?.(1.0, true);
         g.hud?.toast('🚦 GO! GO! GO! 2-Lap Chandil F1 Race Started!', 2200);
       } else {
         const text = lightStep <= 1 ? '3' : lightStep <= 3 ? '2' : '1';
@@ -1205,6 +1209,8 @@ export class F1RaceManager {
               me.lap += 1;
               me.nextCpIdx = 0;
               this._playBeep(784, 0.18, 'triangle', 0.22);
+              g.map?.f1Loop?.triggerCrowdCheer?.(0.9);
+              g.sound?.triggerF1CrowdCheer?.(0.9, false);
               g.hud?.toast(`🔥 FINAL LAP (${me.lap}/${this.laps})!`, 2400);
               this._sendReliable({
                 type: 'f1_race_progress',

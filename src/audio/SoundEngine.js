@@ -88,6 +88,13 @@ export class SoundEngine {
     this.activeVehicleType = null;
     this.lastSplashTime = 0;
 
+    // F1 Grandstand Stadium Crowd Ambience & Event Cheers (Procedural Web Audio — zero 404s)
+    this.f1CrowdBus = null;
+    this.f1CrowdLowFilter = null;
+    this.f1CrowdAirFilter = null;
+    this._f1CrowdAccum = 0;
+    this._f1LastCheerAtMs = 0;
+
     // Spatial Indian Express Train Engine, Bogie Rolling Rumble, Diesel Chug & PA System
     this.trainHumOsc = null;
     this.trainHarmOsc = null;
@@ -326,6 +333,47 @@ export class SoundEngine {
 
     this.f1Audio.init(this.ctx, this.limiter, this.noiseBuffer);
     this.f1Audio.setMuted(this.muted);
+
+    // --- F1 Grandstand Crowd Ambience Bed (Shared single AudioContext + noiseBuffer) ---
+    this.f1CrowdBus = this.ctx.createGain();
+    this.f1CrowdBus.gain.value = 0.0;
+    this.f1CrowdBus.connect(this.limiter);
+
+    this.f1CrowdLowFilter = this.ctx.createBiquadFilter();
+    this.f1CrowdLowFilter.type = 'bandpass';
+    this.f1CrowdLowFilter.frequency.value = 460;
+    this.f1CrowdLowFilter.Q.value = 0.72;
+
+    this.f1CrowdAirFilter = this.ctx.createBiquadFilter();
+    this.f1CrowdAirFilter.type = 'bandpass';
+    this.f1CrowdAirFilter.frequency.value = 1480;
+    this.f1CrowdAirFilter.Q.value = 0.85;
+
+    const crowdLowGain = this.ctx.createGain();
+    crowdLowGain.gain.value = 0.42;
+    const crowdAirGain = this.ctx.createGain();
+    crowdAirGain.gain.value = 0.24;
+
+    const crowdNoise = this.ctx.createBufferSource();
+    crowdNoise.buffer = this.noiseBuffer;
+    crowdNoise.loop = true;
+    crowdNoise.connect(this.f1CrowdLowFilter);
+    crowdNoise.connect(this.f1CrowdAirFilter);
+    this.f1CrowdLowFilter.connect(crowdLowGain);
+    this.f1CrowdAirFilter.connect(crowdAirGain);
+    crowdLowGain.connect(this.f1CrowdBus);
+    crowdAirGain.connect(this.f1CrowdBus);
+
+    const crowdSwellLfo = this.ctx.createOscillator();
+    crowdSwellLfo.type = 'sine';
+    crowdSwellLfo.frequency.value = 0.18;
+    const crowdSwellDepth = this.ctx.createGain();
+    crowdSwellDepth.gain.value = 0.06;
+    crowdSwellLfo.connect(crowdSwellDepth);
+    crowdSwellDepth.connect(crowdAirGain.gain);
+
+    crowdNoise.start(this.ctx.currentTime);
+    crowdSwellLfo.start(this.ctx.currentTime);
 
     // --- 1. Multi-Oscillator Saturated Engine Synth (Cars, Bikes, Plane Prop Engine) ---
     this.engSubOsc = this.ctx.createOscillator();
@@ -706,14 +754,119 @@ export class SoundEngine {
     if (this.master && this.ctx) {
       this.master.gain.setTargetAtTime(this.muted ? 0 : this.sfxVolume, this.ctx.currentTime, 0.03);
     }
+    if (this.f1CrowdBus && this.ctx && this.muted) {
+      this.f1CrowdBus.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03);
+    }
     this.f1Audio.setMuted(this.muted);
     this._syncAllMusicVolumes();
     return this.muted;
   }
 
+  updateF1CrowdSpatialAudio(dt, playerPos, standCenters, vehicle = null) {
+    if (!this.ctx || !this.f1CrowdBus) return;
+    if (this.muted) {
+      this.f1CrowdBus.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
+      return;
+    }
+    this._f1CrowdAccum += dt;
+    if (this._f1CrowdAccum < 0.098) return;
+    this._f1CrowdAccum = 0;
+
+    let minDist = 999;
+    if (playerPos && Array.isArray(standCenters)) {
+      for (let i = 0; i < standCenters.length; i++) {
+        const st = standCenters[i];
+        const d = Math.hypot(playerPos.x - st.x, playerPos.z - st.z);
+        if (d < minDist) minDist = d;
+      }
+    }
+
+    const now = this.ctx.currentTime;
+    if (minDist > 145) {
+      this.f1CrowdBus.gain.setTargetAtTime(0, now, 0.14);
+      return;
+    }
+
+    const prox = Math.max(0, Math.min(1, 1 - (minDist - 18) / 127));
+    const isF1 = vehicle?.type === 'f1';
+    const spd = vehicle ? Math.abs(vehicle.speed || 0) : 0;
+    const speedNorm = isF1 ? Math.min(1, spd / 85) : 0;
+    const boostAdd = (isF1 && vehicle?.isBoosting) ? 0.35 : 0;
+    const targetGain = (0.045 + speedNorm * 0.085 + boostAdd * 0.07) * (prox * prox);
+
+    this.f1CrowdBus.gain.setTargetAtTime(targetGain, now, 0.12);
+    if (this.f1CrowdLowFilter) {
+      this.f1CrowdLowFilter.frequency.setTargetAtTime(420 + prox * 220 + speedNorm * 180, now, 0.12);
+    }
+    if (this.f1CrowdAirFilter) {
+      this.f1CrowdAirFilter.frequency.setTargetAtTime(1320 + prox * 580 + boostAdd * 420, now, 0.12);
+    }
+  }
+
+  triggerF1CrowdCheer(intensity = 1.0, withHorn = false) {
+    if (!this.ctx || !this.noiseBuffer || this.muted || !this.limiter) return;
+    const nowMs = performance.now();
+    if (nowMs - this._f1LastCheerAtMs < 1400) return;
+    this._f1LastCheerAtMs = nowMs;
+
+    const now = this.ctx.currentTime;
+    const amp = Math.max(0.15, Math.min(1.0, intensity));
+    const dur = 1.55 + amp * 0.75;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    src.loop = true;
+
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(980, now);
+    bp.frequency.exponentialRampToValueAtTime(1850, now + 0.35);
+    bp.frequency.exponentialRampToValueAtTime(1050, now + dur);
+    bp.Q.value = 0.8;
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.16 * amp, now + 0.18);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.limiter);
+    src.start(now);
+    src.stop(now + dur + 0.05);
+
+    if (withHorn) {
+      const h1 = this.ctx.createOscillator();
+      const h2 = this.ctx.createOscillator();
+      h1.type = 'sawtooth';
+      h2.type = 'sawtooth';
+      h1.frequency.setValueAtTime(370, now);
+      h2.frequency.setValueAtTime(466, now);
+
+      const hFilter = this.ctx.createBiquadFilter();
+      hFilter.type = 'lowpass';
+      hFilter.frequency.value = 1400;
+
+      const hg = this.ctx.createGain();
+      hg.gain.setValueAtTime(0.001, now);
+      hg.gain.linearRampToValueAtTime(0.032 * amp, now + 0.04);
+      hg.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+
+      h1.connect(hFilter);
+      h2.connect(hFilter);
+      hFilter.connect(hg);
+      hg.connect(this.limiter);
+      h1.start(now);
+      h2.start(now);
+      h1.stop(now + 0.58);
+      h2.stop(now + 0.58);
+    }
+  }
+
   handleVisibilityChange(hidden) {
     if (hidden) {
       this.f1Audio.stop();
+      if (this.f1CrowdBus && this.ctx) this.f1CrowdBus.gain.setTargetAtTime(0, this.ctx.currentTime, 0.02);
       for (const a of this.djAudioTracks) {
         if (a && !a.paused) { try { a.pause(); } catch (_) {} }
       }
@@ -741,6 +894,7 @@ export class SoundEngine {
     this._pauseOtherDJTracks(-1);
     this._pauseVenueOtherTracks('wp', -1);
     this.f1Audio.stop();
+    if (this.f1CrowdBus && this.ctx) this.f1CrowdBus.gain.setValueAtTime(0, this.ctx.currentTime);
     if (this.master && this.ctx) {
       this.master.gain.setValueAtTime(0, this.ctx.currentTime);
     }
