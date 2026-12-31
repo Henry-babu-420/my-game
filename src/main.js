@@ -812,6 +812,7 @@ class ChandilGame {
       flightIdx: this.player.flightIdx,
       flightSeat: this.player.flightSeat?.seatCode || null,
       flights: this.map.airportTraffic ? this.map.airportTraffic.getDebugState() : null,
+      flightMeshDump: (idx = 0) => this.map.airportTraffic?.getFlightMeshDump?.(idx) || [],
       partnerPos: { x: Number(this.partner.pos.x.toFixed(2)), y: Number(this.partner.pos.y.toFixed(2)), z: Number(this.partner.pos.z.toFixed(2)) },
       partnerRemote: !!this.partner.remoteActive,
       partnerFollow: this.partner.followMode,

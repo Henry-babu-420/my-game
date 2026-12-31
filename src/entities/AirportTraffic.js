@@ -157,7 +157,12 @@ function buildSharedCabinTemplate(sm, seatFabricMat, wingMat, darkMetal) {
     }
   }
   mergeStaticSubtree(grp);
-  return grp.children.filter((c) => c.isMesh).map((m) => ({ geo: m.geometry, mat: m.material }));
+  return grp.children.filter((c) => c.isMesh).map((m) => {
+    m.updateMatrix();
+    const g = m.geometry.clone();
+    g.applyMatrix4(m.matrix);
+    return { geo: g, mat: m.material };
+  });
 }
 
 function buildSharedStairTemplate(wingMat, chromeMat) {
@@ -175,7 +180,12 @@ function buildSharedStairTemplate(wingMat, chromeMat) {
   railB.position.z = -0.50;
   sg.add(railF, railB);
   mergeStaticSubtree(sg);
-  return sg.children.filter((c) => c.isMesh).map((m) => ({ geo: m.geometry, mat: m.material }));
+  return sg.children.filter((c) => c.isMesh).map((m) => {
+    m.updateMatrix();
+    const g = m.geometry.clone();
+    g.applyMatrix4(m.matrix);
+    return { geo: g, mat: m.material };
+  });
 }
 
 export const FLIGHT_DWELL_SECONDS = 25; // Strict 25s boarding / turnaround halt at BOTH National Airports!
@@ -332,35 +342,29 @@ export class AirportTrafficSystem {
   }
 
   _buildSharedAirlinerGeos() {
-    const nosePts = [
-      new THREE.Vector2(0.01, 4.10),
-      new THREE.Vector2(0.24, 3.92),
-      new THREE.Vector2(0.54, 3.45),
-      new THREE.Vector2(0.88, 2.70),
-      new THREE.Vector2(1.16, 1.80),
-      new THREE.Vector2(1.36, 0.90),
-      new THREE.Vector2(1.44, 0.0),
-    ];
-    this._noseGeo = new THREE.LatheGeometry(nosePts, 32);
-    this._noseGeo.rotateX(Math.PI / 2);
-
-    const tailPts = [
-      new THREE.Vector2(1.44, 2.8),
-      new THREE.Vector2(1.26, 1.5),
-      new THREE.Vector2(0.95, 0.0),
-      new THREE.Vector2(0.56, -1.6),
-      new THREE.Vector2(0.24, -3.1),
-      new THREE.Vector2(0.16, -3.3),
-    ];
-    this._tailConeGeo = new THREE.LatheGeometry(tailPts, 32);
-    this._tailConeGeo.rotateX(Math.PI / 2);
-
+    // Single continuous watertight full-360° LatheGeometry fuselage (nose radome -> cabin -> tapered tail cone)
+    // Ordered tail-to-nose so outward normals point cleanly outward with FrontSide!
     const cabL = 14.8;
-    // Closed seamless fuselage arcs meeting flush at the curved window belts (zero gaps, zero detached strips!)
-    this._crownShellGeo = new THREE.CylinderGeometry(1.44, 1.44, cabL + 0.04, 28, 1, true, Math.PI * 0.58, Math.PI * 0.84);
-    this._crownShellGeo.rotateX(Math.PI / 2);
-    this._bellyShellGeo = new THREE.CylinderGeometry(1.44, 1.44, cabL, 28, 1, true, -Math.PI * 0.42, Math.PI * 0.84);
-    this._bellyShellGeo.rotateX(Math.PI / 2);
+    const fusePts = [
+      new THREE.Vector2(0.16, -13.48),
+      new THREE.Vector2(0.24, -13.28),
+      new THREE.Vector2(0.56, -11.78),
+      new THREE.Vector2(0.95, -10.18),
+      new THREE.Vector2(1.26, -8.68),
+      new THREE.Vector2(1.44, -7.40),
+      new THREE.Vector2(1.44, 0.0),
+      new THREE.Vector2(1.44, 7.40),
+      new THREE.Vector2(1.36, 8.25),
+      new THREE.Vector2(1.16, 9.15),
+      new THREE.Vector2(0.88, 10.05),
+      new THREE.Vector2(0.54, 10.80),
+      new THREE.Vector2(0.24, 11.27),
+      new THREE.Vector2(0.01, 11.45),
+    ];
+    this._fuselageGeo = new THREE.LatheGeometry(fusePts, 36);
+    this._fuselageGeo.rotateX(Math.PI / 2);
+    this._fuselageGeo.computeVertexNormals();
+
     const swapCylinderUV = (geo, flipU = false) => {
       const uv = geo.attributes.uv;
       for (let i = 0; i < uv.count; i++) {
@@ -371,14 +375,10 @@ export class AirportTrafficSystem {
       uv.needsUpdate = true;
       return geo;
     };
-    this._winBeltGeoR = swapCylinderUV(new THREE.CylinderGeometry(1.442, 1.442, cabL, 6, 1, true, Math.PI * 0.41, Math.PI * 0.18), false);
+    this._winBeltGeoR = swapCylinderUV(new THREE.CylinderGeometry(1.445, 1.445, cabL, 6, 1, true, Math.PI * 0.41, Math.PI * 0.18), false);
     this._winBeltGeoR.rotateX(Math.PI / 2);
-    this._winBeltGeoL = swapCylinderUV(new THREE.CylinderGeometry(1.442, 1.442, cabL, 6, 1, true, -Math.PI * 0.59, Math.PI * 0.18), true);
+    this._winBeltGeoL = swapCylinderUV(new THREE.CylinderGeometry(1.445, 1.445, cabL, 6, 1, true, -Math.PI * 0.59, Math.PI * 0.18), true);
     this._winBeltGeoL.rotateX(Math.PI / 2);
-    this._winGlassArcGeoR = new THREE.CylinderGeometry(1.425, 1.425, cabL - 0.2, 4, 1, true, Math.PI * 0.41, Math.PI * 0.18);
-    this._winGlassArcGeoR.rotateX(Math.PI / 2);
-    this._winGlassArcGeoL = new THREE.CylinderGeometry(1.425, 1.425, cabL - 0.2, 4, 1, true, -Math.PI * 0.59, Math.PI * 0.18);
-    this._winGlassArcGeoL.rotateX(Math.PI / 2);
 
     const wShape = new THREE.Shape();
     wShape.moveTo(0, 2.35);
@@ -525,14 +525,17 @@ export class AirportTrafficSystem {
           metalness: 0.16,
           roughness: 0.28,
           envMapIntensity: 1.35,
-          side: THREE.DoubleSide,
+          side: THREE.FrontSide,
         }),
         winBeltMat: new THREE.MeshStandardMaterial({
           map: getCabinWindowTex(spec.bodyHex, spec.accentHex, spec.trimHex || 0xd6a44e),
           roughness: 0.28,
           metalness: 0.14,
           alphaTest: 0.5,
-          side: THREE.DoubleSide,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+          side: THREE.FrontSide,
         }),
         accentMat: new THREE.MeshStandardMaterial({
           color: spec.accentHex,
@@ -639,23 +642,17 @@ export class AirportTrafficSystem {
     const cachedAir = AIR_GROUP_STATIC_CACHE.get(livKey);
     const cabL = 14.8;
 
-    let bellyShell, crownShell, nose, tailCone, wingR, wingL;
+    let wingR, wingL;
     if (!cachedAir) {
       const staticBuild = new THREE.Group();
-      bellyShell = new THREE.Mesh(this._bellyShellGeo, whiteMat);
-      bellyShell.position.set(0, 2.25, 0);
-      bellyShell.castShadow = true;
-      crownShell = new THREE.Mesh(this._crownShellGeo, whiteMat);
-      crownShell.position.set(0, 2.25, 0);
+      const fuselageMesh = new THREE.Mesh(this._fuselageGeo, whiteMat);
+      fuselageMesh.position.set(0, 2.25, 0);
+      fuselageMesh.castShadow = true;
       const winBeltR = new THREE.Mesh(this._winBeltGeoR, winBeltMat);
       winBeltR.position.set(0, 2.25, 0);
       const winBeltL = new THREE.Mesh(this._winBeltGeoL, winBeltMat);
       winBeltL.position.set(0, 2.25, 0);
-      const winGlassR = new THREE.Mesh(this._winGlassArcGeoR, cabinGlassMat);
-      winGlassR.position.set(0, 2.25, 0);
-      const winGlassL = new THREE.Mesh(this._winGlassArcGeoL, cabinGlassMat);
-      winGlassL.position.set(0, 2.25, 0);
-      staticBuild.add(bellyShell, crownShell, winBeltR, winBeltL, winGlassR, winGlassL);
+      staticBuild.add(fuselageMesh, winBeltR, winBeltL);
 
       for (const sx of [-1, 1]) {
         const bin = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.30, cabL - 1.6), whiteMat);
@@ -667,15 +664,13 @@ export class AirportTrafficSystem {
       cockBulkhead.position.set(0, 2.34, 7.36);
       const efisPanel = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.22, 0.08), sm.cockEfisMat);
       efisPanel.position.set(0, 2.15, 8.65);
-      nose = new THREE.Mesh(this._noseGeo, whiteMat);
-      nose.position.set(0, 2.25, 7.35);
       const cockpitGlass = new THREE.Mesh(new THREE.CylinderGeometry(1.06, 1.24, 1.12, 12, 1, false, -Math.PI * 0.42, Math.PI * 0.84), cockpitGlassMat);
       cockpitGlass.position.set(0, 2.66, 8.55);
       cockpitGlass.rotation.x = 0.34;
       const glareBrow = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.10, 0.85), darkMetal);
       glareBrow.position.set(0, 2.95, 8.35);
       glareBrow.rotation.x = 0.26;
-      staticBuild.add(cockBulkhead, efisPanel, nose, cockpitGlass, glareBrow);
+      staticBuild.add(cockBulkhead, efisPanel, cockpitGlass, glareBrow);
 
       for (const mx of [-0.54, 0, 0.54]) {
         const mul = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.95, 0.055), darkMetal);
@@ -705,8 +700,6 @@ export class AirportTrafficSystem {
         antenna.rotation.x = -0.35;
         staticBuild.add(antenna);
       }
-      tailCone = new THREE.Mesh(this._tailConeGeo, whiteMat);
-      tailCone.position.set(0, 2.25, -10.18);
       const apuNozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.55, 10), chromeMat);
       apuNozzle.rotation.x = Math.PI / 2;
       apuNozzle.position.set(0, 2.24, -13.55);
@@ -734,7 +727,7 @@ export class AirportTrafficSystem {
       const wlL = new THREE.Mesh(this._wingletGeo, tailMat);
       wlL.position.set(-11.65, 2.12, -2.95);
       wlL.rotation.z = 0.18;
-      staticBuild.add(tailCone, apuNozzle, hStabR, hStabL, vFin, rudderTrim, wingBox, wingR, wingL, wlR, wlL);
+      staticBuild.add(apuNozzle, hStabR, hStabL, vFin, rudderTrim, wingBox, wingR, wingL, wlR, wlL);
       for (const sx of [-1, 1]) {
         for (const fx of [3.2, 6.1, 8.8]) {
           const canoe = new THREE.Mesh(this._flapCanoeGeo, wingMat);
@@ -767,9 +760,12 @@ export class AirportTrafficSystem {
         staticBuild.add(ws);
       }
       mergeStaticSubtree(staticBuild);
-      const staticParts = staticBuild.children.filter((c) => c.isMesh).map((m) => ({
-        geo: m.geometry, mat: m.material, castShadow: m.castShadow, receiveShadow: m.receiveShadow,
-      }));
+      const staticParts = staticBuild.children.filter((c) => c.isMesh).map((m) => {
+        m.updateMatrix();
+        const g = m.geometry.clone();
+        g.applyMatrix4(m.matrix);
+        return { geo: g, mat: m.material, castShadow: m.castShadow, receiveShadow: m.receiveShadow };
+      });
       AIR_GROUP_STATIC_CACHE.set(livKey, staticParts);
     }
     for (const sp of AIR_GROUP_STATIC_CACHE.get(livKey)) {
@@ -1215,6 +1211,31 @@ export class AirportTrafficSystem {
     return this.flights[flightIdx] || this.flights[0];
   }
 
+  getFlightMeshDump(flightIdx = 0) {
+    const f = this.flights[flightIdx];
+    if (!f) return [];
+    f.group.updateMatrixWorld(true);
+    const inv = f.group.matrixWorld.clone().invert();
+    const rows = [];
+    f.group.traverse((o) => {
+      if (!o.isMesh || !o.geometry) return;
+      o.geometry.computeBoundingBox();
+      const bb = o.geometry.boundingBox.clone();
+      const mLocal = inv.clone().multiply(o.matrixWorld);
+      bb.applyMatrix4(mLocal);
+      rows.push({
+        name: o.name || o.geometry.type,
+        vis: o.visible,
+        side: o.material?.side,
+        minY: +bb.min.y.toFixed(3),
+        maxY: +bb.max.y.toFixed(3),
+        minZ: +bb.min.z.toFixed(3),
+        maxZ: +bb.max.z.toFixed(3),
+      });
+    });
+    return rows;
+  }
+
   getLocalInFlight(flightIdx, worldPos) {
     const f = this.flights[flightIdx];
     if (!f) return null;
@@ -1647,7 +1668,7 @@ export class AirportTrafficSystem {
         const allowSh = dSq <= 110 * 110;
         if (f._allowSh !== allowSh) {
           f._allowSh = allowSh;
-          f.group.traverse((o) => { if (o.isMesh && (o.geometry === this._bellyShellGeo || o.geometry === this._crownShellGeo || o.geometry === this._wingGeoR || o.geometry === this._wingGeoL || o.geometry === this._engPodGeo)) o.castShadow = allowSh; });
+          f.group.traverse((o) => { if (o.isMesh && (o.geometry === this._fuselageGeo || o.geometry === this._sweptWingGeoR || o.geometry === this._sweptWingGeoL || o.geometry === this._engPodGeo)) o.castShadow = allowSh; });
         }
       }
 
