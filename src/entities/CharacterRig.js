@@ -1074,6 +1074,24 @@ export class CharacterRig {
     this._lastGlbFootYaw = [0, 0];
     this._glbState = presetKey === 'jeet' ? _GLB_STATE_DEFAULTS() : null;
 
+    this.animTime = 0;
+    this.gesture = null;
+    this.gestureTimer = 0;
+    this.isSpeaking = false;
+    this.talkTime = 0;
+    this.dancePhase = Math.random() * Math.PI * 2;
+    this.danceStyle = Math.floor(Math.random() * 6);
+    this._lastAnimState = null;
+    this._pose = {
+      by: 0, bz: 0, brx: 0,
+      tx: 0, ty: 0, tz: 0,
+      hx: 0, hy: 0, hz: 0,
+      llx: 0, llz: -0.025, lkx: 0,
+      rlx: 0, rlz: 0.025, rkx: 0,
+      lax: 0, lay: 0, laz: -0.085, lex: -0.22,
+      rax: 0, ray: 0, raz: 0.085, rex: -0.22,
+    };
+
     if (presetKey === 'jeet' && typeof fetch !== 'undefined') {
       if (_jeetGltfTemplate) {
         this._attachJeetGlb(_jeetGltfTemplate);
@@ -1118,24 +1136,6 @@ export class CharacterRig {
     this.isLocalPlayer = !!isLocalPlayer;
     this.labelText = (!isLocalPlayer && labelText) ? String(labelText) : '';
     this.labelSprite = null;
-
-    this.animTime = 0;
-    this.gesture = null;
-    this.gestureTimer = 0;
-    this.isSpeaking = false;
-    this.talkTime = 0;
-    this.dancePhase = Math.random() * Math.PI * 2;
-    this.danceStyle = Math.floor(Math.random() * 6);
-    this._lastAnimState = null;
-    this._pose = {
-      by: 0, bz: 0, brx: 0,
-      tx: 0, ty: 0, tz: 0,
-      hx: 0, hy: 0, hz: 0,
-      llx: 0, llz: -0.025, lkx: 0,
-      rlx: 0, rlz: 0.025, rkx: 0,
-      lax: 0, lay: 0, laz: -0.085, lex: -0.22,
-      rax: 0, ray: 0, raz: 0.085, rex: -0.22,
-    };
   }
 
   _attachJeetGlb(tpl) {
@@ -1175,6 +1175,7 @@ export class CharacterRig {
     const b = this._glbBones;
     const gs = this._glbState;
     if (!b || !gs || !this._glbRoot || !this._glbRoot.visible) return;
+    const pose = p || this._pose;
 
     const safeDt = Math.min(0.1, Math.max(0, dt || 0));
     const t = this.talkTime || 0;
@@ -1209,20 +1210,20 @@ export class CharacterRig {
     const targetBank = (state === 'run' || state === 'walk') ? Math.max(-0.20, Math.min(0.20, -rawTurnRate * 0.036)) : 0;
     gs.turnBank = THREE.MathUtils.lerp(gs.turnBank, targetBank, turnAlpha);
 
-    let tHipsY = p.by || 0, tHipsX = 0, tHipsZ = p.bz || 0;
-    let tHipsRx = p.brx || 0, tHipsRy = 0, tHipsRz = 0;
-    let tSpineRx = this.torso ? this.torso.rotation.x : (p.tx || 0);
-    let tSpineRy = this.torso ? this.torso.rotation.y : (p.ty || 0);
-    let tSpineRz = this.torso ? this.torso.rotation.z : (p.tz || 0);
-    let tHeadRx = this.headGroup ? this.headGroup.rotation.x : (p.hx || 0);
-    let tHeadRy = this.headGroup ? this.headGroup.rotation.y : (p.hy || 0);
-    let tHeadRz = this.headGroup ? this.headGroup.rotation.z : (p.hz || 0);
+    let tHipsY = pose?.by || 0, tHipsX = 0, tHipsZ = pose?.bz || 0;
+    let tHipsRx = pose?.brx || 0, tHipsRy = 0, tHipsRz = 0;
+    let tSpineRx = this.torso ? this.torso.rotation.x : (pose?.tx || 0);
+    let tSpineRy = this.torso ? this.torso.rotation.y : (pose?.ty || 0);
+    let tSpineRz = this.torso ? this.torso.rotation.z : (pose?.tz || 0);
+    let tHeadRx = this.headGroup ? this.headGroup.rotation.x : (pose?.hx || 0);
+    let tHeadRy = this.headGroup ? this.headGroup.rotation.y : (pose?.hy || 0);
+    let tHeadRz = this.headGroup ? this.headGroup.rotation.z : (pose?.hz || 0);
     let tShL = -0.06, tShR = 0.06;
-    let tLax = p.lax || 0, tLay = p.lay || 0, tLaz = p.laz || 0, tLex = p.lex || -0.30;
-    let tRax = p.rax || 0, tRay = p.ray || 0, tRaz = p.raz || 0, tRex = p.rex || -0.30;
+    let tLax = pose?.lax || 0, tLay = pose?.lay || 0, tLaz = pose?.laz || 0, tLex = pose?.lex ?? -0.30;
+    let tRax = pose?.rax || 0, tRay = pose?.ray || 0, tRaz = pose?.raz || 0, tRex = pose?.rex ?? -0.30;
     let tCurlL = 0.30, tCurlR = 0.30;
-    let tLlx = p.llx || 0, tLly = lly || 0, tLlz = p.llz || 0, tLkx = p.lkx || 0, tLfx = 0, tLtx = 0;
-    let tRlx = p.rlx || 0, tRly = rly || 0, tRlz = p.rlz || 0, tRkx = p.rkx || 0, tRfx = 0, tRtx = 0;
+    let tLlx = pose?.llx || 0, tLly = lly || 0, tLlz = pose?.llz || 0, tLkx = pose?.lkx || 0, tLfx = 0, tLtx = 0;
+    let tRlx = pose?.rlx || 0, tRly = rly || 0, tRlz = pose?.rlz || 0, tRkx = pose?.rkx || 0, tRfx = 0, tRtx = 0;
 
     if (state === 'idle' && !this.gesture && !this.isSpeaking) {
       const breath = Math.sin(t * 1.85);
