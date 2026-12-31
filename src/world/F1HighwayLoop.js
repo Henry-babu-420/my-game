@@ -263,9 +263,9 @@ export function createSeamlessHighwayMaterialSet(isF1 = false) {
   return new THREE.MeshStandardMaterial({
     map: mapTex,
     roughnessMap: roughTex,
-    roughness: 0.94,
+    roughness: isF1 ? 0.86 : 0.94,
     metalness: 0.0,
-    envMapIntensity: 0.08,
+    envMapIntensity: isF1 ? 0.16 : 0.08,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
@@ -1716,6 +1716,7 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     active: false,
     lap: 1,
     lapStartMs: 0,
+    lastLapMs: 0,
     sectorStartMs: 0,
     sectorColors: ['none', 'none', 'none', 'none'],
     sectorIdx: 0, // 0..3 (must hit all 4 sectors S1..S4 before Start/Finish completes a valid lap)
@@ -2186,6 +2187,10 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
   const chicaneBarrierParts = [];
   const chicaneKerbParts = [];
   const tyreTransforms = [];
+  const tyreWallBlkTransforms = [];
+  const tyreWallRedTransforms = [];
+  const tyreWallWhtTransforms = [];
+  const sausageKerbTransforms = [];
   const hazardTransforms = [];
   const bollardTransforms = [];
   const brakePostTransforms = [];
@@ -2214,20 +2219,33 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     const halfDepth = 1.15;
     const bodySpan = rectMaxLat - rectMinLat; // ~11.83m
 
-    // Beveled dark-base + 7 alternating Red & White FIA Tecpro energy-absorbing cushion modules
-    const segCount = 7;
-    const segW = bodySpan / segCount;
-    for (let s = 0; s < segCount; s++) {
-      const segLat = rectMinLat + (s + 0.5) * segW;
+    // Rubber anchor base + Cylindrical FIA stacked Tyre-Barrier Wall + Tapered Tecpro wedge nose + Steel-Truss board pylons
+    pushColoredBox(chicaneBarrierParts, bodySpan + 0.10, 0.14, 2.38, 0x161b22, cq, pose.x + rx * ((rectMinLat + rectMaxLat) * 0.5), pose.y + 0.07, pose.z + rz * ((rectMinLat + rectMaxLat) * 0.5));
+    // Sculpted tapered Tecpro tip nose block at inner apex end
+    const tipConeX = pose.x + rx * (innerEdgeLat - cs.sideSign * 0.18);
+    const tipConeZ = pose.z + rz * (innerEdgeLat - cs.sideSign * 0.18);
+    pushColoredBox(chicaneBarrierParts, 0.55, 0.76, 1.56, 0x1b222c, cq, tipConeX, pose.y + 0.42, tipConeZ);
+    pushColoredBox(chicaneBarrierParts, 0.42, 0.20, 1.24, 0xdc2626, cq, tipConeX, pose.y + 0.90, tipConeZ);
+
+    const cylCols = 14;
+    const colW = (bodySpan - 0.65) / cylCols;
+    for (let s = 0; s < cylCols; s++) {
+      const segLat = rectMinLat + (s + 0.5) * (bodySpan / cylCols);
       const sx = pose.x + rx * segLat;
       const sz = pose.z + rz * segLat;
-      const col = s % 2 === 0 ? 0xdc2626 : 0xf1f5f9;
-      const topCol = s % 2 === 0 ? 0xf1f5f9 : 0xdc2626;
-      // Wide dark ballast base + chamfered cushion waist + recessed safety cap + top bumper lip
-      pushColoredBox(chicaneBarrierParts, segW + 0.02, 0.18, 2.42, 0x1e2530, cq, sx, pose.y + 0.09, sz);
-      pushColoredBox(chicaneBarrierParts, segW - 0.04, 0.58, 2.20, col, cq, sx, pose.y + 0.46, sz);
-      pushColoredBox(chicaneBarrierParts, segW + 0.01, 0.34, 2.02, col, cq, sx, pose.y + 0.90, sz);
-      pushColoredBox(chicaneBarrierParts, segW - 0.02, 0.11, 2.12, topCol, cq, sx, pose.y + 1.12, sz);
+      const altCol = s % 2 === 0;
+      for (const fzOff of [-0.48, 0.48]) {
+        const cx = sx + tx * fzOff;
+        const cz = sz + tz * fzOff;
+        tyreWallBlkTransforms.push({ x: cx, y: pose.y + 0.30, z: cz, r: Math.min(0.45, colW * 0.56) });
+        if (altCol) {
+          tyreWallRedTransforms.push({ x: cx, y: pose.y + 0.66, z: cz, r: Math.min(0.44, colW * 0.54) });
+          tyreWallWhtTransforms.push({ x: cx, y: pose.y + 1.00, z: cz, r: Math.min(0.43, colW * 0.52) });
+        } else {
+          tyreWallWhtTransforms.push({ x: cx, y: pose.y + 0.66, z: cz, r: Math.min(0.44, colW * 0.54) });
+          tyreWallRedTransforms.push({ x: cx, y: pose.y + 1.00, z: cz, r: Math.min(0.43, colW * 0.52) });
+        }
+      }
     }
 
     // Diagonal red/white painted hazard runoff apron flush on asphalt framing the chicane island
@@ -2236,9 +2254,14 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     const bz = pose.z + rz * boardLat;
     hazardTransforms.push({ x: bx, y: pose.y + 0.036, z: bz, yaw, w: bodySpan + 1.6, d: 4.1 });
 
-    // Twin slim steel pylons mounting the bidirectional directional chevron arrow board cleanly above the island
-    pushColoredBox(chicaneBarrierParts, 0.14, 1.45, 0.14, 0x334155, cq, bx + rx * -1.4, pose.y + 1.45, bz + rz * -1.4);
-    pushColoredBox(chicaneBarrierParts, 0.14, 1.45, 0.14, 0x334155, cq, bx + rx * 1.4, pose.y + 1.45, bz + rz * 1.4);
+    // Steel-truss twin A-frame pylons + cross-bracing supporting chevron board cleanly above tyre wall
+    for (const pxOff of [-1.45, 1.45]) {
+      pushColoredBox(chicaneBarrierParts, 0.11, 1.56, 0.11, 0x334155, cq, bx + rx * pxOff, pose.y + 1.48, bz + rz * pxOff);
+    }
+    const braceQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0.42));
+    pushColoredBox(chicaneBarrierParts, 0.08, 1.80, 0.08, 0x475569, braceQ, bx, pose.y + 1.50, bz);
+    const braceQ2 = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, -0.42));
+    pushColoredBox(chicaneBarrierParts, 0.08, 1.80, 0.08, 0x475569, braceQ2, bx, pose.y + 1.50, bz);
 
     // Bidirectional high-contrast chevron arrow board (NEVER mirrored: forward traffic sees open gap direction; reverse traffic sees opposite!)
     const gapIsLeftFwd = cs.sideSign < 0;
@@ -2251,7 +2274,7 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
       fwdTitle,
       fwdSub,
       bx - tx * 0.09,
-      pose.y + 2.02,
+      pose.y + 2.08,
       bz - tz * 0.09,
       4.9,
       1.18,
@@ -2275,7 +2298,7 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
       });
     }
 
-    // Sloped F1 red/white/yellow apex rumble + sausage kerbs tucked on racing edge (+0.036m, smooth slide!)
+    // Sloped F1 red/white/yellow apex rumble + chunky rounded yellow/red sausage kerbs on racing edge (smooth slide!)
     const kerbLat = tipLat - cs.sideSign * 0.45;
     for (let k = -2; k <= 2; k++) {
       const kMod = (k + 2) % 3;
@@ -2283,25 +2306,23 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
       pushColoredBox(
         chicaneKerbParts,
         0.84,
-        0.055,
+        0.045,
         1.18,
         kCol,
         cq,
         pose.x + rx * kerbLat + tx * (k * 1.20),
-        pose.y + 0.036,
+        pose.y + 0.032,
         pose.z + rz * kerbLat + tz * (k * 1.20)
       );
-      pushColoredBox(
-        chicaneKerbParts,
-        0.42,
-        0.040,
-        1.14,
-        kMod === 2 ? 0xdc2626 : 0xfacc15,
-        cq,
-        pose.x + rx * (kerbLat + cs.sideSign * 0.28) + tx * (k * 1.20),
-        pose.y + 0.072,
-        pose.z + rz * (kerbLat + cs.sideSign * 0.28) + tz * (k * 1.20)
-      );
+      if (Math.abs(k) <= 1) {
+        sausageKerbTransforms.push({
+          x: pose.x + rx * (kerbLat + cs.sideSign * 0.24) + tx * (k * 1.45),
+          y: pose.y + 0.055,
+          z: pose.z + rz * (kerbLat + cs.sideSign * 0.24) + tz * (k * 1.45),
+          yaw,
+          yellow: k === 0,
+        });
+      }
     }
 
     chicaneObstacles.push({
@@ -2402,6 +2423,60 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     blkInst.computeBoundingSphere();
     redInst.computeBoundingSphere();
     scene.add(blkInst, redInst);
+  }
+
+  // Instanced stacked cylindrical FIA tyre-wall modules across every chicane barrier + sloped sausage kerbs
+  if (tyreWallBlkTransforms.length) {
+    const blkMat = new THREE.MeshStandardMaterial({ color: 0x15181e, roughness: 0.88, metalness: 0.05 });
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.68, metalness: 0.04 });
+    const whtMat = new THREE.MeshStandardMaterial({ color: 0xe8edf3, roughness: 0.68, metalness: 0.04 });
+    const cylGeo = new THREE.CylinderGeometry(1.0, 1.0, 0.34, 12);
+
+    const buildTyreWallInst = (arr, mat) => {
+      if (!arr.length) return;
+      const inst = new THREE.InstancedMesh(cylGeo, mat, arr.length);
+      inst.castShadow = false;
+      inst.receiveShadow = true;
+      for (let i = 0; i < arr.length; i++) {
+        const t = arr[i];
+        dummy.position.set(t.x, t.y, t.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(t.r, 1, t.r);
+        dummy.updateMatrix();
+        inst.setMatrixAt(i, dummy.matrix);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      scene.add(inst);
+    };
+    buildTyreWallInst(tyreWallBlkTransforms, blkMat);
+    buildTyreWallInst(tyreWallRedTransforms, redMat);
+    buildTyreWallInst(tyreWallWhtTransforms, whtMat);
+  }
+
+  if (sausageKerbTransforms.length) {
+    const sgGeo = new THREE.CapsuleGeometry(0.11, 0.92, 4, 8);
+    sgGeo.rotateX(Math.PI / 2);
+    sgGeo.scale(1.45, 0.52, 1.0);
+    const sgMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.65, metalness: 0.04 });
+    const sgInst = new THREE.InstancedMesh(sgGeo, sgMat, sausageKerbTransforms.length);
+    sgInst.castShadow = false;
+    sgInst.receiveShadow = true;
+    const sgYellow = new THREE.Color(0xfacc15);
+    const sgRed = new THREE.Color(0xdc2626);
+    for (let i = 0; i < sausageKerbTransforms.length; i++) {
+      const s = sausageKerbTransforms[i];
+      dummy.position.set(s.x, s.y, s.z);
+      dummy.rotation.set(0, s.yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      sgInst.setMatrixAt(i, dummy.matrix);
+      sgInst.setColorAt(i, s.yellow ? sgYellow : sgRed);
+    }
+    sgInst.instanceMatrix.needsUpdate = true;
+    if (sgInst.instanceColor) sgInst.instanceColor.needsUpdate = true;
+    sgInst.computeBoundingSphere();
+    scene.add(sgInst);
   }
 
   // Visual non-blocking orange/white apex bollard cones
@@ -2529,7 +2604,137 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
       mPanelInst.computeBoundingSphere();
       mLedInst.computeBoundingSphere();
       scene.add(mPostInst, mPanelInst, mLedInst);
+
+      // Angled fluttering corner flags atop marshal posts
+      const flagGeo = new THREE.PlaneGeometry(0.62, 0.38);
+      const flagMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.65, side: THREE.FrontSide });
+      const flagInst = new THREE.InstancedMesh(flagGeo, flagMat, marshalSpots.length);
+      flagInst.castShadow = false;
+      for (let i = 0; i < marshalSpots.length; i++) {
+        const ms = marshalSpots[i];
+        dummy.position.set(ms.x + Math.sin(ms.yaw + 0.35) * 0.30, ms.y + 3.05, ms.z + Math.cos(ms.yaw + 0.35) * 0.30);
+        dummy.rotation.set(0.08, ms.yaw + 0.35, -0.06);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        flagInst.setMatrixAt(i, dummy.matrix);
+        flagInst.setColorAt(i, ms.amber ? amberCol : greenCol);
+      }
+      flagInst.instanceMatrix.needsUpdate = true;
+      if (flagInst.instanceColor) flagInst.instanceColor.needsUpdate = true;
+      flagInst.computeBoundingSphere();
+      scene.add(flagInst);
     }
+  }
+
+  // 3d. Grade-1 Covered Spectator Grandstands (3 landmarks, 1 merged structure + 1 crowd texture, castShadow=false)
+  {
+    const crowdCan = document.createElement('canvas');
+    crowdCan.width = 256;
+    crowdCan.height = 128;
+    const cctx = crowdCan.getContext('2d');
+    if (cctx) {
+      cctx.fillStyle = '#1f242d';
+      cctx.fillRect(0, 0, 256, 128);
+      const palette = ['#dc2626', '#38bdf8', '#facc15', '#f8fafc', '#f97316', '#10b981', '#cbd5e1'];
+      for (let row = 0; row < 16; row++) {
+        cctx.fillStyle = 'rgba(255,255,255,0.06)';
+        cctx.fillRect(0, row * 8, 256, 1);
+        for (let col = 0; col < 64; col++) {
+          const h = ((row * 31 + col * 17) % 13);
+          if (h > 2) {
+            cctx.fillStyle = palette[(row * 7 + col * 3) % palette.length];
+            cctx.fillRect(col * 4, row * 8 + 2, 3, 5);
+          }
+        }
+      }
+    }
+    const crowdTex = new THREE.CanvasTexture(crowdCan);
+    crowdTex.colorSpace = THREE.SRGBColorSpace;
+    crowdTex.anisotropy = 4;
+    const crowdMat = new THREE.MeshStandardMaterial({ map: crowdTex, roughness: 0.85, side: THREE.FrontSide });
+    const standStructMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.14 });
+    const gsStructParts = [];
+    const gsCrowdParts = [];
+    const standSpecs = [
+      { x: 547, z: -155, yaw: -Math.PI * 0.5, len: 56 }, // Main Start/Finish Straight East Side
+      { x: -30, z: -704, yaw: 0, len: 48 },               // North Dalma Panorama
+      { x: 220, z: 492, yaw: Math.PI, len: 46 },          // South Straight Spectators
+    ];
+    for (const sp of standSpecs) {
+      const groundH = Math.max(querySegHeight(loopSegs, sp.x, sp.z, 34), 0);
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, sp.yaw, 0));
+      const baseY = Math.max(0, groundH - 0.3);
+      const plinthH = baseY + 1.9;
+      pushColoredBox(gsStructParts, sp.len, plinthH, 9.5, 0x333c48, q, sp.x, plinthH * 0.5 - 0.4, sp.z);
+      pushColoredBox(gsStructParts, sp.len, 1.2, 5.2, 0x475569, q, sp.x, baseY + 2.4, sp.z, 0, 0, -2.0);
+      pushColoredBox(gsStructParts, sp.len + 0.8, 0.35, 11.4, 0x1e2530, q, sp.x, baseY + 6.4, sp.z, 0, 0, 0.6);
+      for (const sx of [-sp.len * 0.44, 0, sp.len * 0.44]) {
+        pushColoredBox(gsStructParts, 0.42, 6.2, 0.42, 0x334155, q, sp.x, baseY + 3.1, sp.z, sx, 0, -3.9);
+      }
+      const cg = new THREE.PlaneGeometry(sp.len - 1.2, 7.6);
+      cg.rotateX(-0.38);
+      cg.rotateY(sp.yaw);
+      const fwdX = Math.sin(sp.yaw);
+      const fwdZ = Math.cos(sp.yaw);
+      cg.translate(sp.x + fwdX * 0.35, baseY + 2.95, sp.z + fwdZ * 0.35);
+      gsCrowdParts.push(cg);
+    }
+    if (gsStructParts.length) {
+      const gm = new THREE.Mesh(mergeGeometries(gsStructParts, false), standStructMat);
+      gm.castShadow = false;
+      gm.receiveShadow = true;
+      scene.add(gm);
+      for (const g of gsStructParts) g.dispose();
+    }
+    if (gsCrowdParts.length) {
+      const cm = new THREE.Mesh(mergeGeometries(gsCrowdParts, false), crowdMat);
+      cm.castShadow = false;
+      scene.add(cm);
+      for (const g of gsCrowdParts) g.dispose();
+    }
+  }
+
+  // 3e. Pit-Wall Mesh Barrier + Overhead Steel Sponsor Trusses on Main Straights
+  {
+    const trussSpecs = [
+      { x: 520, z: 235, title: 'DRS DETECTION  •  EAST STRAIGHT', sub: 'CHANDIL GP  •  FULL THROTTLE ZONE', bg: '#0f172a' },
+      { x: -635, z: -155, title: 'APEX TYRES  •  WEST BACKSTRAIGHT', sub: 'CHANDIL F1 CIRCUIT  •  DRS ACTIVE', bg: '#18181b' },
+    ];
+    for (const ts of trussSpecs) {
+      const u = findClosestLoopU(ts.x, ts.z);
+      const p = getPoseAtU(u, 0);
+      const yaw = p.yaw;
+      const cq = Math.cos(yaw);
+      const sq = Math.sin(yaw);
+      const span = 25.0;
+      const ty = p.y + 8.4;
+      map.makeBox(0.46, 9.2, 0.46, 0x2c3440, p.x - cq * (span * 0.5), p.y + 4.6, p.z + sq * (span * 0.5), { collide: true, tag: 'gantry_pole' });
+      map.makeBox(0.46, 9.2, 0.46, 0x2c3440, p.x + cq * (span * 0.5), p.y + 4.6, p.z - sq * (span * 0.5), { collide: true, tag: 'gantry_pole' });
+      map.makeBox(span + 0.6, 0.52, 0.52, 0x262e3a, p.x, ty + 0.55, p.z, { rotY: yaw, collide: false });
+      addBackedSign(map, ts.title, ts.sub, p.x, ty, p.z, 13.5, 1.45, yaw + Math.PI, ts.bg, ts.title, ts.sub);
+    }
+
+    // Start/Finish Pit-Wall LED Status & Debris Catch-Mesh Bar along West side of Grid (x ~ 508.5)
+    const pitWallGeo = new THREE.PlaneGeometry(140, 1.15);
+    pitWallGeo.rotateY(Math.PI * 0.5);
+    const pitWallMat = new THREE.MeshStandardMaterial({
+      map: makeCatchFenceTex(),
+      alphaTest: 0.40,
+      roughness: 0.6,
+      metalness: 0.45,
+      side: THREE.DoubleSide,
+    });
+    const pitMesh = new THREE.Mesh(pitWallGeo, pitWallMat);
+    pitMesh.position.set(508.4, 7.62, -160);
+    pitMesh.castShadow = false;
+    scene.add(pitMesh);
+
+    const pitLedGeo = new THREE.BoxGeometry(0.10, 0.14, 130);
+    const pitLedMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x16a34a, emissiveIntensity: 1.15, roughness: 0.3 });
+    const pitLed = new THREE.Mesh(pitLedGeo, pitLedMat);
+    pitLed.position.set(508.52, 7.12, -160);
+    pitLed.castShadow = false;
+    scene.add(pitLed);
   }
 
   // Crisp Vertical 150 / 100 / 50m Black-on-White Braking Distance Boards (Instanced per distance -> 4 draw calls total!)
@@ -2777,6 +2982,7 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
     },
     resetSoloLapState() {
       lapState.active = false;
+      lapState.lastLapMs = 0;
       lapState.sectorsHit = 0;
       lapState.sectorIdx = 0;
       lapState.sectorStartMs = 0;
@@ -2852,6 +3058,7 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
               lapState.sectorColors[3] = 'yellow';
             }
             const lapMs = Math.round(nowMs - lapState.lapStartMs);
+            lapState.lastLapMs = lapMs;
             const validFullLap = lapMs >= MIN_VALID_LAP_MS;
             const isBest = validFullLap && (!bestLapMs || lapMs < bestLapMs);
             if (isBest) {
@@ -2899,6 +3106,7 @@ export function buildF1HighwayLoop(map, westGhatPts = null, eastGhatPts = null) 
         sector: `${Math.min(4, lapState.sectorsHit + 1)}/4`,
         sectorColors: lapState.sectorColors,
         elapsedMs,
+        lastMs: lapState.lastLapMs,
         bestMs: bestLapMs,
         deltaMs,
         topKmh: lapState.lastTrapKmh || lapState.topKmh,

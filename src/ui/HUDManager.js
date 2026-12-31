@@ -83,6 +83,9 @@ export class HUDManager {
     this.f1ChipSlip = document.getElementById('f1-chip-slip');
     this.f1ChipHarvest = document.getElementById('f1-chip-harvest');
     this.f1ChipOd = document.getElementById('f1-chip-od');
+    this.f1ThrFill = document.getElementById('f1-thr-fill');
+    this.f1BrkFill = document.getElementById('f1-brk-fill');
+    this.f1GDot = document.getElementById('f1-g-dot');
     this.vehSpeed = document.getElementById('veh-speed');
     this.vehF1Delta = document.getElementById('veh-f1-delta');
     this.vehGearBadge = document.getElementById('veh-gear-badge');
@@ -312,6 +315,9 @@ export class HUDManager {
         vc.ersPct = null;
         vc.rpmDash = null;
         vc.ersDash = null;
+        vc.thrPct = null;
+        vc.brkPct = null;
+        vc.gTransform = null;
         vc.lastF1GaugeMs = 0;
         vc.deltaShown = false;
         this.vehicleHud.classList.add('hidden');
@@ -364,8 +370,9 @@ export class HUDManager {
 
     if (isF1 && this.vehF1Cluster) {
       const f1Kmh = Math.round(Math.abs(vehicle.speed || 0) * 3.6);
-      const rpmNorm = Math.max(0, Math.min(1, vehicle.rpmNorm ?? 0.2));
-      const simRpm = Math.round((6000 + rpmNorm * 8500) / 50) * 50;
+      const isIdleN = vehicle.gear === 'N' && f1Kmh < 2 && !(vehicle.throttlePedal > 0.05);
+      const rpmNorm = isIdleN ? 0.04 : Math.max(0.04, Math.min(1, vehicle.rpmNorm ?? 0.04));
+      const simRpm = Math.round((3800 + rpmNorm * 10700) / 50) * 50;
       const shiftCue = rpmNorm >= 0.90;
       const ersPct = Math.max(0, Math.min(100, Math.round(vehicle.boostMeter ?? 100)));
       const bAct = !!(vehicle.isBoosting || vehicle.autoPopActiveTimer > 0);
@@ -373,6 +380,10 @@ export class HUDManager {
       const showDrs = !!vehicle.drsOpen;
       const showSlip = !!vehicle.slipstreaming;
       const showOd = f1Kmh >= 340 || !!vehicle.isBoosting;
+      const thrPct = Math.round(Math.max(0, Math.min(1, vehicle.throttlePedal ?? 0)) * 100);
+      const brkPct = Math.round(Math.max(0, Math.min(1, vehicle.brakePedal ?? (vehicle.audioFlags?.braking ? 1 : 0))) * 100);
+      const gxPx = Math.max(-7.5, Math.min(7.5, (vehicle.latAccel || 0) * 7.5)).toFixed(1);
+      const gyPx = Math.max(-7.5, Math.min(7.5, -(vehicle.longAccel || 0) * 0.25)).toFixed(1);
 
       const f1GearLabel = typeof vehicle.gear === 'number' ? String(vehicle.gear) : `${vehicle.gear || 'N'}`;
       if (vc.f1GearLabel !== f1GearLabel && this.f1GearVal) {
@@ -438,9 +449,25 @@ export class HUDManager {
           vc.simRpm = simRpm;
           this.f1RpmVal.textContent = `${simRpm.toLocaleString()} RPM`;
         }
-        if (this.f1ErsVal && vc.ersPct !== ersPct) {
+        if (this.f1ErsVal && (vc.ersPct !== ersPct || vc.f1ErsState !== (bAct ? 'dep' : hAct ? 'harv' : 'idle'))) {
           vc.ersPct = ersPct;
-          this.f1ErsVal.textContent = `ERS ${ersPct}%`;
+          vc.f1ErsState = bAct ? 'dep' : hAct ? 'harv' : 'idle';
+          this.f1ErsVal.textContent = bAct ? `DEPLOY ${ersPct}%` : hAct ? `HARVEST ${ersPct}%` : `ERS ${ersPct}%`;
+        }
+        if (this.f1ThrFill && vc.thrPct !== thrPct) {
+          vc.thrPct = thrPct;
+          this.f1ThrFill.style.height = `${thrPct}%`;
+        }
+        if (this.f1BrkFill && vc.brkPct !== brkPct) {
+          vc.brkPct = brkPct;
+          this.f1BrkFill.style.height = `${brkPct}%`;
+        }
+        if (this.f1GDot) {
+          const gTr = `translate(calc(-50% + ${gxPx}px), calc(-50% + ${gyPx}px))`;
+          if (vc.gTransform !== gTr) {
+            vc.gTransform = gTr;
+            this.f1GDot.style.transform = gTr;
+          }
         }
         if (this.f1ArcRpm) {
           const rpmDash = (289.03 * (1 - rpmNorm)).toFixed(1);
@@ -552,7 +579,7 @@ export class HUDManager {
     } else if (vehicle.type === 'auto') {
       hintStr = 'AUTO RICKSHAW: [WASD] Drive  •  [SPACE] Brake  •  [H] Klaxon Horn  •  [F] Exit';
     } else if (vehicle.type === 'f1') {
-      hintStr = '[WASD] Drive  •  [SHIFT / B] 500km/h Overdrive  •  [C] Chase / Wide / T-Cam  •  [SPACE] Brake  •  [F] Exit';
+      hintStr = '[WASD] Drive  •  [SHIFT / B] 500km/h Overdrive  •  [C] Chase / Wide / T-Cam / Cockpit  •  [SPACE] Brake  •  [F] Exit';
     } else {
       hintStr = '[WASD] Drive  •  [SPACE] Brake  •  [H] Horn / Siren  •  [F] Exit';
     }
@@ -1802,8 +1829,9 @@ export class HUDManager {
       const rem = (s % 60).toFixed(1).padStart(4, '0');
       return `${String(m).padStart(2, '0')}:${rem}`;
     };
-    const posPrefix = (data.pos >= 1 && data.total >= 2) ? `P${data.pos}/${data.total} • ` : '';
-    const txt = `🏎️ ${posPrefix}LAP ${data.lap} • ${fmt(data.elapsedMs)} • BEST ${fmt(data.bestMs)} • TOP ${data.topKmh || 0} km/h`;
+    const posPrefix = (data.pos >= 1 && data.total >= 2) ? `POS ${data.pos}/${data.total}` : 'POS 1/1';
+    const lastStr = data.lastMs > 0 ? ` • LAST ${fmt(data.lastMs)}` : '';
+    const txt = `🏎️ ${posPrefix} • LAP ${data.lap} • ${fmt(data.elapsedMs)}${lastStr} • BEST ${fmt(data.bestMs)} • TOP ${data.topKmh || 0} km/h`;
     const cols = Array.isArray(data.sectorColors) ? data.sectorColors : ['none', 'none', 'none', 'none'];
     const cacheKey = `${txt}|${cols.join(',')}`;
     if (fc.cacheKey !== cacheKey) {

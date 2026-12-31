@@ -4829,8 +4829,9 @@ export class Vehicle {
           }
           if (throttle > 0) this._f1ThrottleLiftTime = 0;
 
-          // Downshift rev-match blip audio when decelerating
+          // Downshift rev-match blip audio + brief exhaust backfire orange flame crackle when decelerating
           if (throttle <= 0 && typeof nextGear === 'number' && typeof prevGear === 'number' && nextGear < prevGear && this.speed > 8.0) {
+            this._f1PopTimer = Math.max(this._f1PopTimer, 0.13);
             soundEngine?.f1Audio?.triggerDownshiftBlip?.();
           }
         } else {
@@ -4973,14 +4974,14 @@ export class Vehicle {
         this._drsOpenAngle = THREE.MathUtils.lerp(this._drsOpenAngle, targetDrsRot, 1 - Math.exp(-18 * simDt));
         if (this.drsFlapPivot) this.drsFlapPivot.rotation.x = this._drsOpenAngle;
 
-        const isHardBrake = isControlled && (brake || (throttle < 0 && this.speed > 10)) && Math.abs(this.speed) > 18;
-        if (isHardBrake) {
-          const heatRate = THREE.MathUtils.clamp(Math.abs(this.speed) / 65, 0.35, 1.45);
-          this._brakeHeat = Math.min(1.0, this._brakeHeat + simDt * 2.1 * heatRate);
-        } else {
-          this._brakeHeat = Math.max(0.0, this._brakeHeat - simDt * (0.45 + Math.abs(this.speed) * 0.015));
-        }
-        if (this.f1BrakeDiscMat) this.f1BrakeDiscMat.emissiveIntensity = this._brakeHeat * 1.85;
+      const isHardBrake = isControlled && (brake || (throttle < 0 && this.speed > 10)) && Math.abs(this.speed) > 18;
+      if (isHardBrake) {
+        const heatRate = THREE.MathUtils.clamp(Math.abs(this.speed) / 65, 0.35, 1.45);
+        this._brakeHeat = Math.min(1.0, this._brakeHeat + simDt * 2.1 * heatRate);
+      } else {
+        this._brakeHeat = Math.max(0.0, this._brakeHeat - simDt * (0.45 + Math.abs(this.speed) * 0.015));
+      }
+      if (this.f1BrakeDiscMat) this.f1BrakeDiscMat.emissiveIntensity = this._brakeHeat * 2.65;
 
         // Restrained taut F1-only chassis load transfer: squat on launch/boost, crisp nose-dive under hard braking, subtle aero compression
         // Disabled at crawl speed (< 1.5 m/s) so parked/reversing at 2 km/h sits 100% flush with road normal
@@ -5017,8 +5018,23 @@ export class Vehicle {
       const gNum = typeof this.gear === 'number' ? this.gear : 1;
       const gLow = gNum > 1 ? gears[gNum - 2] * (this.type === 'f1' ? 0.72 : 0.62) : 0;
       const gHigh = gears[gNum - 1] || specs.maxFwd;
-      this.rpmNorm = THREE.MathUtils.clamp(0.18 + ((absSpd - gLow) / Math.max(1.5, gHigh - gLow)) * 0.79, 0.18, 0.98);
+      if (this.type === 'f1' && this.gear === 'N') {
+        this.rpmNorm = isControlled && throttle > 0 ? 0.34 : 0.04;
+      } else {
+        this.rpmNorm = THREE.MathUtils.clamp(0.08 + ((absSpd - gLow) / Math.max(1.5, gHigh - gLow)) * 0.90, 0.06, 0.99);
+      }
       this.throttlePedal = isControlled && throttle > 0 ? 1.0 : 0.0;
+      this.brakePedal = isControlled && (brake || (throttle < 0 && this.speed > 2.5)) ? 1.0 : 0.0;
+      this.latAccel = THREE.MathUtils.clamp((isControlled ? steer : 0) * Math.min(1, absSpd / 42), -1, 1);
+      if (this.type === 'f1' && isControlled && this._wheelLcdState) {
+        this._wheelLcdState.draw(
+          Math.round(absSpd * 3.6),
+          this.gear || 'N',
+          this.rpmNorm,
+          Math.round(this.boostMeter ?? 100),
+          !!this.drsOpen
+        );
+      }
       this.audioFlags.speedAbs = absSpd;
       this.audioFlags.rpmNorm = this.rpmNorm;
       this.audioFlags.slipRatio = f1SlipRatio;
@@ -5031,6 +5047,7 @@ export class Vehicle {
       this.audioFlags.steer = isControlled ? steer : 0;
       this.audioFlags.onKerb = !!this._onKerb;
       this.audioFlags.onBreaker = !!this._onBreaker;
+      this.audioFlags.inTunnel = Boolean(isControlled && this.type === 'f1' && map.f1Loop?.isInsideTunnel?.(this.group.position.x, this.group.position.z));
       this.audioFlags.offTrack = Boolean(isControlled && this.type === 'f1' && absSpd > 8 && map.isOnDrivableSurface && !map.isOnDrivableSurface(this.group.position.x, this.group.position.z));
       this.audioFlags.airBrake = this.type === 'truck' && this.audioFlags.braking && absSpd < 3.5;
 

@@ -1112,16 +1112,26 @@ input[type="text"], input[type="password"] {
 }
 
 .vehicle-hud.f1-mode {
-  width: 248px;
-  padding: 9px 12px 10px;
-  border-radius: 14px;
-  border-color: rgba(56, 189, 248, 0.36);
-  background: radial-gradient(circle at 50% 78%, rgba(14, 22, 38, 0.94), rgba(7, 10, 17, 0.92));
+  width: 286px;
+  padding: 10px 13px 12px;
+  border-radius: 0;
+  border: none;
+  border-left: 2.5px solid rgba(239, 68, 68, 0.72);
+  border-bottom: 1.5px solid rgba(56, 189, 248, 0.34);
+  clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+  background:
+    repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.018) 0 4px, rgba(0, 0, 0, 0.04) 4px 8px),
+    radial-gradient(circle at 50% 68%, rgba(16, 24, 38, 0.90), rgba(7, 10, 16, 0.88));
   text-align: center;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.62);
 }
 
 .vehicle-hud.f1-mode .veh-name {
   text-align: center;
+  font-size: 10px;
+  letter-spacing: 1.3px;
+  color: #e2e8f0;
+  opacity: 0.88;
   margin-bottom: 3px;
 }
 
@@ -1129,7 +1139,7 @@ input[type="text"], input[type="password"] {
   display: flex;
   flex-direction: column;
   align-items: center;
-  margin-bottom: 6px;
+  margin-bottom: 7px;
 }
 
 .f1-od-chips {
@@ -1137,13 +1147,107 @@ input[type="text"], input[type="password"] {
   flex-wrap: wrap;
   justify-content: center;
   gap: 4px;
-  margin-bottom: 3px;
+  margin-bottom: 4px;
+}
+
+.f1-telemetry-deck {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 22px 1fr 30px;
+  align-items: end;
+  gap: 4px;
+}
+
+.f1-pedal-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding-bottom: 10px;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  color: #94a3b8;
+}
+
+.f1-pedal-track {
+  width: 7px;
+  height: 58px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+
+.f1-pedal-fill {
+  width: 100%;
+  height: 0%;
+  transition: height 0.05s linear;
+}
+
+.f1-pedal-fill.thr {
+  background: linear-gradient(180deg, #4ade80, #16a34a);
+}
+
+.f1-pedal-fill.brk {
+  background: linear-gradient(180deg, #f87171, #dc2626);
+}
+
+.f1-side-right {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.f1-g-circle {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid rgba(148, 163, 184, 0.36);
+  background: rgba(10, 15, 24, 0.85);
+}
+
+.f1-g-cross-h,
+.f1-g-cross-v {
+  position: absolute;
+  background: rgba(148, 163, 184, 0.22);
+}
+
+.f1-g-cross-h {
+  left: 2px;
+  right: 2px;
+  top: 50%;
+  height: 1px;
+}
+
+.f1-g-cross-v {
+  top: 2px;
+  bottom: 2px;
+  left: 50%;
+  width: 1px;
+}
+
+.f1-g-dot {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #38bdf8;
+  box-shadow: 0 0 6px rgba(56, 189, 248, 0.9);
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
 }
 
 .f1-arc-wrap {
   position: relative;
-  width: 224px;
-  height: 118px;
+  width: 204px;
+  height: 112px;
+  margin: 0 auto;
 }
 
 .f1-gauge-svg {
@@ -1151,6 +1255,19 @@ input[type="text"], input[type="password"] {
   height: 100%;
   display: block;
   overflow: visible;
+}
+
+.f1-gauge-foot {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 6px 2px;
+  line-height: 1.25;
+  font-family: monospace;
+  font-size: 10.5px;
+  font-weight: 800;
 }
 
 .f1-arc-rpm {

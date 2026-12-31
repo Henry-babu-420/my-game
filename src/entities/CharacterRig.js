@@ -1139,22 +1139,22 @@ export class CharacterRig {
       laz = -0.10;
       raz = 0.10;
     } else if (state === 'drive_f1') {
-      // Formula 1 monocoque cockpit posture: reclined tub pelvis, arms forward gripping butterfly wheel, legs lowered under nose
-      by = -0.45;
-      tx = -0.15;
-      llx = -1.36;
-      rlx = -1.36;
-      llz = -0.055;
-      rlz = 0.055;
-      lkx = 0.28;
-      rkx = 0.28;
-      lax = -0.88;
-      rax = -0.88;
-      laz = -0.05;
-      raz = 0.05;
-      lex = -0.44;
-      rex = -0.44;
-      hx = 0.06;
+      // Formula 1 monocoque cockpit posture: reclined low pelvis & horizontal legs hidden cleanly inside nose tub
+      by = -0.49;
+      tx = -0.22;
+      llx = -1.62;
+      rlx = -1.62;
+      llz = -0.045;
+      rlz = 0.045;
+      lkx = 0.08;
+      rkx = 0.08;
+      lax = -0.96;
+      rax = -0.96;
+      laz = -0.06;
+      raz = 0.06;
+      lex = -0.42;
+      rex = -0.42;
+      hx = 0.12;
       hy = Math.sin(t * 0.45) * 0.04;
     } else if (state === 'sit') {
       // Natural relaxed seated human posture: slight outward knee splay, soft torso lean, casual lap arms

@@ -345,9 +345,18 @@ export class F1AudioEngine {
 
   triggerDownshiftBlip() {
     if (!this.ctx || this.muted) return;
-    // Crisp ~75 ms rev-match throttle blip flare
-    this._blipTimer = 0.085;
-    this._playBurst(0.065, 'bandpass', 920, 520, 0.13, 1.6);
+    // Crisp ~85 ms rev-match throttle blip flare + turbo exhaust backfire crackle
+    this._blipTimer = 0.088;
+    const duck = this._voiceDuckScale ?? 1.0;
+    this._playBurst(0.082, 'bandpass', 940, 420, 0.17 * duck, 1.5);
+    this._playPunchTone(118, 52, 0.070, 'triangle', 0.14 * duck);
+  }
+
+  triggerDrsSnap(open = true) {
+    if (!this.ctx || this.muted) return;
+    const duck = this._voiceDuckScale ?? 1.0;
+    this._playBurst(0.042, 'highpass', open ? 2200 : 1550, open ? 3200 : 950, 0.11 * duck, 1.8);
+    this._playPunchTone(open ? 880 : 620, open ? 1240 : 380, 0.048, 'sine', 0.08 * duck);
   }
 
   triggerThrottlePop() {
@@ -462,10 +471,11 @@ export class F1AudioEngine {
       blipAdd = Math.min(0.24, this._blipTimer * 2.8);
     }
 
-    // Simulated F1 6,000 -> 14,500+ RPM (screams higher through 500 km/h Overdrive!)
+    // Simulated F1 3,800 -> 14,500+ RPM (authentic idle + tunnel acoustic resonance!)
+    const inTunnel = !!state.inTunnel;
     const effRpmNorm = Math.min(1.14, rpmBase + blipAdd + (isBoosting ? 0.08 : 0) + overdriveNorm * 0.08);
-    const simRpm = 6000 + effRpmNorm * 8500; // 6,000 -> 14,500+ RPM
-    const f0 = 72 + (simRpm - 6000) * 0.0175;
+    const simRpm = 3800 + effRpmNorm * 10700; // 3,800 -> 14,500+ RPM
+    const f0 = 62 + (simRpm - 3800) * 0.0165;
     const load = 0.60 + throttle * 0.40 + (isBoosting ? 0.18 : 0) + overdriveNorm * 0.15 + (blipAdd > 0 ? 0.22 : 0);
 
     this.subOsc.frequency.setTargetAtTime(f0, now, 0.022);
@@ -474,11 +484,12 @@ export class F1AudioEngine {
     this.overtoneOsc.frequency.setTargetAtTime(f0 * 4.02, now, 0.022);
     this.intakeOsc.frequency.setTargetAtTime(f0 * 1.5, now, 0.024);
 
-    this.dryLP.frequency.setTargetAtTime(680 + effRpmNorm * 1750 * load, now, 0.025);
+    const tunCutoff = inTunnel ? 420 : 0;
+    this.dryLP.frequency.setTargetAtTime(680 + effRpmNorm * 1750 * load + tunCutoff, now, 0.025);
     this.formantLow.frequency.setTargetAtTime(420 + effRpmNorm * 760, now, 0.025);
-    this.formantHigh.frequency.setTargetAtTime(1240 + effRpmNorm * 2750 + (isBoosting ? 460 : 0) + overdriveNorm * 450, now, 0.025);
+    this.formantHigh.frequency.setTargetAtTime(1240 + effRpmNorm * 2750 + (isBoosting ? 460 : 0) + overdriveNorm * 450 + tunCutoff * 0.7, now, 0.025);
 
-    const engLevel = (0.17 + effRpmNorm * 0.24) * Math.min(1.36, load) * duck;
+    const engLevel = (0.17 + effRpmNorm * 0.24) * Math.min(1.36, load) * (inTunnel ? 1.24 : 1.0) * duck;
     this.engGain.gain.setTargetAtTime(engLevel, now, 0.028);
 
     // MGU-K / ERS + Afterburner Turbine Whine + Braking Harvest Pitch Modulation
