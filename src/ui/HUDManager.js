@@ -579,7 +579,7 @@ export class HUDManager {
     } else if (vehicle.type === 'auto') {
       hintStr = 'AUTO RICKSHAW: [WASD] Drive  •  [SPACE] Brake  •  [H] Klaxon Horn  •  [F] Exit';
     } else if (vehicle.type === 'f1') {
-      hintStr = '[WASD] Drive  •  [SHIFT / B] 500km/h Overdrive  •  [C] Chase / Wide / T-Cam  •  [SPACE] Brake  •  [F] Exit';
+      hintStr = '[WASD] Drive  •  [SHIFT + E] 500km/h Overdrive  •  [C] Chase / Wide / T-Cam  •  [SPACE] Brake  •  [F] Exit';
     } else {
       hintStr = '[WASD] Drive  •  [SPACE] Brake  •  [H] Horn / Siren  •  [F] Exit';
     }

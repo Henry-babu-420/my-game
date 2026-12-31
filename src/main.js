@@ -305,6 +305,9 @@ class ChandilGame {
     this._onBeforeUnload = () => {
       this.voice?.destroy?.();
       this.f1Race?.resetToIdle?.({ silent: true });
+      this.player?.rig?.dispose?.();
+      this.partner?.rig?.dispose?.();
+      this.npcs?.dispose?.();
       // Host closing tab disbands the room; non-host refresh preserves slot for 25s ROOM_REJOIN
       this.mp.destroy({ sendLeave: this.playMode === 'host' });
       this.sound.cleanup();
@@ -434,17 +437,22 @@ class ChandilGame {
     const updateLobbyValidation = () => {
       if (!statusEl) return;
       if (this.playMode === 'solo') {
-        statusEl.textContent = 'Solo + AI Partner mode selected — no room setup required.';
+        statusEl.style.color = '#34d399';
+        statusEl.textContent = 'Solo + AI Partner mode ready — click ENTER CHANDIL anytime.';
         return;
       }
       const res = this.mp.validateCredentials(roomInp?.value, pinInp?.value);
-      statusEl.textContent = res.ok
-        ? (this.playMode === 'host'
+      if (res.ok) {
+        statusEl.style.color = '#34d399';
+        statusEl.textContent = this.playMode === 'host'
           ? (this.roomMode === 'squad'
             ? `Ready to host Squad (${this.maxPlayers}P) "${res.roomCode}"! Share Code + PIN.`
             : `Ready to host room "${res.roomCode}"! Share Code + PIN with partner.`)
-          : `Ready to join "${res.roomCode}"!`)
-        : res.error;
+          : `Ready to join "${res.roomCode}"!`;
+      } else {
+        statusEl.style.color = '#f87171';
+        statusEl.textContent = res.error;
+      }
     };
     if (roomInp) roomInp.addEventListener('input', updateLobbyValidation);
     if (pinInp) pinInp.addEventListener('input', updateLobbyValidation);
@@ -499,6 +507,7 @@ class ChandilGame {
     if (launchBtn) {
       launchBtn.onclick = () => {
         try {
+          this._launchFailed = false;
           if (this.playMode !== 'solo') {
             const res = this.mp.validateCredentials(roomInp?.value, pinInp?.value);
             if (!res.ok) {
@@ -509,10 +518,11 @@ class ChandilGame {
               return;
             }
           }
-          if (statusEl) statusEl.style.color = '';
+          if (statusEl) statusEl.style.color = '#34d399';
           this.startGame();
         } catch (err) {
-          console.error('[Chandil] Launch failed:', err);
+          this._launchFailed = true;
+          console.error('[Chandil] Launch failed:', err, err?.stack || '');
           if (statusEl) {
             statusEl.style.color = '#f87171';
             statusEl.textContent = `Failed to start game: ${err?.message || err}`;
@@ -789,6 +799,8 @@ class ChandilGame {
       },
       trees: this.map.environmentProps?.treeCount ?? 0,
       rocks: this.map.environmentProps?.rockCount ?? 0,
+      mixamo: this.npcs?.getMixamoDebugState?.() || null,
+      playAnimation: (name, fade = 0.22) => this.npcs?.playAnimation?.(name, fade),
       pos: { x: Number(this.player.pos.x.toFixed(2)), y: Number(this.player.pos.y.toFixed(2)), z: Number(this.player.pos.z.toFixed(2)) },
       cam: { x: Number(this.camera.position.x.toFixed(2)), y: Number(this.camera.position.y.toFixed(2)), z: Number(this.camera.position.z.toFixed(2)) },
       ceilY: this.map.getOverheadCeilingY?.(this.player.pos.x, this.player.pos.y, this.player.pos.z) ?? null,
@@ -1106,8 +1118,8 @@ class ChandilGame {
       (status, text) => {
         if (!this.started) {
           const lobbySt = document.getElementById('lobby-status');
-          if (lobbySt) {
-            lobbySt.style.color = status === 'error' ? '#f87171' : '';
+          if (lobbySt && (!this._launchFailed || status === 'error')) {
+            lobbySt.style.color = status === 'error' ? '#f87171' : '#34d399';
             lobbySt.textContent = text;
           }
         }
@@ -1264,6 +1276,7 @@ class ChandilGame {
   _removeRemotePlayer(peerId) {
     const rp = this.remotePlayers.get(peerId);
     if (!rp) return;
+    rp.rig?.dispose?.();
     if (rp.rig?.group) this.scene.remove(rp.rig.group);
     if (rp.vehicleIdx >= 0 && this.vehicles[rp.vehicleIdx]) {
       const v = this.vehicles[rp.vehicleIdx];
@@ -1748,7 +1761,10 @@ class ChandilGame {
 
   handleActionKey(code) {
     if (code === 'KeyF') this.toggleVehicle();
-    else if (code === 'KeyE') this.handleInteract();
+    else if (code === 'KeyE') {
+      if (this.player.vehicle?.type === 'f1') return;
+      this.handleInteract();
+    }
     else if (code === 'KeyV' && this.player.amusementRideState) {
       const order = ['chase', 'pov', 'free360'];
       const cur = order.includes(this.player.amusementCamMode) ? this.player.amusementCamMode : 'chase';
@@ -1840,9 +1856,9 @@ class ChandilGame {
 
   applyGraphicsPreset(preset, persist = true, showToast = false) {
     const p = this.lighting.setGraphicsPreset(preset);
-    const budgets = { low: 50, med: 100, high: 150 };
+    const budgets = { low: 35, med: 100, high: 150 };
     this.particles?.setBudget?.(budgets[p] || 100);
-    this._baseCamFar = p === 'low' ? 520 : p === 'high' ? 1450 : 980;
+    this._baseCamFar = p === 'low' ? 420 : p === 'high' ? 1450 : 980;
     if (this.camera && this.camera.far !== this._baseCamFar) {
       this.camera.far = this._baseCamFar;
       this.camera.updateProjectionMatrix();

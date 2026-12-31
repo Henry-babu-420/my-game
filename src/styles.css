@@ -62,19 +62,22 @@ html, body {
   position: relative;
   width: 100%;
   max-width: 920px;
-  max-height: 94vh;
-  overflow-y: auto;
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   background: rgba(16, 19, 23, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 6px;
-  padding: 18px 26px;
+  padding: 16px 24px;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
 }
 
 .lobby-header {
+  flex-shrink: 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  padding-bottom: 10px;
-  margin-bottom: 12px;
+  padding-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .badge-tag {
@@ -83,11 +86,11 @@ html, body {
   letter-spacing: 1.4px;
   font-weight: 700;
   color: #d6a44e;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 
 .lobby-header h1 {
-  font-size: 30px;
+  font-size: 28px;
   font-weight: 800;
   letter-spacing: 1.2px;
   color: #f4f6f8;
@@ -96,13 +99,36 @@ html, body {
 .subtitle {
   font-size: 13px;
   color: #a4adb6;
-  margin-top: 4px;
+  margin-top: 3px;
 }
 
 .lobby-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
   display: grid;
   grid-template-columns: 1.05fr 0.95fr;
-  gap: 22px;
+  gap: 18px;
+}
+
+@media (max-height: 760px) {
+  .lobby-overlay {
+    padding: 10px 16px;
+  }
+  .lobby-card {
+    max-height: 96vh;
+    padding: 12px 20px;
+  }
+  .lobby-header h1 {
+    font-size: 24px;
+  }
+  .char-btn {
+    padding: 9px 10px;
+  }
+  .lobby-grid {
+    gap: 14px;
+  }
 }
 
 @media (max-width: 780px) {
@@ -297,7 +323,10 @@ input[type="text"], input[type="password"] {
 }
 
 .lobby-actions {
-  margin-top: 18px;
+  flex-shrink: 0;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
   display: flex;
   justify-content: flex-end;
 }

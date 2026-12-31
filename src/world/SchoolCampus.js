@@ -127,14 +127,14 @@ function getSchoolHumanGeos() {
   // Shirt with tailored fitted sleeves on both shoulders so uniforms frame shoulders cleanly
   const makeTorsoParts = (includeBothForearms) => {
     const p = [
-      { geo: new THREE.LatheGeometry(torsoPts, 5), sx: 1.04, sz: 0.72 },
-      { geo: new THREE.CapsuleGeometry(0.039, 0.12, 1, 4), x: -0.152, y: 0.13, rz: -0.08 },
-      { geo: new THREE.CapsuleGeometry(0.039, 0.12, 1, 4), x: 0.152, y: 0.13, rz: 0.08 },
+      { geo: new THREE.LatheGeometry(torsoPts, 4), sx: 1.04, sz: 0.72 },
+      { geo: new THREE.CapsuleGeometry(0.039, 0.12, 1, 3), x: -0.152, y: 0.13, rz: -0.08 },
+      { geo: new THREE.CapsuleGeometry(0.039, 0.12, 1, 3), x: 0.152, y: 0.13, rz: 0.08 },
     ];
     if (includeBothForearms) {
       p.push(
-        { geo: new THREE.CapsuleGeometry(0.030, 0.16, 1, 4), x: -0.164, y: -0.03, rz: -0.04 },
-        { geo: new THREE.CapsuleGeometry(0.030, 0.16, 1, 4), x: 0.164, y: -0.03, rz: 0.04 }
+        { geo: new THREE.CapsuleGeometry(0.030, 0.16, 1, 3), x: -0.164, y: -0.03, rz: -0.04 },
+        { geo: new THREE.CapsuleGeometry(0.030, 0.16, 1, 3), x: 0.164, y: -0.03, rz: 0.04 }
       );
     }
     return p;
@@ -144,11 +144,11 @@ function getSchoolHumanGeos() {
   const assemblyShirtGeo = mergeParts(makeTorsoParts(false), false);
 
   const seatedPantGeo = mergeParts([
-    { geo: new THREE.CylinderGeometry(0.125, 0.135, 0.10, 5), sx: 1.06, sz: 0.76, y: -0.01 },
-    { geo: new THREE.CapsuleGeometry(0.056, 0.23, 1, 4), rx: Math.PI / 2, x: -0.085, y: -0.02, z: 0.10 },
-    { geo: new THREE.CapsuleGeometry(0.056, 0.23, 1, 4), rx: Math.PI / 2, x: 0.085, y: -0.02, z: 0.10 },
-    { geo: new THREE.CapsuleGeometry(0.044, 0.22, 1, 4), x: -0.085, y: -0.17, z: 0.21 },
-    { geo: new THREE.CapsuleGeometry(0.044, 0.22, 1, 4), x: 0.085, y: -0.17, z: 0.21 },
+    { geo: new THREE.CylinderGeometry(0.125, 0.135, 0.10, 4), sx: 1.06, sz: 0.76, y: -0.01 },
+    { geo: new THREE.CapsuleGeometry(0.056, 0.23, 1, 3), rx: Math.PI / 2, x: -0.085, y: -0.02, z: 0.10 },
+    { geo: new THREE.CapsuleGeometry(0.056, 0.23, 1, 3), rx: Math.PI / 2, x: 0.085, y: -0.02, z: 0.10 },
+    { geo: new THREE.CapsuleGeometry(0.044, 0.22, 1, 3), x: -0.085, y: -0.17, z: 0.21 },
+    { geo: new THREE.CapsuleGeometry(0.044, 0.22, 1, 3), x: 0.085, y: -0.17, z: 0.21 },
   ], false);
 
   const thighPts = [
@@ -160,16 +160,16 @@ function getSchoolHumanGeos() {
     new THREE.Vector2(0.0, 0.34),
   ];
   const standingLegGeo = mergeParts([
-    { geo: new THREE.CylinderGeometry(0.122, 0.128, 0.11, 5), sx: 1.04, sz: 0.75, y: 0.31, col: [1, 1, 1] },
-    { geo: new THREE.LatheGeometry(thighPts, 5), x: -0.085, y: 0.01, col: [1, 1, 1] },
-    { geo: new THREE.LatheGeometry(thighPts, 5), x: 0.085, y: 0.01, col: [1, 1, 1] },
-    { geo: new THREE.CapsuleGeometry(0.038, 0.09, 1, 4), rx: Math.PI / 2, x: -0.085, y: -0.34, z: 0.035, col: [0.16, 0.16, 0.19] },
-    { geo: new THREE.CapsuleGeometry(0.038, 0.09, 1, 4), rx: Math.PI / 2, x: 0.085, y: -0.34, z: 0.035, col: [0.16, 0.16, 0.19] },
+    { geo: new THREE.CylinderGeometry(0.122, 0.128, 0.11, 4), sx: 1.04, sz: 0.75, y: 0.31, col: [1, 1, 1] },
+    { geo: new THREE.LatheGeometry(thighPts, 4), x: -0.085, y: 0.01, col: [1, 1, 1] },
+    { geo: new THREE.LatheGeometry(thighPts, 4), x: 0.085, y: 0.01, col: [1, 1, 1] },
+    { geo: new THREE.CapsuleGeometry(0.038, 0.09, 1, 3), rx: Math.PI / 2, x: -0.085, y: -0.34, z: 0.035, col: [0.16, 0.16, 0.19] },
+    { geo: new THREE.CapsuleGeometry(0.038, 0.09, 1, 3), rx: Math.PI / 2, x: 0.085, y: -0.34, z: 0.035, col: [0.16, 0.16, 0.19] },
   ], true);
 
   // Sculpted UV skin head + ears + nose bridge + integrated neck (lean triangle budget for instanced crowds)
   const rHead = 0.098;
-  const sculptedSkull = new THREE.SphereGeometry(rHead, 10, 7);
+  const sculptedSkull = new THREE.SphereGeometry(rHead, 7, 5);
   const sPos = sculptedSkull.attributes.position;
   for (let i = 0; i < sPos.count; i++) {
     let x = sPos.getX(i) * 0.84;
@@ -194,27 +194,27 @@ function getSchoolHumanGeos() {
   }
   sculptedSkull.computeVertexNormals();
   const headGeo = mergeParts([
-    { geo: new THREE.CylinderGeometry(0.044, 0.055, 0.120, 6), y: -0.126 },
+    { geo: new THREE.CylinderGeometry(0.044, 0.055, 0.120, 5), y: -0.126 },
     { geo: sculptedSkull },
-    { geo: new THREE.SphereGeometry(0.016, 5, 4), sx: 0.34, sy: 1.10, sz: 0.70, x: -0.083, y: -0.006, z: -0.006 },
-    { geo: new THREE.SphereGeometry(0.016, 5, 4), sx: 0.34, sy: 1.10, sz: 0.70, x: 0.083, y: -0.006, z: -0.006 },
+    { geo: new THREE.SphereGeometry(0.016, 4, 3), sx: 0.34, sy: 1.10, sz: 0.70, x: -0.083, y: -0.006, z: -0.006 },
+    { geo: new THREE.SphereGeometry(0.016, 4, 3), sx: 0.34, sy: 1.10, sz: 0.70, x: 0.083, y: -0.006, z: -0.006 },
   ], false);
 
   const boyHairGeo = mergeParts([
-    { geo: new THREE.SphereGeometry(0.104, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.50), sx: 0.88, sy: 1.04, sz: 1.04, rx: -0.09, y: 0.024, z: -0.012 },
-    { geo: new THREE.SphereGeometry(0.093, 6, 4), sx: 0.87, sy: 0.88, sz: 0.88, y: 0.005, z: -0.028 },
-    { geo: new THREE.SphereGeometry(0.064, 6, 4), sx: 1.04, sy: 0.36, sz: 1.06, y: 0.089, z: 0.006 },
+    { geo: new THREE.SphereGeometry(0.104, 6, 4, 0, Math.PI * 2, 0, Math.PI * 0.50), sx: 0.88, sy: 1.04, sz: 1.04, rx: -0.09, y: 0.024, z: -0.012 },
+    { geo: new THREE.SphereGeometry(0.093, 5, 3), sx: 0.87, sy: 0.88, sz: 0.88, y: 0.005, z: -0.028 },
+    { geo: new THREE.SphereGeometry(0.064, 5, 3), sx: 1.04, sy: 0.36, sz: 1.06, y: 0.089, z: 0.006 },
   ], false);
 
   const girlHairGeo = mergeParts([
-    { geo: new THREE.SphereGeometry(0.104, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.50), sx: 0.87, sy: 1.04, sz: 1.04, rx: -0.09, y: 0.024, z: -0.012 },
-    { geo: new THREE.SphereGeometry(0.094, 6, 4), sx: 0.86, sy: 0.90, sz: 0.89, y: 0.005, z: -0.028 },
-    { geo: new THREE.SphereGeometry(0.062, 6, 4), sx: 1.03, sy: 0.34, sz: 1.02, y: 0.089, z: 0.004 },
+    { geo: new THREE.SphereGeometry(0.104, 6, 4, 0, Math.PI * 2, 0, Math.PI * 0.50), sx: 0.87, sy: 1.04, sz: 1.04, rx: -0.09, y: 0.024, z: -0.012 },
+    { geo: new THREE.SphereGeometry(0.094, 5, 3), sx: 0.86, sy: 0.90, sz: 0.89, y: 0.005, z: -0.028 },
+    { geo: new THREE.SphereGeometry(0.062, 5, 3), sx: 1.03, sy: 0.34, sz: 1.02, y: 0.089, z: 0.004 },
   ], false);
 
   const girlStrands = [];
   const mkRibbon = (w, len, cFwd, x, y, z, rx, ry) => {
-    const rg = new THREE.PlaneGeometry(w, len, 1, 5);
+    const rg = new THREE.PlaneGeometry(w, len, 1, 3);
     const rp = rg.attributes.position;
     for (let k = 0; k < rp.count; k++) {
       const vy = rp.getY(k);
@@ -237,8 +237,8 @@ function getSchoolHumanGeos() {
   const girlStrandGeo = mergeParts(girlStrands, false);
 
   const armGeo = mergeParts([
-    { geo: new THREE.CapsuleGeometry(0.029, 0.20, 1, 5), y: -0.04 },
-    { geo: new THREE.SphereGeometry(0.023, 5, 4), sx: 0.56, sy: 1.26, sz: 1.0, y: -0.185 },
+    { geo: new THREE.CapsuleGeometry(0.029, 0.20, 1, 3), y: -0.04 },
+    { geo: new THREE.SphereGeometry(0.023, 4, 3), sx: 0.56, sy: 1.26, sz: 1.0, y: -0.185 },
   ], false);
 
   SCHOOL_HUMAN_GEOS = { seatedShirtGeo, assemblyShirtGeo, seatedPantGeo, standingLegGeo, headGeo, boyHairGeo, girlHairGeo, girlStrandGeo, armGeo };
@@ -1434,8 +1434,9 @@ export class SchoolCampus {
   }
 
   updateFans(t) {
-    if (!this.fanBladesInst) return;
-    const d = new THREE.Object3D();
+    if (!this.fanBladesInst || !this.interiorGroup?.visible) return;
+    if (!this._fanDummy) this._fanDummy = new THREE.Object3D();
+    const d = this._fanDummy;
     for (let i = 0; i < this.fanCenters.length; i++) {
       const [fx, fy, fz] = this.fanCenters[i];
       const baseAngle = t * 4.8 + i * 0.6;
@@ -1451,12 +1452,12 @@ export class SchoolCampus {
 
   buildAssemblyCrowd() {
     const uniformKeys = Object.keys(UNIFORM_STYLES);
-    for (let col = 0; col < 10; col++) {
-      const isGirl = col >= 5;
-      const baseX = isGirl ? (-22.0 + (col - 5) * 2.4) : (-36.0 + col * 2.4);
+    for (let col = 0; col < 8; col++) {
+      const isGirl = col >= 4;
+      const baseX = isGirl ? (-22.0 + (col - 4) * 2.8) : (-36.0 + col * 2.8);
       const uStyle = UNIFORM_STYLES[uniformKeys[col % uniformKeys.length]];
-      for (let row = 0; row < 18; row++) {
-        const pz = 183.0 - row * 1.35;
+      for (let row = 0; row < 12; row++) {
+        const pz = 183.0 - row * 1.85;
         this.assemblyData.push({
           baseX,
           baseZ: pz,
@@ -1617,10 +1618,12 @@ export class SchoolCampus {
     }
 
     // 3. 20 Classroom Subject Teachers (Class 1-10 + Class 11-12 Sci/Arts/Com)
+    // Use lightweight procedural teacher presets instead of hero GLB/FBX rigs (~720k tris saved!)
     for (let i = 0; i < this.rooms.length; i++) {
       const r = this.rooms[i];
       const c = r.concept;
-      const rig = new CharacterRig(i % 2 === 0 ? 'jeet' : 'riya', c.teacher, false);
+      const teacherPreset = i % 2 === 0 ? 'principal' : (i % 4 === 1 ? 'badi_didi' : 'maa');
+      const rig = new CharacterRig(teacherPreset, c.teacher, false);
       rig.group.position.copy(r.teacherSpot);
       rig.group.rotation.y = r.teacherYaw;
       this.interiorGroup.add(rig.group);
@@ -1789,7 +1792,7 @@ export class SchoolCampus {
     const dzOut = playerPos ? (playerPos.z < 150 ? 150 - playerPos.z : playerPos.z > 250 ? playerPos.z - 250 : 0) : 999;
     const campusEdgeDist = Math.hypot(dxOut, dzOut);
     if (this.interiorGroup) {
-      const showInt = this._interiorVisible ? campusEdgeDist < 150 : campusEdgeDist < 138;
+      const showInt = this._interiorVisible ? campusEdgeDist < 84 : campusEdgeDist < 72;
       this._interiorVisible = showInt;
       this.interiorGroup.visible = showInt;
     }

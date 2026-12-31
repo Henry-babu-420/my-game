@@ -78,6 +78,7 @@ export class InputController {
         document.activeElement.blur();
       }
       this.keys[e.code] = true;
+      if (e.key && e.key.toLowerCase() === 'e') this.keys.KeyE = true;
       if (!this.callbacks.isStarted?.()) return;
       if (e.repeat && ['KeyF', 'KeyE', 'KeyV', 'KeyM', 'KeyR', 'KeyH', 'Tab', 'KeyG'].includes(e.code)) return;
 
@@ -86,6 +87,7 @@ export class InputController {
 
     this._listen(window, 'keyup', (e) => {
       this.keys[e.code] = false;
+      if (e.key && e.key.toLowerCase() === 'e') this.keys.KeyE = false;
     });
 
     if (this.canvas) {
@@ -198,7 +200,6 @@ export class InputController {
     }
     const spaceHeld = Boolean(this.keys.Space);
     const shiftHeld = Boolean(this.keys.ShiftLeft || this.keys.ShiftRight);
-    const bHeld = Boolean(this.keys.KeyB);
     const eHeld = Boolean(this.keys.KeyE);
     const qHeld = Boolean(this.keys.KeyQ);
     const cOrCtrl = Boolean(this.keys.KeyC || this.keys.ControlLeft);
@@ -209,7 +210,7 @@ export class InputController {
       right: Boolean(this.keys.KeyD || this.keys.ArrowRight || this.touchJoy.x > 0.25),
       brake: spaceHeld,
       sprint: shiftHeld,
-      boost: shiftHeld || bHeld,
+      boost: Boolean(shiftHeld && eHeld),
       crouch: cOrCtrl,
       up: Boolean(spaceHeld || shiftHeld || eHeld),
       down: Boolean(qHeld || cOrCtrl),

@@ -297,6 +297,11 @@ export class PlayerPhysics {
 
       g.player.rig.group.rotation.set(0, g.player.yaw, 0);
       g.player.rig?.setF1Suit?.(null);
+      if (v.type === 'f1') {
+        v.isBoosting = false;
+        v._f1WasBoosting = false;
+        v.boostIntensity = 0;
+      }
       g.sound.playDoorClunk();
       g.player.vehicle = null;
       g.player.isPassenger = false;

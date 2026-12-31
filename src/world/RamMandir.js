@@ -150,8 +150,8 @@ export function buildAyodhyaRamMandir(map) {
   };
 
   // Sculpted Nagara Geometry Helpers (Carved Fluted Pillars, Bracket Capitals, Cusped Arches, Cornices & Multi-Ratha Shikhara)
-  const buildFlutedColumnGeo = (baseR = 0.40, topR = 0.30, height = 5.2, radialSegs = 20, flutes = 10) => {
-    const geo = new THREE.CylinderGeometry(topR, baseR, height, radialSegs, 11, false);
+  const buildFlutedColumnGeo = (baseR = 0.40, topR = 0.30, height = 5.2, radialSegs = 14, flutes = 8) => {
+    const geo = new THREE.CylinderGeometry(topR, baseR, height, radialSegs, 5, false);
     const pos = geo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
       const px = pos.getX(i);
@@ -223,7 +223,7 @@ export function buildAyodhyaRamMandir(map) {
     return g;
   };
 
-  const buildNagaraShikharaMeshGeo = (baseHalf = 9.8, height = 21.2, rSegs = 16, hSegs = 16) => {
+  const buildNagaraShikharaMeshGeo = (baseHalf = 9.8, height = 21.2, rSegs = 12, hSegs = 10) => {
     const geo = new THREE.BoxGeometry(1, 1, 1, rSegs, hSegs, rSegs);
     const pos = geo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
@@ -412,7 +412,7 @@ export function buildAyodhyaRamMandir(map) {
   addStaticBox(77.6, 0.55, 1.85, MANDIR_CX, 3.35, 115.0, sandstoneDarkMat, false);
 
   // Grand Carved Singhdwar Outer Torana Gateway Arch (Pillar sides X=221.4 & 238.6, open center 15.2m!)
-  const singhdwarShaftGeo = buildFlutedColumnGeo(0.88, 0.72, 5.7, 24, 16);
+  const singhdwarShaftGeo = buildFlutedColumnGeo(0.88, 0.72, 5.7, 16, 10);
   const singhdwarCapGeo = buildBracketCapitalGeo(1.45);
   for (const sx of [-1, 1]) {
     const px = MANDIR_CX + sx * 8.6;
@@ -491,7 +491,7 @@ export function buildAyodhyaRamMandir(map) {
   buildBeggarStation(SURAJ_2_POS);
 
   // Four Ornate Nagara Corner Shrines inside Parkota (Surya, Bhagwati, Ganesh, Shiv)
-  const miniShikGeo = buildNagaraShikharaMeshGeo(2.05, 4.1, 16, 12);
+  const miniShikGeo = buildNagaraShikharaMeshGeo(2.05, 4.1, 10, 8);
   const miniAmalGeo = buildAmalakaDiscGeo(0.62, 0.30, 14);
   const addMiniShrine = (sx, sz) => {
     addGroundAO(sx, 0.04, sz, 6.2, 6.2);
@@ -597,7 +597,7 @@ export function buildAyodhyaRamMandir(map) {
 
   // Sculpted Ceremonial Sandstone Elephants (Gaja) & Roaring Lions (Simha) guarding Stairs
   const buildGuardianElephant = (ex, ez) => {
-    addStaticBox(1.85, 1.05, 2.2, ex, 0.52, ez, sandstoneDarkMat, true, { castShadow: true });
+    addStaticBox(1.85, 1.05, 2.2, ex, 0.52, ez, sandstoneDarkMat, true, { castShadow: false });
     const g = new THREE.Group();
     g.position.set(ex, 1.05, ez);
     g.rotation.y = Math.PI; // Facing North (-Z) to welcome visitors
@@ -642,7 +642,7 @@ export function buildAyodhyaRamMandir(map) {
   };
 
   const buildGuardianLion = (lx, lz) => {
-    addStaticBox(1.65, 1.45, 2.0, lx, 0.72, lz, sandstoneDarkMat, true, { castShadow: true });
+    addStaticBox(1.65, 1.45, 2.0, lx, 0.72, lz, sandstoneDarkMat, true, { castShadow: false });
     const g = new THREE.Group();
     g.position.set(lx, 1.45, lz);
     g.rotation.y = Math.PI;
@@ -666,7 +666,7 @@ export function buildAyodhyaRamMandir(map) {
 
   for (const sx of [-1, 1]) {
     const bx = MANDIR_CX + sx * 6.6;
-    addStaticBox(1.5, 1.7, 9.2, bx, 0.85, 33.5, sandstoneDarkMat, true, { castShadow: true });
+    addStaticBox(1.5, 1.7, 9.2, bx, 0.85, 33.5, sandstoneDarkMat, true, { castShadow: false });
     buildGuardianElephant(bx, 27.6);
     buildGuardianLion(bx, 31.4);
   }
@@ -731,7 +731,7 @@ export function buildAyodhyaRamMandir(map) {
   const count = pillarCoords.length;
   const plinthInst = new THREE.InstancedMesh(buildSteppedKumbhaPlinthGeo(), sandstoneDarkMat, count);
   const kumbhaInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.47, 0.38, 0.58, 12), sandstoneLightMat, count);
-  const shaftInst = new THREE.InstancedMesh(buildFlutedColumnGeo(0.39, 0.30, 5.2, 20, 10), sandstoneMat, count);
+  const shaftInst = new THREE.InstancedMesh(buildFlutedColumnGeo(0.39, 0.30, 5.2, 14, 8), sandstoneMat, count);
   const collarInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.46, 0.33, 0.46, 12), sandstoneDarkMat, count);
   const capInst = new THREE.InstancedMesh(buildBracketCapitalGeo(1.0), sandstoneLightMat, count);
   shaftInst.castShadow = false;
@@ -922,7 +922,7 @@ export function buildAyodhyaRamMandir(map) {
       tierDome.scale.set(1.0, 1.0, d / Math.max(w, 0.1));
       tierDome.rotation.y = Math.PI / 12;
       tierDome.position.set(rx, ty, rz);
-      tierDome.castShadow = t === 0;
+      tierDome.castShadow = false;
       tierDome.receiveShadow = true;
       const kapotaRim = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.51, w * 0.58, 0.16, 12), sandstoneLightMat);
       kapotaRim.scale.set(1.0, 1.0, d / Math.max(w, 0.1));
@@ -958,7 +958,7 @@ export function buildAyodhyaRamMandir(map) {
   const shikharaZ = 89.2;
   const shikBaseY = JAGATI_Y + 7.75;
   const shikHeight = 20.6;
-  const mainShikharaGeo = buildNagaraShikharaMeshGeo(9.85, shikHeight, 16, 16);
+  const mainShikharaGeo = buildNagaraShikharaMeshGeo(9.85, shikHeight, 12, 10);
   const mainShikharaMesh = new THREE.Mesh(mainShikharaGeo, sandstoneMat);
   mainShikharaMesh.position.set(shikharaX, shikBaseY + shikHeight * 0.5, shikharaZ);
   mainShikharaMesh.castShadow = false;
@@ -1255,6 +1255,7 @@ export function buildAyodhyaRamMandir(map) {
   });
 
   let chimeTimer = 14.0;
+  let animAccum = 0;
   let wasNearMandir = false;
   const mandirExclude = new Set([...diyaFlames, flagMesh, petalInst, ...bells.map((b) => b.pivot)].filter(Boolean));
   bakePlainColorMaterials(mandirRoot, mandirExclude);
@@ -1320,19 +1321,24 @@ export function buildAyodhyaRamMandir(map) {
       if (mandirRoot.visible !== inRange) mandirRoot.visible = inRange;
 
       const t = inRange ? performance.now() * 0.001 : 0;
+      animAccum += dt;
+      const runAnimStep = animAccum >= 0.045;
+      if (runAnimStep) animAccum = 0;
       if (inRange) {
-        const posAttr = flagGeo.attributes.position;
-        for (let i = 0; i < posAttr.count; i++) {
-          const fx = posAttr.getX(i);
-          const u = THREE.MathUtils.clamp((fx + 2.05) / 4.1, 0, 1);
-          posAttr.setZ(i, Math.sin(t * 4.8 - u * 5.4) * 0.28 * u);
-        }
-        posAttr.needsUpdate = true;
+        if (runAnimStep) {
+          const posAttr = flagGeo.attributes.position;
+          for (let i = 0; i < posAttr.count; i++) {
+            const fx = posAttr.getX(i);
+            const u = THREE.MathUtils.clamp((fx + 2.05) / 4.1, 0, 1);
+            posAttr.setZ(i, Math.sin(t * 4.8 - u * 5.4) * 0.28 * u);
+          }
+          posAttr.needsUpdate = true;
 
-        for (let i = 0; i < diyaFlames.length; i++) {
-          diyaFlames[i].scale.setScalar(0.86 + Math.sin(t * 11.5 + i * 2.1) * 0.16);
+          for (let i = 0; i < diyaFlames.length; i++) {
+            diyaFlames[i].scale.setScalar(0.86 + Math.sin(t * 11.5 + i * 2.1) * 0.16);
+          }
+          sanctumLight.intensity = 5.1 + Math.sin(t * 8.2) * 0.35;
         }
-        sanctumLight.intensity = 5.1 + Math.sin(t * 8.2) * 0.35;
 
         for (let i = 0; i < bells.length; i++) {
           const b = bells[i];
@@ -1344,7 +1350,7 @@ export function buildAyodhyaRamMandir(map) {
         }
       }
 
-      if (!playerPos || Math.hypot(playerPos.x - MANDIR_CX, playerPos.z - MANDIR_CZ) < 95) {
+      if (runAnimStep && (!playerPos || Math.hypot(playerPos.x - MANDIR_CX, playerPos.z - MANDIR_CZ) < 95)) {
         for (let i = 0; i < petalCount; i++) {
           const pd = petalData[i];
           pd.y -= pd.spd * dt;

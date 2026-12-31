@@ -645,6 +645,8 @@ export function buildVIPDJClub(map) {
       side: THREE.DoubleSide,
     });
     const inst = new THREE.InstancedMesh(fxQuadGeo, mat, count);
+    inst.castShadow = false;
+    inst.receiveShadow = false;
     inst.userData.noSSAO = true;
     inst.boundingSphere = clubIntBounds;
     inst.frustumCulled = true;
@@ -661,10 +663,10 @@ export function buildVIPDJClub(map) {
     fxRoot.add(inst);
     return inst;
   };
-  const flameInst = makeFxInst(flameTex, pyroNozzles.length * 8, 0.92);
-  const cryoInst = makeFxInst(fogTex, pyroNozzles.length * 5, 0.62);
-  const emberInst = makeFxInst(emberTex, 42, 0.95);
-  const fogInst = makeFxInst(fogTex, 44, 0.34);
+  const flameInst = makeFxInst(flameTex, pyroNozzles.length * 3, 0.90);
+  const cryoInst = makeFxInst(fogTex, pyroNozzles.length * 2, 0.58);
+  const emberInst = makeFxInst(emberTex, 14, 0.92);
+  const fogInst = makeFxInst(fogTex, 12, 0.30);
 
   for (let i = 0; i < pyroNozzles.length; i++) {
     const nx = pyroNozzles[i];
@@ -672,43 +674,43 @@ export function buildVIPDJClub(map) {
     queueStatic(new THREE.CylinderGeometry(0.18, 0.18, 0.08, 10), nozzleBurnerMat, intBatches, nx, CLUB_STAGE_Y + 0.48, 211.9);
     nozzleAnchors.push({ x: nx, y: CLUB_STAGE_Y + 0.52, z: 211.9, idx: i });
 
-    // 8 soft billowing additive flame tongues per pyro nozzle (48 total, 1 InstancedMesh draw call!)
-    for (let f = 0; f < 8; f++) {
+    // 3 soft billowing additive flame tongues per pyro nozzle (18 total, 1 InstancedMesh draw call!)
+    for (let f = 0; f < 3; f++) {
       flameSprites.push({
-        baseHex: f < 2 ? 0xfff0c2 : f < 5 ? 0xff9220 : 0xff3b08,
+        baseHex: f < 1 ? 0xfff0c2 : f < 2 ? 0xff9220 : 0xff3b08,
         nozzleIdx: i,
         nx,
         baseY: CLUB_STAGE_Y + 0.52,
         nz: 211.9,
-        age: (f / 8) * 0.72,
+        age: (f / 3) * 0.72,
         maxAge: 0.62 + (f % 3) * 0.11,
         swirlSeed: i * 1.9 + f * 2.37,
         baseScale: 0.95 + (f % 3) * 0.22,
       });
     }
 
-    // 5 pressurized vertical/angled CO2 Cryo Jet vapor plumes per cannon (30 total, 1 InstancedMesh draw call!)
-    for (let k = 0; k < 5; k++) {
+    // 2 pressurized vertical/angled CO2 Cryo Jet vapor plumes per cannon (12 total, 1 InstancedMesh draw call!)
+    for (let k = 0; k < 2; k++) {
       cryoJetSprites.push({
         baseHex: k % 2 === 0 ? 0xeaf7ff : 0xd0e8ff,
         nozzleIdx: i,
         nx,
         baseY: CLUB_STAGE_Y + 0.52,
         nz: 211.75,
-        age: (k / 5) * 0.9,
+        age: (k / 2) * 0.9,
         maxAge: 0.88 + (k % 2) * 0.18,
         seed: i * 1.7 + k * 3.1,
       });
     }
   }
 
-  // 42 rising glowing Pyro Ember Sparks drifting into stage rafters (1 InstancedMesh draw call!)
-  for (let e = 0; e < 42; e++) {
+  // 14 rising glowing Pyro Ember Sparks drifting into stage rafters (1 InstancedMesh draw call!)
+  for (let e = 0; e < 14; e++) {
     const nx = pyroNozzles[e % pyroNozzles.length];
     emberSprites.push({
       baseHex: e % 2 === 0 ? 0xffc855 : 0xff6b1c,
       nx,
-      age: (e / 42) * 1.4,
+      age: (e / 14) * 1.4,
       maxAge: 1.15 + (e % 5) * 0.18,
       vx: Math.sin(e * 4.3) * 0.9,
       vy: 3.4 + (e % 4) * 0.8,
@@ -717,14 +719,14 @@ export function buildVIPDJClub(map) {
     });
   }
 
-  // 44 Volumetric Rolling Floor Fog Clouds sweeping across DJ Stage Front & LED Dance Floor (1 InstancedMesh!)
-  for (let fc = 0; fc < 44; fc++) {
+  // 12 Volumetric Rolling Floor Fog Clouds sweeping across DJ Stage Front & LED Dance Floor (1 InstancedMesh!)
+  for (let fc = 0; fc < 12; fc++) {
     const fogTint = fc % 3 === 0 ? 0xd9f2ff : fc % 3 === 1 ? 0xeadbff : 0xffdcf4;
-    const spreadX = CLUB_CX + ((fc % 11) - 5) * 3.1 + Math.sin(fc * 2.1) * 1.2;
-    const spreadZ = 176.0 + Math.floor(fc / 11) * 9.5 + Math.cos(fc * 1.7) * 2.5;
-    const baseY = 0.55 + (fc % 3) * 0.28;
-    const baseW = 2.8 + (fc % 4) * 0.65;
-    const baseH = 1.4 + (fc % 3) * 0.38;
+    const spreadX = CLUB_CX + ((fc % 4) - 1.5) * 7.2 + Math.sin(fc * 2.1) * 1.2;
+    const spreadZ = 176.0 + Math.floor(fc / 4) * 10.5 + Math.cos(fc * 1.7) * 2.2;
+    const baseY = 0.55 + (fc % 3) * 0.25;
+    const baseW = 2.4 + (fc % 3) * 0.55;
+    const baseH = 1.2 + (fc % 3) * 0.30;
     floorFogClouds.push({
       baseHex: fogTint,
       originX: spreadX,
@@ -1101,6 +1103,10 @@ export function buildVIPDJClub(map) {
   let pyroActiveTimer = 0;
   let fogActiveTimer = 0;
   let wasOnFloor = false;
+  let lastFloorTick = -1;
+  let eqAccum = 0;
+  let fxAccum = 0;
+  let beamAccum = 0;
   const eqDummy = new THREE.Object3D();
 
   return {
@@ -1200,65 +1206,76 @@ export function buildVIPDJClub(map) {
           wooferCones[i].scale.set(conePush, 1, conePush);
         }
 
-        // Sweep Overhead Club Volumetric Spotlights & 24-Ray Laser Fans (2 InstancedMesh Draw Calls!)
+        // Sweep Overhead Club Volumetric Spotlights & 24-Ray Laser Fans (~24 Hz throttle)
         clubUniforms.uClubTime.value = t;
-        for (let i = 0; i < beamOrigins.length; i++) {
-          const [bx, by, bz] = beamOrigins[i];
-          const phase = i * 1.15;
-          eqDummy.position.set(bx, by, bz);
-          eqDummy.rotation.set(
-            Math.cos(t * 1.65 + phase) * 0.36,
-            0,
-            Math.sin(t * 2.15 + phase) * 0.54
-          );
-          eqDummy.scale.setScalar(1);
-          eqDummy.updateMatrix();
-          spotBeamInst.setMatrixAt(i, eqDummy.matrix);
-        }
-        spotBeamInst.instanceMatrix.needsUpdate = true;
+        beamAccum += dt;
+        if (beamAccum >= 0.042) {
+          beamAccum = 0;
+          for (let i = 0; i < beamOrigins.length; i++) {
+            const [bx, by, bz] = beamOrigins[i];
+            const phase = i * 1.15;
+            eqDummy.position.set(bx, by, bz);
+            eqDummy.rotation.set(
+              Math.cos(t * 1.65 + phase) * 0.36,
+              0,
+              Math.sin(t * 2.15 + phase) * 0.54
+            );
+            eqDummy.scale.setScalar(1);
+            eqDummy.updateMatrix();
+            spotBeamInst.setMatrixAt(i, eqDummy.matrix);
+          }
+          spotBeamInst.instanceMatrix.needsUpdate = true;
 
-        for (let i = 0; i < laserCount; i++) {
-          const ln = laserNodes[i];
-          const sweepYaw = Math.sin(t * 1.9 + ln.cluster * 1.4) * 0.38;
-          const fanSpread = (ln.subIdx - 3.5) * 0.145;
-          const tiltDown = -0.78 + Math.cos(t * 1.45 + ln.cluster * 0.9) * 0.24;
-          eqDummy.position.set(ln.ox, ln.oy, ln.oz);
-          eqDummy.rotation.set(tiltDown, sweepYaw, fanSpread);
-          eqDummy.scale.setScalar(1);
-          eqDummy.updateMatrix();
-          laserInst.setMatrixAt(i, eqDummy.matrix);
+          for (let i = 0; i < laserCount; i++) {
+            const ln = laserNodes[i];
+            const sweepYaw = Math.sin(t * 1.9 + ln.cluster * 1.4) * 0.38;
+            const fanSpread = (ln.subIdx - 3.5) * 0.145;
+            const tiltDown = -0.78 + Math.cos(t * 1.45 + ln.cluster * 0.9) * 0.24;
+            eqDummy.position.set(ln.ox, ln.oy, ln.oz);
+            eqDummy.rotation.set(tiltDown, sweepYaw, fanSpread);
+            eqDummy.scale.setScalar(1);
+            eqDummy.updateMatrix();
+            laserInst.setMatrixAt(i, eqDummy.matrix);
+          }
+          laserInst.instanceMatrix.needsUpdate = true;
         }
-        laserInst.instanceMatrix.needsUpdate = true;
 
         // Pulse Color Lights
         djLight.intensity = 3.8 + beatVal * 1.8;
         crowdLight.intensity = 3.4 + (1 - beatVal) * 1.9;
 
         const waveTick = Math.floor(t * 4.2);
-        for (let i = 0; i < tileMeta.length; i++) {
-          const tm = tileMeta[i];
-          const cIdx = (tm.gx + tm.gz + waveTick) % tilePalette.length;
-          tileColor.setHex(tilePalette[cIdx]);
-          danceFloorInst.setColorAt(i, tileColor);
-        }
-        if (danceFloorInst.instanceColor) danceFloorInst.instanceColor.needsUpdate = true;
-
-        // Animate 24x10 Multi-Band Emissive LED Equalizer Matrix Behind DJ Kabir
-        for (let c = 0; c < eqCols; c++) {
-          const bass = Math.abs(Math.sin(t * 6.4 + c * 0.28));
-          const mid = 0.5 + 0.5 * Math.sin(t * 11.2 - c * 0.55);
-          const litRows = Math.max(2, Math.min(eqRows, Math.round(2.5 + (bass * 0.62 + mid * 0.38) * 7.5)));
-          for (let r = 0; r < eqRows; r++) {
-            const idx = c * eqRows + r;
-            if (r < litRows) {
-              tileColor.setHex(eqRowColors[r]);
-            } else {
-              tileColor.setHex(0x0c101b);
-            }
-            eqInst.setColorAt(idx, tileColor);
+        if (waveTick !== lastFloorTick) {
+          lastFloorTick = waveTick;
+          for (let i = 0; i < tileMeta.length; i++) {
+            const tm = tileMeta[i];
+            const cIdx = (tm.gx + tm.gz + waveTick) % tilePalette.length;
+            tileColor.setHex(tilePalette[cIdx]);
+            danceFloorInst.setColorAt(i, tileColor);
           }
+          if (danceFloorInst.instanceColor) danceFloorInst.instanceColor.needsUpdate = true;
         }
-        if (eqInst.instanceColor) eqInst.instanceColor.needsUpdate = true;
+
+        // Animate 24x10 Multi-Band Emissive LED Equalizer Matrix Behind DJ Kabir (~15 Hz throttle)
+        eqAccum += dt;
+        if (eqAccum >= 0.066) {
+          eqAccum = 0;
+          for (let c = 0; c < eqCols; c++) {
+            const bass = Math.abs(Math.sin(t * 6.4 + c * 0.28));
+            const mid = 0.5 + 0.5 * Math.sin(t * 11.2 - c * 0.55);
+            const litRows = Math.max(2, Math.min(eqRows, Math.round(2.5 + (bass * 0.62 + mid * 0.38) * 7.5)));
+            for (let r = 0; r < eqRows; r++) {
+              const idx = c * eqRows + r;
+              if (r < litRows) {
+                tileColor.setHex(eqRowColors[r]);
+              } else {
+                tileColor.setHex(0x0c101b);
+              }
+              eqInst.setColorAt(idx, tileColor);
+            }
+          }
+          if (eqInst.instanceColor) eqInst.instanceColor.needsUpdate = true;
+        }
 
         // Pyro Flame Shooters & CO2 Cryo Fog Blasters timed rhythmically every ~2.2s with sustained volumetric plumes!
         const pyroCycle = Math.floor(beatClock / 2.2);
@@ -1296,104 +1313,110 @@ export function buildVIPDJClub(map) {
           fxCamQuat.setFromAxisAngle(upAxis, aimAng);
         }
 
-        // 1. Update 48 organic rising flame tongues (1 InstancedMesh)
-        const flameReach = 1.2 + pyroBoost * 4.1;
-        for (let i = 0; i < flameSprites.length; i++) {
-          const fs = flameSprites[i];
-          fs.age += dt * (1.2 + pyroBoost * 1.45);
-          if (fs.age >= fs.maxAge) fs.age %= fs.maxAge;
-          const u = fs.age / fs.maxAge;
-          const centerWeight = 1.0 - Math.abs(fs.nozzleIdx - 2.5) * 0.08;
-          const rise = u * flameReach * centerWeight;
-          const swayX = Math.sin(t * 11.5 + fs.swirlSeed + u * 6.0) * (0.14 + u * 0.42);
-          const swayZ = Math.cos(t * 9.2 + fs.swirlSeed) * (0.08 + u * 0.24);
-          fxDummy.position.set(fs.nx + swayX, fs.baseY + rise, fs.nz - u * 0.35 + swayZ);
-          fxRollQuat.setFromAxisAngle(zAxis, Math.sin(t * 6 + fs.swirlSeed) * 0.24);
-          fxDummy.quaternion.copy(fxCamQuat).multiply(fxRollQuat);
-          const wScale = fs.baseScale * (0.65 + pyroBoost * 0.92) * (1.0 - u * 0.62);
-          const hScale = fs.baseScale * (0.95 + pyroBoost * 1.55) * (1.12 - u * 0.45);
-          fxDummy.scale.set(Math.max(0.2, wScale), Math.max(0.25, hScale), 1);
-          fxDummy.updateMatrix();
-          flameInst.setMatrixAt(i, fxDummy.matrix);
-          const alpha = Math.sin(Math.min(1, u) * Math.PI) * (0.34 + pyroBoost * 0.62);
-          fxCol.setHex(fs.baseHex).multiplyScalar(alpha);
-          flameInst.setColorAt(i, fxCol);
-        }
-        flameInst.instanceMatrix.needsUpdate = true;
-        if (flameInst.instanceColor) flameInst.instanceColor.needsUpdate = true;
+        fxAccum += dt;
+        const fxStep = distPlayer > 28 ? 0.075 : 0.05;
+        if (fxAccum >= fxStep) {
+          const fdt = fxAccum;
+          fxAccum = 0;
+          // 1. Update 48 organic rising flame tongues (1 InstancedMesh)
+          const flameReach = 1.2 + pyroBoost * 4.1;
+          for (let i = 0; i < flameSprites.length; i++) {
+            const fs = flameSprites[i];
+            fs.age += fdt * (1.2 + pyroBoost * 1.45);
+            if (fs.age >= fs.maxAge) fs.age %= fs.maxAge;
+            const u = fs.age / fs.maxAge;
+            const centerWeight = 1.0 - Math.abs(fs.nozzleIdx - 2.5) * 0.08;
+            const rise = u * flameReach * centerWeight;
+            const swayX = Math.sin(t * 11.5 + fs.swirlSeed + u * 6.0) * (0.14 + u * 0.42);
+            const swayZ = Math.cos(t * 9.2 + fs.swirlSeed) * (0.08 + u * 0.24);
+            fxDummy.position.set(fs.nx + swayX, fs.baseY + rise, fs.nz - u * 0.35 + swayZ);
+            fxRollQuat.setFromAxisAngle(zAxis, Math.sin(t * 6 + fs.swirlSeed) * 0.24);
+            fxDummy.quaternion.copy(fxCamQuat).multiply(fxRollQuat);
+            const wScale = fs.baseScale * (0.65 + pyroBoost * 0.92) * (1.0 - u * 0.62);
+            const hScale = fs.baseScale * (0.95 + pyroBoost * 1.55) * (1.12 - u * 0.45);
+            fxDummy.scale.set(Math.max(0.2, wScale), Math.max(0.25, hScale), 1);
+            fxDummy.updateMatrix();
+            flameInst.setMatrixAt(i, fxDummy.matrix);
+            const alpha = Math.sin(Math.min(1, u) * Math.PI) * (0.34 + pyroBoost * 0.62);
+            fxCol.setHex(fs.baseHex).multiplyScalar(alpha);
+            flameInst.setColorAt(i, fxCol);
+          }
+          flameInst.instanceMatrix.needsUpdate = true;
+          if (flameInst.instanceColor) flameInst.instanceColor.needsUpdate = true;
 
-        // 2. Update 42 rising glowing fire embers drifting into ceiling spotlights (1 InstancedMesh)
-        for (let i = 0; i < emberSprites.length; i++) {
-          const eb = emberSprites[i];
-          eb.age += dt * (0.7 + pyroBoost * 0.9);
-          if (eb.age >= eb.maxAge) eb.age %= eb.maxAge;
-          const u = eb.age / eb.maxAge;
-          fxDummy.position.set(
-            eb.nx + eb.vx * u * (1.2 + pyroBoost) + Math.sin(t * 7 + eb.seed) * 0.38,
-            CLUB_STAGE_Y + 0.6 + eb.vy * u * (0.55 + pyroBoost * 1.25),
-            211.9 + eb.vz * u
-          );
-          fxDummy.quaternion.copy(fxCamQuat);
-          fxDummy.scale.setScalar(0.14 + (1 - u) * 0.14);
-          fxDummy.updateMatrix();
-          emberInst.setMatrixAt(i, fxDummy.matrix);
-          const alpha = (1 - u) * (0.28 + pyroBoost * 0.68);
-          fxCol.setHex(eb.baseHex).multiplyScalar(alpha);
-          emberInst.setColorAt(i, fxCol);
-        }
-        emberInst.instanceMatrix.needsUpdate = true;
-        if (emberInst.instanceColor) emberInst.instanceColor.needsUpdate = true;
+          // 2. Update 42 rising glowing fire embers drifting into ceiling spotlights (1 InstancedMesh)
+          for (let i = 0; i < emberSprites.length; i++) {
+            const eb = emberSprites[i];
+            eb.age += fdt * (0.7 + pyroBoost * 0.9);
+            if (eb.age >= eb.maxAge) eb.age %= eb.maxAge;
+            const u = eb.age / eb.maxAge;
+            fxDummy.position.set(
+              eb.nx + eb.vx * u * (1.2 + pyroBoost) + Math.sin(t * 7 + eb.seed) * 0.38,
+              CLUB_STAGE_Y + 0.6 + eb.vy * u * (0.55 + pyroBoost * 1.25),
+              211.9 + eb.vz * u
+            );
+            fxDummy.quaternion.copy(fxCamQuat);
+            fxDummy.scale.setScalar(0.14 + (1 - u) * 0.14);
+            fxDummy.updateMatrix();
+            emberInst.setMatrixAt(i, fxDummy.matrix);
+            const alpha = (1 - u) * (0.28 + pyroBoost * 0.68);
+            fxCol.setHex(eb.baseHex).multiplyScalar(alpha);
+            emberInst.setColorAt(i, fxCol);
+          }
+          emberInst.instanceMatrix.needsUpdate = true;
+          if (emberInst.instanceColor) emberInst.instanceColor.needsUpdate = true;
 
-        // 3. Update 30 pressurized stage CO2 Cryo Fog Jet plumes shooting from cannons (1 InstancedMesh)
-        for (let i = 0; i < cryoJetSprites.length; i++) {
-          const cs = cryoJetSprites[i];
-          cs.age += dt * (1.0 + fogBoost * 0.9);
-          if (cs.age >= cs.maxAge) cs.age %= cs.maxAge;
-          const u = cs.age / cs.maxAge;
-          const jetH = 0.6 + fogBoost * 4.5;
-          fxDummy.position.set(
-            cs.nx + Math.sin(t * 3.5 + cs.seed) * (0.22 + u * 0.95),
-            cs.baseY + u * jetH,
-            cs.nz - u * (1.1 + fogBoost * 3.4)
-          );
-          fxRollQuat.setFromAxisAngle(zAxis, cs.seed + t * 0.6);
-          fxDummy.quaternion.copy(fxCamQuat).multiply(fxRollQuat);
-          const puffScale = (0.75 + u * 2.65) * (0.55 + fogBoost * 0.9);
-          fxDummy.scale.set(puffScale * 1.25, puffScale, 1);
-          fxDummy.updateMatrix();
-          cryoInst.setMatrixAt(i, fxDummy.matrix);
-          const alpha = Math.sin(Math.min(1, u) * Math.PI) * fogBoost * 0.72;
-          fxCol.setHex(cs.baseHex).multiplyScalar(alpha);
-          cryoInst.setColorAt(i, fxCol);
-        }
-        cryoInst.instanceMatrix.needsUpdate = true;
-        if (cryoInst.instanceColor) cryoInst.instanceColor.needsUpdate = true;
+          // 3. Update 30 pressurized stage CO2 Cryo Fog Jet plumes shooting from cannons (1 InstancedMesh)
+          for (let i = 0; i < cryoJetSprites.length; i++) {
+            const cs = cryoJetSprites[i];
+            cs.age += fdt * (1.0 + fogBoost * 0.9);
+            if (cs.age >= cs.maxAge) cs.age %= cs.maxAge;
+            const u = cs.age / cs.maxAge;
+            const jetH = 0.6 + fogBoost * 4.5;
+            fxDummy.position.set(
+              cs.nx + Math.sin(t * 3.5 + cs.seed) * (0.22 + u * 0.95),
+              cs.baseY + u * jetH,
+              cs.nz - u * (1.1 + fogBoost * 3.4)
+            );
+            fxRollQuat.setFromAxisAngle(zAxis, cs.seed + t * 0.6);
+            fxDummy.quaternion.copy(fxCamQuat).multiply(fxRollQuat);
+            const puffScale = (0.75 + u * 2.65) * (0.55 + fogBoost * 0.9);
+            fxDummy.scale.set(puffScale * 1.25, puffScale, 1);
+            fxDummy.updateMatrix();
+            cryoInst.setMatrixAt(i, fxDummy.matrix);
+            const alpha = Math.sin(Math.min(1, u) * Math.PI) * fogBoost * 0.72;
+            fxCol.setHex(cs.baseHex).multiplyScalar(alpha);
+            cryoInst.setColorAt(i, fxCol);
+          }
+          cryoInst.instanceMatrix.needsUpdate = true;
+          if (cryoInst.instanceColor) cryoInst.instanceColor.needsUpdate = true;
 
-        // 4. Update 44 low-lying Volumetric Rolling Floor Fog Clouds (1 InstancedMesh)
-        for (let i = 0; i < floorFogClouds.length; i++) {
-          const fc = floorFogClouds[i];
-          const swirlX = Math.sin(t * 0.55 + fc.phase) * 2.6;
-          const swirlZ = Math.cos(t * 0.42 + fc.phase * 1.3) * 2.4;
-          const riseY = Math.sin(t * 0.9 + fc.phase) * 0.22 + fogBoost * 0.36;
-          fxDummy.position.set(fc.originX + swirlX, fc.originY + riseY, fc.originZ + swirlZ);
-          fxDummy.quaternion.copy(fxCamQuat);
-          const expand = 1.05 + fogBoost * 0.34 + Math.sin(t * 0.8 + fc.phase) * 0.10;
-          fxDummy.scale.set(fc.baseW * expand, fc.baseH * expand, 1);
-          fxDummy.updateMatrix();
-          fogInst.setMatrixAt(i, fxDummy.matrix);
-          const alpha = Math.min(1, 0.52 + fogBoost * 0.42 + Math.sin(t * 1.1 + fc.phase) * 0.10);
-          fxCol.setHex(fc.baseHex).multiplyScalar(alpha);
-          fogInst.setColorAt(i, fxCol);
+          // 4. Update 44 low-lying Volumetric Rolling Floor Fog Clouds (1 InstancedMesh)
+          for (let i = 0; i < floorFogClouds.length; i++) {
+            const fc = floorFogClouds[i];
+            const swirlX = Math.sin(t * 0.55 + fc.phase) * 2.6;
+            const swirlZ = Math.cos(t * 0.42 + fc.phase * 1.3) * 2.4;
+            const riseY = Math.sin(t * 0.9 + fc.phase) * 0.22 + fogBoost * 0.36;
+            fxDummy.position.set(fc.originX + swirlX, fc.originY + riseY, fc.originZ + swirlZ);
+            fxDummy.quaternion.copy(fxCamQuat);
+            const expand = 1.05 + fogBoost * 0.34 + Math.sin(t * 0.8 + fc.phase) * 0.10;
+            fxDummy.scale.set(fc.baseW * expand, fc.baseH * expand, 1);
+            fxDummy.updateMatrix();
+            fogInst.setMatrixAt(i, fxDummy.matrix);
+            const alpha = Math.min(1, 0.52 + fogBoost * 0.42 + Math.sin(t * 1.1 + fc.phase) * 0.10);
+            fxCol.setHex(fc.baseHex).multiplyScalar(alpha);
+            fogInst.setColorAt(i, fxCol);
+          }
+          fogInst.instanceMatrix.needsUpdate = true;
+          if (fogInst.instanceColor) fogInst.instanceColor.needsUpdate = true;
         }
-        fogInst.instanceMatrix.needsUpdate = true;
-        if (fogInst.instanceColor) fogInst.instanceColor.needsUpdate = true;
 
         // Keep legacy ParticleFX emitters active for extra sparks + test parity
         if (particles && distPlayer < 95) {
-          if (pyroBoost > 0.2 && Math.random() < 0.42) {
+          if (pyroBoost > 0.2 && Math.random() < 0.15) {
             particles.emitClubFlame(nozzleAnchors[Math.floor(Math.random() * nozzleAnchors.length)]);
           }
-          if (fogBoost > 0.2 && Math.random() < 0.45) {
+          if (fogBoost > 0.2 && Math.random() < 0.15) {
             particles.emitClubFog(nozzleAnchors[Math.floor(Math.random() * nozzleAnchors.length)]);
           }
         }

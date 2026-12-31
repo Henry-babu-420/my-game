@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CharacterRig } from './CharacterRig.js';
+import { MixamoFbxController } from './MixamoAnimator.js';
 import { mergeStaticSubtree } from '../world/PBRMaps.js';
 import {
   createSedanGeometry,
@@ -21,8 +22,39 @@ export class NPCManager {
     this.ejectedDrivers = [];
     this._respawnQueue = [];
     this._tmpDriverPos = new THREE.Vector3();
+    // Removed stray red Mixamo Beta_Surface mannequin from West Villa courtyard;
+    // shared FBX animation clips remain loaded for jeet.glb/valid characters.
+    this.mixamoRig = null;
+    this._mixamoActor = null;
     this.spawnTownNPCs();
     this.spawnTraffic();
+  }
+
+  playAnimation(name, fadeDuration = 0.22) {
+    if (!this.mixamoRig) return false;
+    const ok = this.mixamoRig.playAnimation(name, fadeDuration);
+    if (ok && this._mixamoActor) {
+      this._mixamoActor.manualTimer = 4.0;
+    }
+    return ok;
+  }
+
+  getMixamoDebugState() {
+    if (!this.mixamoRig) return null;
+    return {
+      loaded: this.mixamoRig.loaded,
+      currentClip: this.mixamoRig.currentClipName,
+      clips: [...this.mixamoRig.clips.keys()],
+      pos: {
+        x: Number(this.mixamoRig.group.position.x.toFixed(2)),
+        y: Number(this.mixamoRig.group.position.y.toFixed(2)),
+        z: Number(this.mixamoRig.group.position.z.toFixed(2)),
+      },
+    };
+  }
+
+  dispose() {
+    this.mixamoRig?.dispose?.();
   }
 
   addNPC(id, name, role, preset, pos, rotY = 0, meta = {}) {
@@ -742,11 +774,58 @@ export class NPCManager {
   }
 
   update(dt, isNight, stealthMode, playerPos, vehicles = []) {
-    // Distance-cull visible & animated NPCs (animate <= 34m, shadows <= 18m, show <= 78m -> high FPS!)
+    // Distance-cull visible & animated NPCs (declared before Mixamo actor block to avoid TDZ)
     const animDistSq = 24 * 24;
     const visDistSq = 48 * 48;
     const labelDistSq = 15 * 15;
     const shadowDistSq = 14 * 14;
+
+    // Update single shared Mixamo X Bot promenade actor (distance-culled, 4 renamed FBX clips)
+    if (this.mixamoRig && this.mixamoRig.loaded && !this.mixamoRig.disposed) {
+      const ma = this._mixamoActor;
+      const distSqM = playerPos ? ma.pos.distanceToSquared(playerPos) : 0;
+      const mVis = distSqM <= visDistSq;
+      this.mixamoRig.group.visible = mVis;
+      this.mixamoRig.setCastShadow(distSqM <= shadowDistSq);
+      if (mVis) {
+        if (ma.manualTimer > 0) {
+          ma.manualTimer = Math.max(0, ma.manualTimer - dt);
+        } else if (ma.sitTimer > 0) {
+          ma.sitTimer = Math.max(0, ma.sitTimer - dt);
+          this.mixamoRig.playAnimation('stand', 0.25);
+        } else {
+          const tgt = ma.pts[ma.ptIdx];
+          const dx = tgt.x - ma.pos.x;
+          const dz = tgt.z - ma.pos.z;
+          const d = Math.hypot(dx, dz);
+          if (d < 0.45) {
+            ma.ptIdx = (ma.ptIdx + 1) % ma.pts.length;
+            ma.sitTimer = 2.8;
+            ma.phase = 'run';
+            ma.speed = 3.2;
+          } else {
+            const aim = Math.atan2(dx, dz);
+            const rDiff = Math.atan2(Math.sin(aim - this.mixamoRig.group.rotation.y), Math.cos(aim - this.mixamoRig.group.rotation.y));
+            this.mixamoRig.group.rotation.y += rDiff * (1 - Math.exp(-8.0 * dt));
+            ma.pos.x += (dx / d) * ma.speed * dt;
+            ma.pos.z += (dz / d) * ma.speed * dt;
+            this.map.resolveHorizontalCollision(ma.pos, 0.42, ma.pos.y);
+            ma.pos.y = this.map.getSurfaceHeight(ma.pos.x, ma.pos.z, ma.pos.y);
+            ma.jumpTimer -= dt;
+            if (ma.jumpTimer <= 0) {
+              ma.jumpTimer = 9.0 + Math.random() * 4.0;
+              this.mixamoRig.playAnimation('jump', 0.16);
+            } else if (this.mixamoRig.currentClipName !== 'jump') {
+              this.mixamoRig.playAnimation(ma.phase, 0.22);
+            }
+          }
+        }
+        if (distSqM <= animDistSq) {
+          this.mixamoRig.update(dt);
+        }
+      }
+    }
+
     for (const npc of this.npcs) {
       const distSqPlayer = playerPos ? npc.pos.distanceToSquared(playerPos) : 0;
       const visibleNow = distSqPlayer <= visDistSq || (stealthMode && npc.isFamilyAlert);

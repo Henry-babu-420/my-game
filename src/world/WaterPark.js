@@ -2521,7 +2521,10 @@ export function buildWaterPark(map) {
       const distDx = playerPos ? Math.max(0, WATER_PARK_BOUNDS.minX - playerPos.x, playerPos.x - WATER_PARK_BOUNDS.maxX) : 0;
       const distDz = playerPos ? Math.max(0, WATER_PARK_BOUNDS.minZ - playerPos.z, playerPos.z - WATER_PARK_BOUNDS.maxZ) : 0;
       const edgeDist = Math.hypot(distDx, distDz);
-      const showWaterPark = !playerPos || (root.visible ? edgeDist < 126 : edgeDist < 118);
+      const insideClub = Boolean(
+        playerPos && playerPos.x >= -274 && playerPos.x <= -210 && playerPos.z >= 162 && playerPos.z <= 230 && playerPos.y < 9.5
+      );
+      const showWaterPark = !insideClub && (!playerPos || (root.visible ? edgeDist < 126 : edgeDist < 118));
       if (root.visible !== showWaterPark) root.visible = showWaterPark;
 
       if (showWaterPark && slideWaterTex) slideWaterTex.offset.y = (slideWaterTex.offset.y - dt * 4.4) % 1;
@@ -2534,25 +2537,24 @@ export function buildWaterPark(map) {
         causticsTex.offset.y = (causticsTex.offset.y + dt * 0.048) % 1;
       }
 
-      for (let i = 0; i < ripplePool.length; i++) {
-        const rp = ripplePool[i];
-        if (!rp.active) continue;
-        rp.age += dt;
-        if (rp.age >= rp.maxAge) {
-          rp.active = false;
-          rp.mesh.visible = false;
-        } else {
-          const u = rp.age / rp.maxAge;
-          rp.mesh.scale.setScalar(1.0 + u * rp.maxScale);
-          rp.mat.opacity = (1 - u) * (1 - u) * 0.68;
-        }
-      }
-
       if (showWaterPark) {
+        for (let i = 0; i < ripplePool.length; i++) {
+          const rp = ripplePool[i];
+          if (!rp.active) continue;
+          rp.age += dt;
+          if (rp.age >= rp.maxAge) {
+            rp.active = false;
+            rp.mesh.visible = false;
+          } else {
+            const u = rp.age / rp.maxAge;
+            rp.mesh.scale.setScalar(1.0 + u * rp.maxScale);
+            rp.mat.opacity = (1 - u) * (1 - u) * 0.68;
+          }
+        }
         const waveCycle = 0.55 + 0.45 * Math.sin(t * 0.45);
         waveSurfAudio = waveCycle;
         waveMeshUpdateAccum += dt;
-        const waveStep = edgeDist > 55 ? 0.064 : 0.032;
+        const waveStep = edgeDist > 40 ? 0.085 : 0.048;
         if (waveMeshUpdateAccum >= waveStep) {
           waveMeshUpdateAccum = 0;
           const posAttr = waveMesh.geometry.attributes.position;
@@ -2586,18 +2588,30 @@ export function buildWaterPark(map) {
           posAttr.needsUpdate = true;
           colAttr.needsUpdate = true;
           waveMesh.geometry.computeVertexNormals();
-        }
 
-        const swPos = swashMesh.geometry.attributes.position;
-        const shoreOffset = Math.sin(t * 3.35) * 1.15;
-        for (let i = 0; i < swPos.count; i++) {
-          const lx = swPos.getX(i);
-          const edgeWave = Math.sin(lx * 0.35 + t * 2.4) * 0.28;
-          swPos.setY(i, 0.04 + Math.max(0, edgeWave) * 0.05);
+          const swPos = swashMesh.geometry.attributes.position;
+          const shoreOffset = Math.sin(t * 3.35) * 1.15;
+          for (let i = 0; i < swPos.count; i++) {
+            const lx = swPos.getX(i);
+            const edgeWave = Math.sin(lx * 0.35 + t * 2.4) * 0.28;
+            swPos.setY(i, 0.04 + Math.max(0, edgeWave) * 0.05);
+          }
+          swPos.needsUpdate = true;
+          swashMesh.position.z = wz(198.2 + shoreOffset * 0.55);
+          swashMat.opacity = 0.45 + 0.24 * Math.sin(t * 3.35);
+
+          const spAttr = sprayPts.geometry.attributes.position;
+          for (let i = 0; i < sprayCount; i++) {
+            const o = allSprayOrigins[Math.floor(i / 14)];
+            const k = i % 14;
+            const phase = ((t * 1.65 + k * 0.14 + (i % 5) * 0.09) % 1.0);
+            const ang = k * 2.39996 + t * 0.4;
+            const rad = (0.18 + phase * o.r);
+            const py = o.h > 2.0 ? (2.5 - phase * 2.45) : (0.06 + Math.sin(phase * Math.PI) * o.h);
+            spAttr.setXYZ(i, o.x + Math.cos(ang) * rad, py, o.z + Math.sin(ang) * rad);
+          }
+          spAttr.needsUpdate = true;
         }
-        swPos.needsUpdate = true;
-        swashMesh.position.z = wz(198.2 + shoreOffset * 0.55);
-        swashMat.opacity = 0.45 + 0.24 * Math.sin(t * 3.35);
 
         // Surfing whitecap strips synchronized with crest velocity!
         for (let sc = 0; sc < surfCrests.length; sc++) {
@@ -2622,17 +2636,6 @@ export function buildWaterPark(map) {
           const spScale = 0.85 + Math.sin(t * 6.0 + s * 1.7) * 0.20;
           splashChurnRings[s].mesh.scale.setScalar(spScale);
         }
-        const spAttr = sprayPts.geometry.attributes.position;
-        for (let i = 0; i < sprayCount; i++) {
-          const o = allSprayOrigins[Math.floor(i / 14)];
-          const k = i % 14;
-          const phase = ((t * 1.65 + k * 0.14 + (i % 5) * 0.09) % 1.0);
-          const ang = k * 2.39996 + t * 0.4;
-          const rad = (0.18 + phase * o.r);
-          const py = o.h > 2.0 ? (2.5 - phase * 2.45) : (0.06 + Math.sin(phase * Math.PI) * o.h);
-          spAttr.setXYZ(i, o.x + Math.cos(ang) * rad, py, o.z + Math.sin(ang) * rad);
-        }
-        spAttr.needsUpdate = true;
         wfFoam.scale.setScalar(0.92 + Math.sin(t * 5.2) * 0.14);
 
         wfRippleTimer += dt;
@@ -2700,58 +2703,63 @@ export function buildWaterPark(map) {
         for (let b = 0; b < rdSpotCones.length; b++) {
           rdSpotCones[b].rotation.z = Math.sin(t * 1.4 + b * 1.57) * 0.35;
         }
-        for (let i = 0; i < rainDrops.length; i++) {
-          const rd = rainDrops[i];
-          rd.y -= rd.spd * dt;
-          if (rd.y < 0.18) rd.y = 4.75;
-          dummy.position.set(rd.x, rd.y, rd.z);
-          dummy.rotation.set(0, 0, 0);
-          dummy.scale.setScalar(1);
-          dummy.updateMatrix();
-          rainInst.setMatrixAt(i, dummy.matrix);
-        }
-        rainInst.instanceMatrix.needsUpdate = true;
-
-        for (let i = 0; i < rdSplashes.length; i++) {
-          const sp = rdSplashes[i];
-          sp.age = (sp.age + dt * 1.9) % 1;
-          dummy.position.set(sp.x, 0.175, sp.z);
-          dummy.rotation.set(0, 0, 0);
-          dummy.scale.setScalar(0.45 + sp.age * 1.9);
-          dummy.updateMatrix();
-          rdSplashInst.setMatrixAt(i, dummy.matrix);
-        }
-        rdSplashInst.instanceMatrix.needsUpdate = true;
-
-        for (let i = 0; i < showerDrops.length; i++) {
-          const sd = showerDrops[i];
-          sd.y -= sd.spd * dt;
-          if (sd.y < 0.08) sd.y = 2.24;
-          dummy.position.set(sd.x, sd.y, sd.z);
-          dummy.rotation.set(0, 0, 0);
-          dummy.scale.setScalar(1);
-          dummy.updateMatrix();
-          showerDropInst.setMatrixAt(i, dummy.matrix);
-        }
-        showerDropInst.instanceMatrix.needsUpdate = true;
-
-        for (let i = 0; i < fountainDrops.length; i++) {
-          const fd = fountainDrops[i];
-          fd.phase = (fd.phase + fd.spd * dt) % 1;
-          const theta = fd.phase * Math.PI;
-          const fx = fd.arch.cx + fd.dir * Math.cos(theta) * fd.arch.r;
-          const fy = 0.06 + Math.sin(theta) * fd.arch.r;
-          dummy.position.set(fx, fy, fd.arch.z);
-          dummy.rotation.set(0, 0, fd.dir * (theta - Math.PI * 0.5));
-          dummy.scale.setScalar(1);
-          dummy.updateMatrix();
-          fountainDropInst.setMatrixAt(i, dummy.matrix);
-        }
-        fountainDropInst.instanceMatrix.needsUpdate = true;
-
         waveRippleTick++;
+        if (waveRippleTick % 2 === 0) {
+          const rdt = dt * 2;
+          for (let i = 0; i < rainDrops.length; i++) {
+            const rd = rainDrops[i];
+            rd.y -= rd.spd * rdt;
+            if (rd.y < 0.18) rd.y = 4.75;
+            dummy.position.set(rd.x, rd.y, rd.z);
+            dummy.rotation.set(0, 0, 0);
+            dummy.scale.setScalar(1);
+            dummy.updateMatrix();
+            rainInst.setMatrixAt(i, dummy.matrix);
+          }
+          rainInst.instanceMatrix.needsUpdate = true;
+
+          for (let i = 0; i < rdSplashes.length; i++) {
+            const sp = rdSplashes[i];
+            sp.age = (sp.age + rdt * 1.9) % 1;
+            dummy.position.set(sp.x, 0.175, sp.z);
+            dummy.rotation.set(0, 0, 0);
+            dummy.scale.setScalar(0.45 + sp.age * 1.9);
+            dummy.updateMatrix();
+            rdSplashInst.setMatrixAt(i, dummy.matrix);
+          }
+          rdSplashInst.instanceMatrix.needsUpdate = true;
+
+          for (let i = 0; i < showerDrops.length; i++) {
+            const sd = showerDrops[i];
+            sd.y -= sd.spd * rdt;
+            if (sd.y < 0.08) sd.y = 2.24;
+            dummy.position.set(sd.x, sd.y, sd.z);
+            dummy.rotation.set(0, 0, 0);
+            dummy.scale.setScalar(1);
+            dummy.updateMatrix();
+            showerDropInst.setMatrixAt(i, dummy.matrix);
+          }
+          showerDropInst.instanceMatrix.needsUpdate = true;
+
+          for (let i = 0; i < fountainDrops.length; i++) {
+            const fd = fountainDrops[i];
+            fd.phase = (fd.phase + fd.spd * rdt) % 1;
+            const theta = fd.phase * Math.PI;
+            const fx = fd.arch.cx + fd.dir * Math.cos(theta) * fd.arch.r;
+            const fy = 0.06 + Math.sin(theta) * fd.arch.r;
+            dummy.position.set(fx, fy, fd.arch.z);
+            dummy.rotation.set(0, 0, fd.dir * (theta - Math.PI * 0.5));
+            dummy.scale.setScalar(1);
+            dummy.updateMatrix();
+            fountainDropInst.setMatrixAt(i, dummy.matrix);
+          }
+          fountainDropInst.instanceMatrix.needsUpdate = true;
+        }
+
+        const animSwimmers = edgeDist < 42 || (waveRippleTick % 2 === 0);
         for (const sw of swimmers) {
-          sw.rig.setCastShadow(edgeDist < 55 && sw.kind !== 'wave');
+          sw.rig.setCastShadow(false);
+          if (!animSwimmers) continue;
           if (sw.kind === 'wave') {
             const wh = sampleWaveHeight(sw.z, t);
             const targetY = wh.h - 0.96;

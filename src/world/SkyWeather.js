@@ -613,27 +613,41 @@ export class SkyWeather {
 
     // Pool ONLY 2 global PointLights cleanly between nearby Zone interiors (DJ Club / Ram Mandir) or Night Streetlights!
     const nightOn = this.isNight();
-    if (this.disablePointLights || this.maxPointLights <= 0) {
-      for (const pl of this.pooledLights) pl.visible = false;
+    const activePoolCount = (this.disablePointLights || this.maxPointLights <= 0) ? 0 : Math.min(this.pooledLights.length, this.maxPointLights);
+    if (activePoolCount <= 0) {
+      for (const pl of this.pooledLights) { pl.visible = false; pl.intensity = 0; }
       for (const sl of this.streetLampMarkers) sl.bulbMat.emissiveIntensity = nightOn ? 3.2 : 0;
+    } else if (this.mutePointLights) {
+      for (let i = 0; i < this.pooledLights.length; i++) {
+        const pl = this.pooledLights[i];
+        pl.visible = i < activePoolCount;
+        pl.intensity = 0;
+      }
+      for (const sl of this.streetLampMarkers) sl.bulbMat.emissiveIntensity = nightOn ? 2.4 : 0;
     } else if (this._zoneLightOverride) {
       for (let i = 0; i < this.pooledLights.length; i++) {
         const pl = this.pooledLights[i];
-        const spec = i < this.maxPointLights ? this._zoneLightOverride[i] : null;
+        const spec = i < activePoolCount ? this._zoneLightOverride[i] : null;
+        pl.visible = i < activePoolCount;
         if (spec) {
-          pl.visible = true;
           pl.position.set(spec.x, spec.y, spec.z);
           pl.color.setHex(spec.color);
           pl.intensity = spec.intensity;
           pl.distance = spec.distance || 48;
           pl.decay = spec.decay || 1.4;
         } else {
-          pl.visible = false;
+          pl.intensity = 0;
         }
       }
       for (const sl of this.streetLampMarkers) sl.bulbMat.emissiveIntensity = nightOn ? 3.2 : 0;
     } else if (!nightOn) {
-      for (const pl of this.pooledLights) pl.visible = false;
+      // Keep pooledLights[0..activePoolCount-1] visible with intensity=0 so NUM_POINT_LIGHTS stays constant
+      // and never triggers a 6.5s mid-game shader recompile stall when entering Club Chandil / Ram Mandir!
+      for (let i = 0; i < this.pooledLights.length; i++) {
+        const pl = this.pooledLights[i];
+        pl.visible = i < activePoolCount;
+        pl.intensity = 0;
+      }
       for (const sl of this.streetLampMarkers) sl.bulbMat.emissiveIntensity = 0;
     } else {
       let best1 = null;
@@ -651,14 +665,14 @@ export class SkyWeather {
         }
       }
       this.pooledLights[0].color.setHex(0xffcf87);
-      this.pooledLights[0].intensity = 1.35;
       this.pooledLights[0].distance = 36;
-      this.pooledLights[0].visible = !!best1;
+      this.pooledLights[0].visible = true;
+      this.pooledLights[0].intensity = best1 ? 1.35 : 0;
       if (best1) this.pooledLights[0].position.set(best1.x, best1.y, best1.z);
       this.pooledLights[1].color.setHex(0xffcf87);
-      this.pooledLights[1].intensity = 1.35;
       this.pooledLights[1].distance = 36;
-      this.pooledLights[1].visible = this.maxPointLights > 1 && !!best2;
+      this.pooledLights[1].visible = activePoolCount > 1;
+      this.pooledLights[1].intensity = (activePoolCount > 1 && best2) ? 1.35 : 0;
       if (best2) this.pooledLights[1].position.set(best2.x, best2.y, best2.z);
     }
   }

@@ -3411,12 +3411,12 @@ export function buildAmusementPark(map) {
       const distDx = playerPos ? Math.max(0, 187 - playerPos.x, playerPos.x - 273) : 0;
       const distDz = playerPos ? Math.max(0, 147 - playerPos.z, playerPos.z - 333) : 0;
       const edgeDist = Math.hypot(distDx, distDz);
-      const showPark = !playerPos || (root.visible ? edgeDist < 205 : edgeDist < 190);
+      const showPark = !playerPos || (root.visible ? edgeDist < 84 : edgeDist < 76);
       if (root.visible !== showPark) root.visible = showPark;
       const showSil = !showPark && Boolean(playerPos) && edgeDist < 520;
       if (silhouetteGroup.visible !== showSil) silhouetteGroup.visible = showSil;
 
-      if (showPark && edgeDist < 205) {
+      if (showPark && edgeDist < 84) {
         // 1. Real Coaster State Machine: AMBIENT -> RECALLING -> BOARDING (15s Unboard/Reboard) -> 5 Continuous Rounds -> FINISHED!
         const nearCoasterSt = isAtCoasterStation(playerPos);
         const enteredCoasterSt = nearCoasterSt && !wasNearCoasterStation;

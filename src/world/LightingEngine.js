@@ -237,7 +237,7 @@ export class LightingEngine {
 
   _getTargetPixelRatio() {
     const raw = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1;
-    if (this.graphicsPreset === 'low') return Math.min(raw, 0.9);
+    if (this.graphicsPreset === 'low') return Math.min(raw, 0.85);
     if (this.graphicsPreset === 'high') return Math.min(raw, this._dprFastClamp ? 1.25 : 1.5);
     return Math.min(raw, 1.0);
   }
@@ -251,16 +251,21 @@ export class LightingEngine {
     this.graphicsPreset = p;
     this._lowFpsFallback = (p === 'low');
     if (this.sky) {
-      this.sky.disablePointLights = (p === 'low');
-      this.sky.maxPointLights = p === 'high' ? 2 : p === 'med' ? 1 : 0;
+      // Keep NUM_POINT_LIGHTS & USE_SHADOWMAP constant across LOW/MED to avoid +68 shader recompile stall!
+      this.sky.disablePointLights = false;
+      this.sky.mutePointLights = (p === 'low');
+      this.sky.maxPointLights = p === 'high' ? 2 : 1;
       this.sky.waterQuality = p === 'low' ? 0.0 : p === 'high' ? 1.0 : 0.5;
       this.sky.fogQualityMul = p === 'low' ? 1.24 : 1.0;
+      if (this.sky.sunLight?.shadow) {
+        this.sky.sunLight.shadow.intensity = (p === 'low') ? 0 : 1;
+      }
     }
-    this.setGraphicsMode(p === 'low' ? 'smooth' : 'unified');
+    this.setGraphicsMode('unified');
     this.configureSoftSunShadows();
     this._applyPixelRatioIfChanged();
     if (this.renderer?.shadowMap) {
-      this.renderer.shadowMap.enabled = (p !== 'low');
+      this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.autoUpdate = false;
       this.renderer.shadowMap.needsUpdate = (p !== 'low');
     }
@@ -436,16 +441,51 @@ export class LightingEngine {
     if (!this.renderer || !camera || this._precompiled) return;
     if (typeof this.renderer.compile !== 'function') return;
     this._precompiled = true;
-    // Compile against the composer target when post-processing is active so Three.js
-    // compiles srgb-linear shaders instead of duplicating unused srgb canvas programs.
+    // Temporarily reveal hidden zone/interior Groups (e.g. clubIntRoot, fxRoot, waterPark,
+    // mandirRoot, school interior, amusementPark) so WebGL compiles ALL zone shaders once at launch.
+    const restoredVis = [];
+    this.scene?.traverse((obj) => {
+      if (obj !== this.scene && !obj.isMesh && !obj.isLight && obj.visible === false) {
+        restoredVis.push(obj);
+        obj.visible = true;
+      }
+    });
+
+    const pool = this.sky?.pooledLights;
+    const restoredLights = [];
+    if (Array.isArray(pool)) {
+      for (let i = 0; i < pool.length; i++) {
+        const pl = pool[i];
+        if (pl) restoredLights.push({ pl, vis: pl.visible, inten: pl.intensity });
+      }
+    }
+
     const useComposerTarget = this.graphicsMode !== 'smooth' && this.composer?.renderTarget1;
     const prevRT = useComposerTarget && this.renderer.getRenderTarget ? this.renderer.getRenderTarget() : null;
     if (useComposerTarget && this.renderer.setRenderTarget) {
       this.renderer.setRenderTarget(this.composer.renderTarget1);
     }
+
+    // Single compile pass matching the active PointLight pool count
+    const maxPL = this.sky?.disablePointLights ? 0 : (this.sky?.maxPointLights ?? 1);
+    for (let i = 0; i < restoredLights.length; i++) {
+      const pl = restoredLights[i].pl;
+      pl.visible = i < maxPL;
+      if (pl.visible && pl.intensity <= 0) pl.intensity = 0;
+    }
     try { this.renderer.compile(this.scene, camera); } catch {}
+
     if (useComposerTarget && this.renderer.setRenderTarget) {
       this.renderer.setRenderTarget(prevRT);
+    }
+
+    for (let i = 0; i < restoredVis.length; i++) {
+      restoredVis[i].visible = false;
+    }
+    for (let i = 0; i < restoredLights.length; i++) {
+      const { pl, vis, inten } = restoredLights[i];
+      pl.visible = vis;
+      pl.intensity = inten;
     }
   }
 
@@ -547,7 +587,7 @@ export class LightingEngine {
 
   _syncPostFXForLighting(isNight, underwater = false, insideClub = false) {
     if (this.bloomPass) {
-      const wantBloom = this.graphicsMode !== 'smooth' && !this._autoDegradedBloom && (this.graphicsPreset === 'high' || isNight || insideClub);
+      const wantBloom = this.graphicsMode !== 'smooth' && this.graphicsPreset !== 'low' && !this._autoDegradedBloom && (this.graphicsPreset === 'high' || isNight);
       this.bloomPass.enabled = wantBloom;
       this.bloomPass.threshold = underwater ? 1.95 : isNight ? 1.18 : 1.65;
       this.bloomPass.strength = underwater ? 0.12 : isNight ? 0.42 : 0.18;
@@ -555,6 +595,7 @@ export class LightingEngine {
       this.bloomPass.highPassUniforms.smoothWidth.value = isNight ? 0.18 : 0.24;
     }
     if (this.fxaaPass) {
+      this.fxaaPass.enabled = (this.graphicsPreset !== 'low');
       const u = this.fxaaPass.material.uniforms;
       u.uSaturation.value = underwater ? 1.06 : isNight ? 1.12 : 1.09;
       u.uContrast.value = underwater ? 1.02 : isNight ? 1.02 : 1.04;
@@ -635,9 +676,12 @@ export class LightingEngine {
         const lowMode = this.graphicsPreset === 'low';
         const sun = this.sky?.sunLight;
         if (sun) {
-          sun.castShadow = !lowMode && !insideClub && sunActive;
+          // Keep sun.castShadow & shadowMap.enabled constant so NUM_DIR_LIGHT_SHADOWS / USE_SHADOWMAP
+          // never flip on LOW toggle or insideClub (zero shader recompile stalls!).
+          sun.castShadow = sunActive;
+          if (sun.shadow) sun.shadow.intensity = lowMode ? 0 : 1;
         }
-        this.renderer.shadowMap.enabled = !lowMode && !insideClub;
+        this.renderer.shadowMap.enabled = true;
         this.renderer.shadowMap.autoUpdate = false;
         const nightState = this.sky?.isNight?.() ? 1 : 0;
         const stateChanged = (this._wasInsideClub && !insideClub) || (nightState !== this._lastSunState);

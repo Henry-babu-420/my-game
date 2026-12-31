@@ -3,6 +3,12 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { F1_SUIT_PALETTES } from './f1HeroAssets.js';
 import {
+  loadSharedMixamoAssets,
+  retargetMixamoClipsForTarget,
+  MixamoClipPlayer,
+  MixamoFbxController,
+} from './MixamoAnimator.js';
+import {
   getSculptedHumanHeadGeo,
   getHumanFaceMat,
   getHumanBodyMaterial,
@@ -180,7 +186,7 @@ function _buildGlbBoneRig(root) {
   const shadowMeshes = [];
   root.traverse((obj) => {
     if (obj.isBone && obj.name && !byName.has(obj.name)) byName.set(obj.name, obj);
-    if (obj.isMesh && (obj.name === 'avaturn_body' || obj.name === 'avaturn_look_0')) {
+    if (obj.isMesh && obj.name === 'avaturn_body') {
       shadowMeshes.push(obj);
     }
   });
@@ -1143,6 +1149,12 @@ export class CharacterRig {
     this._glbState = presetKey === 'jeet' ? _GLB_STATE_DEFAULTS() : null;
     this.usesGlbPhysics = presetKey === 'jeet';
     this._motionCtx = null;
+    this._mixamoPlayer = null;
+    this._betaRigCtrl = null;
+    this._mixamoForceProc = false;
+    this._mixamoFootTimer = 0;
+    this._mixamoFootIdx = 0;
+    this._mixamoDisposed = false;
     if (presetKey === 'jeet' && this.contactShadow) {
       this.contactShadow.position.y = 0.004;
       this.contactShadow.scale.setScalar(0.86);
@@ -1167,13 +1179,31 @@ export class CharacterRig {
     };
 
     if (presetKey === 'jeet' && typeof fetch !== 'undefined') {
+      loadSharedMixamoAssets().catch(() => { /* fallback cleanly to GLB procedural */ });
       if (_jeetGltfTemplate) {
         this._attachJeetGlb(_jeetGltfTemplate);
       } else {
         loadJeetGltfTemplate()
-          .then((tpl) => { this._attachJeetGlb(tpl); })
+          .then((tpl) => { if (!this._mixamoDisposed) this._attachJeetGlb(tpl); })
           .catch(() => { /* keep procedural jeet fallback cleanly on load error */ });
       }
+    } else if (presetKey === 'riya' && typeof fetch !== 'undefined') {
+      const betaCtrl = new MixamoFbxController({
+        targetHeight: 1.72 / (p.scale || 0.95),
+        style: 'riya',
+      });
+      betaCtrl.setCastShadow(this._lastShadowCast);
+      betaCtrl.group.visible = false;
+      this._betaRigCtrl = betaCtrl;
+      this.group.add(betaCtrl.group);
+      betaCtrl.load().then(() => {
+        if (this._mixamoDisposed) {
+          betaCtrl.dispose();
+          return;
+        }
+        betaCtrl.setCastShadow(this._lastShadowCast);
+        this._syncGlbVisibility();
+      }).catch(() => { /* keep procedural Riya cleanly on load error */ });
     }
 
     // Toggleable Scuba Diving Gear
@@ -1213,7 +1243,7 @@ export class CharacterRig {
   }
 
   _attachJeetGlb(tpl) {
-    if (!tpl || !tpl.scene || this._glbLoaded) return;
+    if (!tpl || !tpl.scene || this._glbLoaded || this._mixamoDisposed) return;
     const cloned = SkeletonUtils.clone(tpl.scene);
     const { bones, shadowMeshes } = _buildGlbBoneRig(cloned);
     this._glbRoot = cloned;
@@ -1228,20 +1258,50 @@ export class CharacterRig {
     this.group.add(cloned);
     this._syncGlbVisibility();
     this._applyGlbPose(this._pose, this._lastGlbFootYaw[0], this._lastGlbFootYaw[1]);
+
+    if (typeof fetch !== 'undefined') {
+      loadSharedMixamoAssets().then(() => {
+        if (this._mixamoDisposed || !this._glbRoot || this._mixamoPlayer) return;
+        // Always retarget from the untouched pristine T-pose template so prior _applyGlbPose mutations never skew rest offsets
+        const pristineDst = _jeetGltfTemplate?.scene || this._glbRoot;
+        const clips = retargetMixamoClipsForTarget(pristineDst, this._glbScale, true);
+        if (clips && clips.size > 0) {
+          this._mixamoPlayer = new MixamoClipPlayer(this._glbRoot, clips);
+          this._mixamoPlayer.play('stand', 0);
+          this._mixamoPlayer.update(0.001);
+        }
+      }).catch(() => { /* keep procedural GLB fallback */ });
+    }
   }
 
-  _syncGlbVisibility() {
+  _syncGlbVisibility(forceProcedural = false) {
+    this._mixamoForceProc = !!forceProcedural;
     const useGlb = !!(this._glbLoaded && this._glbRoot && !this._activeF1SuitKey);
+    const useBeta = !!(this._betaRigCtrl && this._betaRigCtrl.loaded && !this._activeF1SuitKey && !forceProcedural);
+    const hideProc = useGlb || useBeta;
     if (this._glbRoot) this._glbRoot.visible = useGlb;
-    if (this.bodySkinnedMesh) this.bodySkinnedMesh.visible = !useGlb;
-    if (this._headMesh) this._headMesh.visible = !useGlb;
+    if (this._betaRigCtrl) this._betaRigCtrl.group.visible = useBeta;
+    if (this.bodySkinnedMesh) this.bodySkinnedMesh.visible = !hideProc;
+    if (this._headMesh) this._headMesh.visible = !hideProc;
     if (this._headDressMeshes) {
-      const showProcHeadDress = !useGlb && !this._activeF1SuitKey;
+      const showProcHeadDress = !hideProc && !this._activeF1SuitKey;
       for (let i = 0; i < this._headDressMeshes.length; i++) this._headDressMeshes[i].visible = showProcHeadDress;
     }
     if (this._casualTorsoMeshes) {
-      const showProcCasual = !useGlb && !this._activeF1SuitKey;
+      const showProcCasual = !hideProc && !this._activeF1SuitKey;
       for (let i = 0; i < this._casualTorsoMeshes.length; i++) this._casualTorsoMeshes[i].visible = showProcCasual;
+    }
+  }
+
+  dispose() {
+    this._mixamoDisposed = true;
+    if (this._mixamoPlayer) {
+      this._mixamoPlayer.dispose();
+      this._mixamoPlayer = null;
+    }
+    if (this._betaRigCtrl) {
+      this._betaRigCtrl.dispose();
+      this._betaRigCtrl = null;
     }
   }
 
@@ -1534,7 +1594,65 @@ export class CharacterRig {
       }
       tCurlL = 0.26;
       tCurlR = 0.26;
-    } else if (state === 'sit' || state === 'ride_bike' || state === 'drive_f1' || state === 'tube_relax') {
+    } else if (state === 'ride_bike') {
+      // Motorcycle straddle posture tuned to bike saddle (y=0.875, z=-0.28), tank half-width (±0.195),
+      // footpegs (±0.174, 0.36, 0.02), and handlebar grips (±0.30, 1.05, 0.45)
+      const vib = Math.sin(t * 2.2) * 0.006;
+      tHipsY = -0.60;
+      tHipsZ = -0.08;
+      tHipsRx = 0.08;
+      tSpineRx = 0.36 + vib;
+      tHeadRx = -0.16;
+      tHeadRy = Math.sin(t * 0.45) * 0.05;
+      tShL = -0.03;
+      tShR = 0.03;
+      tLlx = -1.08;
+      tRlx = -1.08;
+      tLlz = 0.35;
+      tRlz = -0.35;
+      tLly = 0.10;
+      tRly = -0.10;
+      tLkx = 1.36;
+      tRkx = 1.36;
+      tLfx = -0.22;
+      tRfx = -0.22;
+      tLax = -1.26;
+      tRax = -1.26;
+      tLaz = 0.04;
+      tRaz = -0.04;
+      tLex = -0.22;
+      tRex = -0.22;
+      tCurlL = 0.88;
+      tCurlR = 0.88;
+    } else if (state === 'pedal') {
+      // Bicycle straddle posture tuned to saddle (y=0.945, z=-0.24), pedals (±0.12, 0.36, -0.04), grips (±0.245, 0.98, 0.42)
+      const cyc = Math.sin(this.animTime);
+      tHipsY = -0.48;
+      tHipsZ = -0.04;
+      tHipsRx = 0.08;
+      tSpineRx = 0.36;
+      tHeadRx = -0.16;
+      tShL = -0.03;
+      tShR = 0.03;
+      tLlx = -0.92 + cyc * 0.32;
+      tRlx = -0.92 - cyc * 0.32;
+      tLlz = 0.20;
+      tRlz = -0.20;
+      tLly = 0.06;
+      tRly = -0.06;
+      tLkx = 1.24 + Math.max(0, -cyc) * 0.24;
+      tRkx = 1.24 + Math.max(0, cyc) * 0.24;
+      tLfx = -0.22;
+      tRfx = -0.22;
+      tLax = -1.22;
+      tRax = -1.22;
+      tLaz = 0.02;
+      tRaz = -0.02;
+      tLex = -0.22;
+      tRex = -0.22;
+      tCurlL = 0.85;
+      tCurlR = 0.85;
+    } else if (state === 'sit' || state === 'drive_f1' || state === 'drive_auto' || state === 'drive_truck' || state === 'coaster_ride' || state === 'tube_relax') {
       tCurlL = 0.65;
       tCurlR = 0.65;
       tLly = 0.06;
@@ -1613,7 +1731,7 @@ export class CharacterRig {
     const ikHipR = _stepSpring(gs.sIkHipR, ikHipRTarget, 18, safeDt);
     const ikKneeR = _stepSpring(gs.sIkKneeR, ikKneeRTarget, 18, safeDt);
 
-    const immediate = state === 'sit' || state === 'ride_bike' || state === 'drive_f1' || state === 'swim' || state === 'dive';
+    const immediate = state === 'sit' || state === 'ride_bike' || state === 'pedal' || state === 'drive_f1' || state === 'drive_auto' || state === 'drive_truck' || state === 'coaster_ride' || state === 'swim' || state === 'dive';
     const blendAlpha = (safeDt <= 0 || immediate) ? 1 : 1 - Math.exp(-13.5 * safeDt);
     const L = THREE.MathUtils.lerp;
     gs.hipsY = springPelvis + ikDrop;
@@ -1704,6 +1822,9 @@ export class CharacterRig {
       for (let i = 0; i < this._glbShadowMeshes.length; i++) {
         this._glbShadowMeshes[i].castShadow = flag;
       }
+    }
+    if (this._betaRigCtrl) {
+      this._betaRigCtrl.setCastShadow(flag);
     }
   }
 
@@ -1880,8 +2001,8 @@ export class CharacterRig {
     }
 
     // Check whether state requires crisp biomechanical damping vs immediate posture transition
-    const immediateStates = state === 'swim' || state === 'dive' || state === 'tread' || state === 'tube_relax' || state === 'lounger_sunbathe' || state === 'slide_ride' || state === 'sit' || state === 'drive_f1' || state === 'ride_bike' || state === 'beg' || state === 'hug' || state === 'kiss' || state === 'namaste' || state === 'aarti' || state === 'dj_mix' || state === 'bartender_pour';
-    const prevImmediate = this._lastAnimState === 'swim' || this._lastAnimState === 'dive' || this._lastAnimState === 'tread' || this._lastAnimState === 'tube_relax' || this._lastAnimState === 'lounger_sunbathe' || this._lastAnimState === 'slide_ride' || this._lastAnimState === 'sit' || this._lastAnimState === 'drive_f1' || this._lastAnimState === 'ride_bike' || this._lastAnimState === 'beg';
+    const immediateStates = state === 'swim' || state === 'dive' || state === 'tread' || state === 'tube_relax' || state === 'lounger_sunbathe' || state === 'slide_ride' || state === 'sit' || state === 'drive_f1' || state === 'drive_auto' || state === 'drive_truck' || state === 'ride_bike' || state === 'pedal' || state === 'coaster_ride' || state === 'beg' || state === 'hug' || state === 'kiss' || state === 'namaste' || state === 'aarti' || state === 'dj_mix' || state === 'bartender_pour';
+    const prevImmediate = this._lastAnimState === 'swim' || this._lastAnimState === 'dive' || this._lastAnimState === 'tread' || this._lastAnimState === 'tube_relax' || this._lastAnimState === 'lounger_sunbathe' || this._lastAnimState === 'slide_ride' || this._lastAnimState === 'sit' || this._lastAnimState === 'drive_f1' || this._lastAnimState === 'drive_auto' || this._lastAnimState === 'drive_truck' || this._lastAnimState === 'ride_bike' || this._lastAnimState === 'pedal' || this._lastAnimState === 'coaster_ride' || this._lastAnimState === 'beg';
     const hardSnap = this._lastAnimState === null || dt <= 0 || immediateStates || prevImmediate || !!this.gesture || this.isSpeaking;
     const damp = hardSnap ? 1 : 1 - Math.exp(-14.5 * Math.min(0.1, dt));
     this._lastAnimState = state;
@@ -2534,7 +2655,69 @@ export class CharacterRig {
 
     this._lastGlbFootYaw[0] = lly;
     this._lastGlbFootYaw[1] = rly;
+
+    const isMixamoState =
+      state === 'idle' || state === 'stand' || state === 'land' ||
+      state === 'walk' || state === 'run' || state === 'jump';
+    const speakingOverlay = (state === 'idle' || state === 'stand') && (!!this.gesture || this.isSpeaking);
+
+    if (this._betaRigCtrl && this._betaRigCtrl.loaded && !this._activeF1SuitKey) {
+      const wantsBeta = isMixamoState && !speakingOverlay;
+      if (this._mixamoForceProc !== !wantsBeta) this._syncGlbVisibility(!wantsBeta);
+      if (wantsBeta) {
+        const isMove = state === 'walk' || state === 'run';
+        const horizSpd = this._motionCtx?.horizSpeed ?? (Number.isFinite(speed) ? Math.abs(speed) : 0);
+        const clipName = isMove ? 'run' : state;
+        const clipRate = isMove
+          ? THREE.MathUtils.clamp((horizSpd || 4.8) / 5.4, 0.72, 1.32)
+          : 1.0;
+        const fade = state === 'jump' ? 0.10 : 0.20;
+        this._betaRigCtrl.playAnimation(clipName, fade, clipRate);
+        this._betaRigCtrl.update(clampedDt);
+        return;
+      }
+    }
+
     if (this._glbLoaded && this._glbRoot && !this._activeF1SuitKey) {
+      if (this._mixamoPlayer && isMixamoState && !speakingOverlay && !(this._motionCtx?.knockdownProgress > 0)) {
+        if (this._wasProceduralGlb) {
+          this._wasProceduralGlb = false;
+          const bHips = this._glbBones?.Hips;
+          if (bHips) bHips.bone.position.copy(bHips.restPos);
+          if (this._glbState) {
+            this._glbState.hipsX = 0;
+            this._glbState.hipsY = 0;
+            this._glbState.hipsZ = 0;
+            this._glbState.hipsRx = 0;
+            this._glbState.sPelvisY.x = 0;
+            this._glbState.sPelvisY.v = 0;
+          }
+        }
+        const isMove = state === 'walk' || state === 'run';
+        const horizSpd = this._motionCtx?.horizSpeed ?? (Number.isFinite(speed) ? Math.abs(speed) : 0);
+        const clipName = isMove ? 'run' : state;
+        const clipRate = isMove
+          ? THREE.MathUtils.clamp((horizSpd || 4.8) / 5.4, 0.72, 1.32)
+          : 1.0;
+        const fade = state === 'jump' ? 0.10 : 0.20;
+        this._mixamoPlayer.play(clipName, fade, clipRate);
+        this._mixamoPlayer.update(clampedDt);
+        // Trigger synchronized footstep audio & ground dust particles on Mixamo run strides
+        if (isMove && this._motionCtx?.onFootPlant && clampedDt > 0) {
+          const halfCycle = 0.316 / clipRate;
+          this._mixamoFootTimer += clampedDt;
+          if (this._mixamoFootTimer >= halfCycle) {
+            this._mixamoFootTimer -= halfCycle;
+            this._mixamoFootIdx = 1 - this._mixamoFootIdx;
+            this._motionCtx.onFootPlant(this._mixamoFootIdx, state === 'run' || horizSpd >= 5.2, horizSpd);
+          }
+        } else {
+          this._mixamoFootTimer = 0;
+        }
+        return;
+      }
+      this._wasProceduralGlb = true;
+      if (this._mixamoPlayer) this._mixamoPlayer.pauseToProcedural();
       this._applyGlbPose(p, lly, rly, state, dt, speed);
     }
   }

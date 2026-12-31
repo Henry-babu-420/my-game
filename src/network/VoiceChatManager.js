@@ -200,7 +200,7 @@ export class VoiceChatManager {
       const ctx = this._ensureMeterCtx();
       if (!ctx) return;
       this._meterAnalyser = ctx.createAnalyser();
-      this._meterAnalyser.fftSize = 256;
+      this._meterAnalyser.fftSize = 128;
       this._meterSource = ctx.createMediaStreamSource(stream);
       this._meterSource.connect(this._meterAnalyser);
       this._meterData = new Uint8Array(this._meterAnalyser.frequencyBinCount);
@@ -214,7 +214,7 @@ export class VoiceChatManager {
       if (!ctx) return;
       const src = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
-      analyser.fftSize = 128;
+      analyser.fftSize = 64;
       src.connect(analyser);
       entry.rSource = src;
       entry.rAnalyser = analyser;

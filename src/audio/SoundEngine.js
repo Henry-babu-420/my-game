@@ -1237,10 +1237,25 @@ export class SoundEngine {
     const gain = b.getGain();
     const duck = this._voiceDuckScale ?? 1.0;
     const mVol = this.muted || this.musicMuted ? 0 : Math.min(1, this.musicVolume * duck);
-    active.volume = Math.min(1, mVol * gain);
+    const targetVol = Math.min(1, mVol * gain);
+    if (Math.abs((active.volume ?? 0) - targetVol) > 0.01) {
+      active.volume = targetVol;
+    }
     if ((this.muted || this.musicMuted || gain <= 0.008) && !active.paused) {
       try { active.pause(); } catch (_) {}
     }
+  }
+
+  _tryPlayAudioThrottled(audio, key) {
+    if (!audio || !audio.paused) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this._audioRetryAt = this._audioRetryAt || {};
+    if (now - (this._audioRetryAt[key] || 0) < 1000) return;
+    this._audioRetryAt[key] = now;
+    try {
+      const p = audio.play();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch (_) {}
   }
 
   // Lazy on-demand venue streaming — never preloads MP3 assets before player enters the venue
@@ -1309,6 +1324,9 @@ export class SoundEngine {
   playWaterParkTrack(index = 0) { return this._playVenueTrack('wp', index); }
 
   updateWaterParkAudio(edgeDist = 999, rainDanceDist = 999) {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - (this._lastWpAudioMs || 0) < 100) return;
+    this._lastWpAudioMs = now;
     // Strictly scoped ONLY inside Water Park perimeter (edgeDist < 18m -> silent across rest of map & DJ Club!)
     const boundaryGain = edgeDist >= 18 ? 0 : Math.pow(Math.max(0, 1 - edgeDist / 18), 1.45);
     const stageBoost = edgeDist <= 0.1 && rainDanceDist < 28 ? 0.62 + 0.38 * Math.max(0, 1 - rainDanceDist / 28) : 0.62;
@@ -1325,17 +1343,16 @@ export class SoundEngine {
     if (active && !this._wpAudioFailed) {
       this._pauseVenueOtherTracks('wp', this.wpTrackIndex);
       active.muted = false;
-      active.volume = Math.min(1, mVol * (this._voiceDuckScale ?? 1.0) * gain);
-      if (active.paused) {
-        try {
-          const p = active.play();
-          if (p && typeof p.catch === 'function') p.catch(() => {});
-        } catch (_) {}
-      }
+      const targetVol = Math.min(1, mVol * (this._voiceDuckScale ?? 1.0) * gain);
+      if (Math.abs((active.volume ?? 0) - targetVol) > 0.01) active.volume = targetVol;
+      this._tryPlayAudioThrottled(active, 'wp');
     }
   }
 
   updateDJClubAudio(dt, edgeDist = 999) {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - (this._lastDjAudioMs || 0) < 100) return;
+    this._lastDjAudioMs = now;
     const gain = edgeDist >= 38 ? 0 : Math.pow(Math.max(0, 1 - edgeDist / 38), 1.45);
     this.clubAudioGain = gain;
     if (this.muted || this.musicMuted || gain <= 0.008) {
@@ -1350,13 +1367,9 @@ export class SoundEngine {
     if (active && !this._djAudioFailed) {
       this._pauseOtherDJTracks(this.djTrackIndex);
       active.muted = false;
-      active.volume = Math.min(1, mVol * (this._voiceDuckScale ?? 1.0) * gain);
-      if (active.paused) {
-        try {
-          const p = active.play();
-          if (p && typeof p.catch === 'function') p.catch(() => {});
-        } catch (_) {}
-      }
+      const targetVol = Math.min(1, mVol * (this._voiceDuckScale ?? 1.0) * gain);
+      if (Math.abs((active.volume ?? 0) - targetVol) > 0.01) active.volume = targetVol;
+      this._tryPlayAudioThrottled(active, 'dj');
       return;
     }
 
@@ -1862,6 +1875,9 @@ export class SoundEngine {
   }
 
   updateVandeSpatialAudio(edgeDist = 0, active = true) {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - (this._lastVandeAudioMs || 0) < 100) return;
+    this._lastVandeAudioMs = now;
     // Audible strictly inside & right at College boundary (0m -> 1.0, fades out completely by 22m!)
     const gain = !active || edgeDist >= 22 ? 0 : Math.pow(Math.max(0, 1 - edgeDist / 22), 1.4);
     this.vandeSpatialGain = gain;
@@ -1872,12 +1888,10 @@ export class SoundEngine {
         try { this.vandeAudio.pause(); } catch (_) {}
       }
     } else {
-      this.vandeAudio.volume = Math.min(1, this.musicVolume * gain);
-      if (this.vandePlaying && !this.vandeEnded && this.vandeAudio.paused) {
-        try {
-          const p = this.vandeAudio.play();
-          if (p && typeof p.catch === 'function') p.catch(() => {});
-        } catch (_) {}
+      const targetVol = Math.min(1, this.musicVolume * gain);
+      if (Math.abs((this.vandeAudio.volume ?? 0) - targetVol) > 0.01) this.vandeAudio.volume = targetVol;
+      if (this.vandePlaying && !this.vandeEnded) {
+        this._tryPlayAudioThrottled(this.vandeAudio, 'vande');
       }
     }
   }
@@ -1899,7 +1913,7 @@ export class SoundEngine {
     if (typeof Audio === 'undefined') return null;
     if (!this.ramBhajanAudio) {
       this.ramBhajanAudio = new Audio('./audio/ram_bhajan.mp3');
-      this.ramBhajanAudio.preload = 'metadata';
+      this.ramBhajanAudio.preload = 'none';
       this.ramBhajanAudio.loop = true;
     }
     return this.ramBhajanAudio;
@@ -1908,6 +1922,9 @@ export class SoundEngine {
   warmUpRamBhajanAudio() {}
 
   updateRamBhajanSpatialAudio(edgeDist = 999) {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - (this._lastRamAudioMs || 0) < 100) return;
+    this._lastRamAudioMs = now;
     // Strictly audible ONLY inside Ayodhya Shri Ram Mandir & within 32m perimeter! Completely silent elsewhere on the map!
     const gain = edgeDist >= 32 ? 0 : Math.pow(Math.max(0, 1 - edgeDist / 32), 1.45);
     this.ramBhajanSpatialGain = gain;
@@ -1924,13 +1941,11 @@ export class SoundEngine {
     const audio = this._ensureRamBhajanAudio();
     this.ramBhajanPlaying = true;
     if (!audio) return;
-    audio.volume = Math.min(1, this.musicVolume * gain);
+    const targetVol = Math.min(1, this.musicVolume * gain);
+    if (Math.abs((audio.volume ?? 0) - targetVol) > 0.01) audio.volume = targetVol;
     if (audio.paused) {
-      try {
-        audio.muted = false;
-        const p = audio.play();
-        if (p && typeof p.catch === 'function') p.catch(() => {});
-      } catch (_) {}
+      audio.muted = false;
+      this._tryPlayAudioThrottled(audio, 'ram');
     }
   }
 
