@@ -44,6 +44,29 @@ SHARED_F1_HANS_COLLAR_GEO.rotateX(Math.PI / 2);
 const SHARED_F1_HANS_STRAP_GEO = new THREE.BoxGeometry(0.046, 0.018, 0.20);
 const SHARED_F1_CARBON_MAT = new THREE.MeshStandardMaterial({ color: 0x181c22, roughness: 0.42, metalness: 0.28 });
 const SHARED_F1_NOMEX_MAT = new THREE.MeshStandardMaterial({ color: 0x15181e, roughness: 0.85, metalness: 0.04 });
+// Lightweight shared casual accessories for Jeet (zero per-instance materials, castShadow = false)
+const SHARED_LANYARD_GEO = new THREE.BoxGeometry(0.015, 0.172, 0.004);
+const SHARED_LANYARD_NECK_GEO = new THREE.TorusGeometry(0.080, 0.0065, 5, 14);
+SHARED_LANYARD_NECK_GEO.rotateX(Math.PI / 2);
+const SHARED_LANYARD_CLIP_GEO = new THREE.BoxGeometry(0.012, 0.022, 0.007);
+const SHARED_ID_BADGE_GEO = new THREE.BoxGeometry(0.068, 0.044, 0.0035);
+const SHARED_ID_BADGE_BORDER_GEO = new THREE.BoxGeometry(0.071, 0.047, 0.0022);
+const SHARED_WATCH_BAND_GEO = new THREE.TorusGeometry(0.0305, 0.0052, 5, 14);
+SHARED_WATCH_BAND_GEO.rotateX(Math.PI / 2);
+const SHARED_WATCH_CASE_GEO = new THREE.CylinderGeometry(0.0145, 0.0145, 0.007, 12);
+SHARED_WATCH_CASE_GEO.rotateZ(Math.PI / 2);
+const SHARED_WATCH_DIAL_GEO = new THREE.CylinderGeometry(0.0115, 0.0115, 0.0076, 12);
+SHARED_WATCH_DIAL_GEO.rotateZ(Math.PI / 2);
+const SHARED_KALAVA_GEO = new THREE.TorusGeometry(0.0302, 0.0035, 5, 14);
+SHARED_KALAVA_GEO.rotateX(Math.PI / 2);
+const SHARED_RING_GEO = new THREE.TorusGeometry(0.0078, 0.0020, 5, 10);
+SHARED_RING_GEO.rotateX(Math.PI / 2);
+const SHARED_LANYARD_MAT = new THREE.MeshStandardMaterial({ color: 0x1e54c8, roughness: 0.62, metalness: 0.04 });
+const SHARED_BADGE_WHITE_MAT = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.36, metalness: 0.02 });
+const SHARED_BADGE_TRIM_MAT = new THREE.MeshStandardMaterial({ color: 0xd8dee6, roughness: 0.44, metalness: 0.08 });
+const SHARED_STEEL_MAT = new THREE.MeshStandardMaterial({ color: 0xd6dde6, roughness: 0.24, metalness: 0.86 });
+const SHARED_WATCH_DIAL_MAT = new THREE.MeshStandardMaterial({ color: 0xc5ced9, roughness: 0.28, metalness: 0.35 });
+const SHARED_KALAVA_MAT = new THREE.MeshStandardMaterial({ color: 0xe84a1b, roughness: 0.85, metalness: 0.02 });
 const F1_HELMET_MAT_CACHE = new Map();
 function getF1HelmetTeamMats(cfg) {
   const key = cfg?.key || 'f1-01';
@@ -173,11 +196,11 @@ const SHARED_CUP_MAT = new THREE.MeshStandardMaterial({ color: 0x111520, emissiv
 
 export const CHARACTER_PRESETS = {
   jeet: {
-    skin: 0xc58c64,
-    hair: 0x161413,
-    shirt: 0x243447,
-    pants: '#2c4870',
-    shoes: 0xe6eaf0,
+    skin: 0xc2865e,
+    hair: 0x151211,
+    shirt: 0xf4f6f8,
+    pants: '#1b1e24',
+    shoes: 0x3b414a,
     gender: 'male',
     scale: 1.0,
   },
@@ -593,13 +616,14 @@ export class CharacterRig {
     const isFemale = p.gender === 'female';
     const isKid = presetKey === 'chota_bhai';
     const fullSleeves = !p.swimwear && !!(p.tie || p.aartiPlate || presetKey === 'bouncer' || presetKey === 'dj_pro' || presetKey === 'maa' || presetKey === 'badi_didi' || presetKey === 'bhakt_f');
+    const rolledSleeve = presetKey === 'jeet' && !p.swimwear;
     const withKurti = isFemale && (presetKey === 'maa' || presetKey === 'didi' || presetKey === 'badi_didi' || presetKey === 'bhakt_f');
-    const shoulderX = isKid ? 0.148 : isFemale ? 0.152 : 0.178;
+    const shoulderX = isKid ? 0.148 : isFemale ? 0.152 : 0.184;
     const hipX = isFemale ? 0.094 : 0.098;
 
     // Grounded Dual-Sole Contact Shadow
     const contactShadow = new THREE.Mesh(SHARED_CONTACT_GEO, SHARED_CONTACT_MAT);
-    contactShadow.position.y = 0.012;
+    contactShadow.position.y = 0.005;
     contactShadow.userData.noSSAO = true;
     this.group.add(contactShadow);
     this.contactShadow = contactShadow;
@@ -650,7 +674,7 @@ export class CharacterRig {
     this.rightLegPivot.add(this.rightKneePivot);
 
     // 2. Single Seamless Watertight Anatomical SkinnedMesh Body (Torso + Neck + Arms + Hands + Legs + Footwear!)
-    const bodyGeo = getSkinnedHumanBodyGeo(isFemale, fullSleeves, withKurti);
+    const bodyGeo = getSkinnedHumanBodyGeo(isFemale, fullSleeves, withKurti, rolledSleeve);
     const bodyMat = getHumanBodyMaterial(p, presetKey);
     const bodyMesh = new THREE.SkinnedMesh(bodyGeo, bodyMat);
     const bones = [
@@ -694,7 +718,7 @@ export class CharacterRig {
     this._activeF1SuitKey = null;
 
     // 3. High-Resolution Sculpted Head (34x26) + Cornea Eye Gloss + Ears + Layered Hair Strand Cards
-    const headGeo = getSculptedHumanHeadGeo(isFemale);
+    const headGeo = getSculptedHumanHeadGeo(isFemale, presetKey === 'jeet');
     const headMesh = new THREE.Mesh(headGeo, getHumanFaceMat(p, presetKey));
     headMesh.castShadow = isLocalPlayer;
     headMesh.receiveShadow = true;
@@ -745,6 +769,74 @@ export class CharacterRig {
       this.headGroup.add(this.mouthMesh);
     }
     this.currentMood = 'neutral';
+
+    this._casualTorsoMeshes = [];
+    if (presetKey === 'jeet' && !p.swimwear) {
+      // Royal-blue neck lanyard draping smoothly into generic blank white chest ID badge (no personal text, castShadow=false)
+      const lanyardGroup = new THREE.Group();
+      const neckLoop = new THREE.Mesh(SHARED_LANYARD_NECK_GEO, SHARED_LANYARD_MAT);
+      neckLoop.position.set(0, 0.270, 0.008);
+      neckLoop.scale.set(0.96, 1.0, 0.90);
+      neckLoop.rotation.x = 0.26;
+      neckLoop.castShadow = false;
+      lanyardGroup.add(neckLoop);
+
+      const upAxis = new THREE.Vector3(0, 1, 0);
+      const apex = new THREE.Vector3(0, 0.095, 0.143);
+      for (const sx of [-1, 1]) {
+        const strapTop = new THREE.Vector3(sx * 0.062, 0.246, 0.088);
+        const dir = apex.clone().sub(strapTop).normalize();
+        const strap = new THREE.Mesh(SHARED_LANYARD_GEO, SHARED_LANYARD_MAT);
+        strap.position.copy(strapTop).add(apex).multiplyScalar(0.5);
+        strap.quaternion.setFromUnitVectors(upAxis, dir);
+        strap.castShadow = false;
+        lanyardGroup.add(strap);
+      }
+      const clip = new THREE.Mesh(SHARED_LANYARD_CLIP_GEO, SHARED_STEEL_MAT);
+      clip.position.set(0, 0.088, 0.144);
+      clip.castShadow = false;
+      const badgeBorder = new THREE.Mesh(SHARED_ID_BADGE_BORDER_GEO, SHARED_BADGE_TRIM_MAT);
+      badgeBorder.position.set(0, 0.056, 0.142);
+      badgeBorder.rotation.x = -0.02;
+      badgeBorder.castShadow = false;
+      const badgeCard = new THREE.Mesh(SHARED_ID_BADGE_GEO, SHARED_BADGE_WHITE_MAT);
+      badgeCard.position.set(0, 0.056, 0.1435);
+      badgeCard.rotation.x = -0.02;
+      badgeCard.castShadow = false;
+      lanyardGroup.add(clip, badgeBorder, badgeCard);
+      this.torso.add(lanyardGroup);
+      this._casualTorsoMeshes.push(lanyardGroup);
+
+      // Left-wrist steel analog wristwatch + right-wrist orange-red kalava thread + small silver ring
+      const watchGroup = new THREE.Group();
+      watchGroup.position.set(0, -0.206, 0);
+      const wBand = new THREE.Mesh(SHARED_WATCH_BAND_GEO, SHARED_STEEL_MAT);
+      wBand.scale.set(0.95, 1.0, 1.04);
+      wBand.castShadow = false;
+      const wCase = new THREE.Mesh(SHARED_WATCH_CASE_GEO, SHARED_STEEL_MAT);
+      wCase.position.set(-0.028, 0, 0.002);
+      wCase.castShadow = false;
+      const wDial = new THREE.Mesh(SHARED_WATCH_DIAL_GEO, SHARED_WATCH_DIAL_MAT);
+      wDial.position.set(-0.0285, 0, 0.002);
+      wDial.castShadow = false;
+      watchGroup.add(wBand, wCase, wDial);
+      this.leftElbowPivot.add(watchGroup);
+      this._casualTorsoMeshes.push(watchGroup);
+
+      const kalava = new THREE.Mesh(SHARED_KALAVA_GEO, SHARED_KALAVA_MAT);
+      kalava.position.set(0, -0.206, 0);
+      kalava.scale.set(0.95, 1.0, 1.04);
+      kalava.castShadow = false;
+      this.rightElbowPivot.add(kalava);
+      this._casualTorsoMeshes.push(kalava);
+
+      const ring = new THREE.Mesh(SHARED_RING_GEO, SHARED_STEEL_MAT);
+      ring.position.set(0.004, -0.264, 0.007);
+      ring.rotation.z = 0.14;
+      ring.castShadow = false;
+      this.rightElbowPivot.add(ring);
+      this._casualTorsoMeshes.push(ring);
+    }
 
     if (p.aartiPlate) {
       const aartiGroup = new THREE.Group();
@@ -850,6 +942,9 @@ export class CharacterRig {
       if (this._headDressMeshes) {
         for (let i = 0; i < this._headDressMeshes.length; i++) this._headDressMeshes[i].visible = true;
       }
+      if (this._casualTorsoMeshes) {
+        for (let i = 0; i < this._casualTorsoMeshes.length; i++) this._casualTorsoMeshes[i].visible = true;
+      }
       if (this.f1HelmetGroup) this.f1HelmetGroup.visible = false;
       if (this.f1HansGroup) this.f1HansGroup.visible = false;
       return;
@@ -863,6 +958,9 @@ export class CharacterRig {
     }
     if (this._headDressMeshes) {
       for (let i = 0; i < this._headDressMeshes.length; i++) this._headDressMeshes[i].visible = false;
+    }
+    if (this._casualTorsoMeshes) {
+      for (let i = 0; i < this._casualTorsoMeshes.length; i++) this._casualTorsoMeshes[i].visible = false;
     }
     if (!this.f1HelmetGroup) {
       const hg = new THREE.Group();
@@ -1522,10 +1620,10 @@ export class CharacterRig {
       rex = -1.05 + Math.cos(t * 5.2) * 0.22;
       hy = Math.sin(t * 0.7) * 0.22;
     } else {
-      // Natural human breathing + gentle asymmetric weight-shift idle (arms hang cleanly outside hips!)
+      // Natural human breathing + gentle asymmetric weight-shift idle (soles flush on y=0, arms clear of hips!)
       const breath = Math.sin(t * 1.85);
       const sway = Math.sin(t * 0.65);
-      by = breath * 0.006;
+      by = breath * 0.003 - 0.002;
       tx = 0.015 + breath * 0.014;
       tz = sway * 0.014;
       llz = -0.022 - Math.max(0, sway) * 0.012;
