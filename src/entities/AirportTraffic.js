@@ -236,7 +236,7 @@ const FLIGHT_SPECS = [
   { id: 0, code: 'AI-402', airline: 'Air India', bodyHex: 0xf6f8fa, accentHex: 0xc82824, tailHex: 0xb81d18, trimHex: 0xd9a84a, cruiseAlt: 96, startAp: 0, gateIdx: 0, startPhase: 'parked', startT: 2.0 },
   { id: 1, code: '6E-215', airline: 'IndiGo', bodyHex: 0xf5f7fa, accentHex: 0x163c8c, tailHex: 0x12327a, trimHex: 0x3ea4f0, cruiseAlt: 112, startAp: 1, gateIdx: 0, startPhase: 'parked', startT: 16.0 },
   { id: 2, code: 'QP-118', airline: 'Akasa Air', bodyHex: 0xf7f7f8, accentHex: 0xd95f18, tailHex: 0x5c2478, trimHex: 0xf08c2b, cruiseAlt: 118, startAp: 0, gateIdx: 1, startPhase: 'cruise', startT: 0.14 },
-  { id: 3, code: 'UK-709', airline: 'Vistara', bodyHex: 0xf4f2f6, accentHex: 0x4b225e, tailHex: 0x4b225e, trimHex: 0xd4ad5a, cruiseAlt: 124, startAp: 1, gateIdx: 1, startPhase: 'approach_land', startT: 0.42 },
+  { id: 3, code: 'UK-709', airline: 'Vistara', bodyHex: 0xf4f2f6, accentHex: 0x4b225e, tailHex: 0x4b225e, trimHex: 0xd4ad5a, cruiseAlt: 124, startAp: 1, gateIdx: 1, startPhase: 'cruise', startT: 0.56 },
   { id: 4, code: 'SG-441', airline: 'SpiceJet', bodyHex: 0xf6f6f6, accentHex: 0xd4221e, tailHex: 0xc41c18, trimHex: 0xf0b840, cruiseAlt: 138, startAp: 1, gateIdx: 2, startPhase: 'parked', startT: 4.0 },
   { id: 5, code: 'IX-512', airline: 'AI Express', bodyHex: 0xf5f7fa, accentHex: 0xc24822, tailHex: 0x1b4075, trimHex: 0x3898d4, cruiseAlt: 136, startAp: 0, gateIdx: 2, startPhase: 'cruise', startT: 0.44 },
   { id: 6, code: 'EK-504', airline: 'Emirates', bodyHex: 0xf7f4eb, accentHex: 0xb98d3c, tailHex: 0xbe1e2d, trimHex: 0x12783c, cruiseAlt: 152, startAp: 1, gateIdx: 1, startPhase: 'cruise', startT: 0.30 },
@@ -425,7 +425,8 @@ export class AirportTrafficSystem {
 
     const vfShape = new THREE.Shape();
     vfShape.moveTo(-2.6, 0);
-    vfShape.lineTo(0.75, 0);
+    vfShape.lineTo(1.85, 0);
+    vfShape.lineTo(0.45, 0.55);
     vfShape.lineTo(-0.55, 3.85);
     vfShape.lineTo(-2.35, 3.85);
     vfShape.closePath();
@@ -453,7 +454,7 @@ export class AirportTrafficSystem {
     this._wheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.22, 12);
     this._wheelGeo.rotateZ(Math.PI / 2);
     this._strutGeo = new THREE.CylinderGeometry(0.07, 0.07, 1.35, 10);
-    this._wingBoxGeo = new THREE.CapsuleGeometry(1.15, 3.8, 6, 12);
+    this._wingBoxGeo = new THREE.CapsuleGeometry(0.95, 3.6, 6, 12);
     this._wingBoxGeo.rotateX(Math.PI / 2);
   }
 
@@ -668,15 +669,13 @@ export class AirportTrafficSystem {
       efisPanel.position.set(0, 2.15, 8.65);
       nose = new THREE.Mesh(this._noseGeo, whiteMat);
       nose.position.set(0, 2.25, 7.35);
-      const radomeTip = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 8), darkMetal);
-      radomeTip.position.set(0, 2.20, 11.42);
       const cockpitGlass = new THREE.Mesh(new THREE.CylinderGeometry(1.06, 1.24, 1.12, 12, 1, false, -Math.PI * 0.42, Math.PI * 0.84), cockpitGlassMat);
       cockpitGlass.position.set(0, 2.66, 8.55);
       cockpitGlass.rotation.x = 0.34;
       const glareBrow = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.10, 0.85), darkMetal);
       glareBrow.position.set(0, 2.95, 8.35);
       glareBrow.rotation.x = 0.26;
-      staticBuild.add(cockBulkhead, efisPanel, nose, radomeTip, cockpitGlass, glareBrow);
+      staticBuild.add(cockBulkhead, efisPanel, nose, cockpitGlass, glareBrow);
 
       for (const mx of [-0.54, 0, 0.54]) {
         const mul = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.95, 0.055), darkMetal);
@@ -721,8 +720,8 @@ export class AirportTrafficSystem {
       rudderTrim.position.set(0, 4.95, -12.35);
       rudderTrim.rotation.x = -0.38;
       const wingBox = new THREE.Mesh(this._wingBoxGeo, whiteMat);
-      wingBox.scale.set(1.38, 0.56, 1.15);
-      wingBox.position.set(0, 1.18, 0.35);
+      wingBox.scale.set(1.12, 0.44, 1.0);
+      wingBox.position.set(0, 1.24, 0.35);
       wingR = new THREE.Mesh(this._sweptWingGeoR, wingMat);
       wingR.position.set(0.92, 1.48, 0.72);
       wingR.rotation.z = 0.062;
@@ -781,19 +780,19 @@ export class AirportTrafficSystem {
     }
 
     const flapR = new THREE.Mesh(SHARED_AIR_GEOS.flap, wingMat);
-    flapR.position.set(4.1, 1.56, -0.78);
+    flapR.position.set(4.1, 1.67, -1.16);
     flapR.rotation.y = 0.26;
     flapR.rotation.z = 0.062;
     const flapL = new THREE.Mesh(SHARED_AIR_GEOS.flap, wingMat);
-    flapL.position.set(-4.1, 1.56, -0.78);
+    flapL.position.set(-4.1, 1.67, -1.16);
     flapL.rotation.y = -0.26;
     flapL.rotation.z = -0.062;
     const spoilerR = new THREE.Mesh(SHARED_AIR_GEOS.spoiler, accentMat);
-    spoilerR.position.set(4.1, 1.84, -0.18);
+    spoilerR.position.set(4.1, 1.88, -0.22);
     spoilerR.rotation.y = 0.26;
     spoilerR.rotation.z = 0.062;
     const spoilerL = new THREE.Mesh(SHARED_AIR_GEOS.spoiler, accentMat);
-    spoilerL.position.set(-4.1, 1.84, -0.18);
+    spoilerL.position.set(-4.1, 1.88, -0.22);
     spoilerL.rotation.y = -0.26;
     spoilerL.rotation.z = -0.062;
 
@@ -827,10 +826,11 @@ export class AirportTrafficSystem {
     const noseSpotMat = new THREE.MeshStandardMaterial({ color: 0xfff5d6, emissive: 0xfff0c0, emissiveIntensity: 1.8 });
     noseSpotMat.userData.dynamic = true;
     const noseSpot = new THREE.Mesh(SHARED_AIR_GEOS.beaconSphere, noseSpotMat);
-    noseSpot.position.set(0, 1.05, 8.85);
+    noseSpot.position.set(0, 1.12, 8.45);
     const lightCone = new THREE.Mesh(SHARED_AIR_GEOS.lightCone, lightBeamMat);
     lightCone.rotation.x = -Math.PI / 2;
     lightCone.position.set(0, 0.85, 15.8);
+    lightCone.visible = false;
 
     const gearGrp = new THREE.Group();
     const wheelMeshes = [];
@@ -1668,7 +1668,8 @@ export class AirportTrafficSystem {
         for (const wm of f.wheelMeshes) wm.rotation.x += wSpin;
       }
 
-      const showBeam = !isParked && (f.phase === 'takeoff_roll' || f.phase === 'approach_land' || (f.phase === 'cruise' && f.pos.y < 42));
+      const isNightNow = Boolean(this.map?.skyWeather?.isNight?.());
+      const showBeam = isNightNow && !isParked && (f.phase === 'takeoff_roll' || f.phase === 'approach_land' || (f.phase === 'cruise' && f.pos.y < 42));
       if (f.lightCone) f.lightCone.visible = showBeam;
       const fanSpin = (isParked ? 7 : f.spoolTimer > 0 ? 44 : 40) * dt;
       for (const fn of f.fans) fn.rotation.z += fanSpin;
