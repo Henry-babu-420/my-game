@@ -126,6 +126,25 @@ function _configureGlbTemplate(root) {
       const m = mats[i];
       if (!m) continue;
       if (!keepDoubleSide && m.side === THREE.DoubleSide) m.side = THREE.FrontSide;
+      // Tune PBR response: eliminate plastic skin glare, keep subtle leather jacket sheen & matte hair/shoes
+      if (obj.name === 'avaturn_body') {
+        m.metalness = 0.0;
+        m.roughness = 1.0;
+        m.envMapIntensity = 0.30;
+        if (m.normalScale) m.normalScale.set(0.85, 0.85);
+      } else if (obj.name === 'avaturn_hair_0') {
+        m.metalness = 0.0;
+        m.roughness = 0.94;
+        m.envMapIntensity = 0.28;
+      } else if (obj.name === 'avaturn_look_0') {
+        m.metalness = 0.05;
+        m.roughness = 0.84;
+        m.envMapIntensity = 0.56;
+      } else if (obj.name === 'avaturn_shoes_0') {
+        m.metalness = 0.0;
+        m.roughness = 0.90;
+        m.envMapIntensity = 0.38;
+      }
       for (let t = 0; t < texSlots.length; t++) {
         const tex = m[texSlots[t]];
         if (tex && tex.anisotropy > 4) tex.anisotropy = 4;
@@ -226,14 +245,63 @@ function _applyGlbFingerCurl(bones, sidePrefix, signZ, curlAmt) {
   _setGlbBoneCharRot(bones[`${sidePrefix}HandThumb3`], 0, 0, signZ * tAmt * 0.45);
 }
 
+function _stepSpring(sp, target, omega, dt) {
+  if (dt <= 0) {
+    sp.x = target;
+    sp.v = 0;
+    return sp.x;
+  }
+  const steps = omega * dt > 0.35 ? 2 : 1;
+  const h = dt / steps;
+  const w2 = omega * omega;
+  const twoW = 2 * omega;
+  for (let i = 0; i < steps; i++) {
+    const f = (target - sp.x) * w2 - twoW * sp.v;
+    sp.v += f * h;
+    sp.x += sp.v * h;
+  }
+  return sp.x;
+}
+
+function _solveLegIK2Bone(footLiftAboveLowest, l1 = 0.401, l2 = 0.389) {
+  if (footLiftAboveLowest <= 0.004) return { hipAdd: 0, kneeAdd: 0 };
+  const maxReach = l1 + l2 - 0.006;
+  const minReach = 0.30;
+  const targetDist = Math.max(minReach, Math.min(maxReach, maxReach - footLiftAboveLowest));
+  const cosKnee = Math.max(-0.98, Math.min(0.999, (l1 * l1 + l2 * l2 - targetDist * targetDist) / (2 * l1 * l2)));
+  const kneeAngle = Math.PI - Math.acos(cosKnee);
+  const cosHip = Math.max(-0.999, Math.min(0.999, (l1 * l1 + targetDist * targetDist - l2 * l2) / (2 * l1 * targetDist)));
+  const hipRaise = -Math.acos(cosHip);
+  return { hipAdd: hipRaise, kneeAdd: kneeAngle };
+}
+
 const _GLB_STATE_DEFAULTS = () => ({
   prevState: 'idle',
   prevYaw: 0,
   hasPrevYaw: false,
   turnBank: 0,
+  stridePhase: 0,
+  lastHalfStep: 0,
   landTimer: 0,
+  landImpact: 0.35,
   takeoffTimer: 0,
   stopRecoverTimer: 0,
+  bumpTimer: 0,
+  bumpSide: 0,
+  bumpFwd: 0,
+  wasGrounded: true,
+  sPelvisY: { x: 0, v: 0 },
+  sAccelPitch: { x: 0, v: 0 },
+  sTurnBank: { x: 0, v: 0 },
+  sClavL: { x: -0.06, v: 0 },
+  sClavR: { x: 0.06, v: 0 },
+  sHeadPitch: { x: 0, v: 0 },
+  sHeadYaw: { x: 0, v: 0 },
+  sIkDrop: { x: 0, v: 0 },
+  sIkHipL: { x: 0, v: 0 },
+  sIkKneeL: { x: 0, v: 0 },
+  sIkHipR: { x: 0, v: 0 },
+  sIkKneeR: { x: 0, v: 0 },
   hipsY: 0,
   hipsX: 0,
   hipsZ: 0,
@@ -1073,6 +1141,12 @@ export class CharacterRig {
     this._glbScale = 1;
     this._lastGlbFootYaw = [0, 0];
     this._glbState = presetKey === 'jeet' ? _GLB_STATE_DEFAULTS() : null;
+    this.usesGlbPhysics = presetKey === 'jeet';
+    this._motionCtx = null;
+    if (presetKey === 'jeet' && this.contactShadow) {
+      this.contactShadow.position.y = 0.004;
+      this.contactShadow.scale.setScalar(0.86);
+    }
 
     this.animTime = 0;
     this.gesture = null;
@@ -1171,30 +1245,86 @@ export class CharacterRig {
     }
   }
 
+  triggerBump(localX = 0, localZ = -1, intensity = 0.6) {
+    const gs = this._glbState;
+    if (!gs) return;
+    gs.bumpTimer = 0.28;
+    gs.bumpSide = Math.max(-1, Math.min(1, localX));
+    gs.bumpFwd = Math.max(-1, Math.min(1, localZ));
+    gs.sPelvisY.v -= 0.45 * intensity;
+    gs.sAccelPitch.v += gs.bumpFwd * 2.4 * intensity;
+    gs.sClavL.v -= 1.6 * intensity;
+    gs.sClavR.v += 1.6 * intensity;
+  }
+
+  _resetGlbSprings() {
+    const gs = this._glbState;
+    if (!gs) return;
+    gs.sPelvisY.x = 0; gs.sPelvisY.v = 0;
+    gs.sAccelPitch.x = 0; gs.sAccelPitch.v = 0;
+    gs.sTurnBank.x = 0; gs.sTurnBank.v = 0;
+    gs.sClavL.x = -0.06; gs.sClavL.v = 0;
+    gs.sClavR.x = 0.06; gs.sClavR.v = 0;
+    gs.sHeadPitch.x = 0; gs.sHeadPitch.v = 0;
+    gs.sHeadYaw.x = 0; gs.sHeadYaw.v = 0;
+    gs.sIkDrop.x = 0; gs.sIkDrop.v = 0;
+    gs.sIkHipL.x = 0; gs.sIkHipL.v = 0;
+    gs.sIkKneeL.x = 0; gs.sIkKneeL.v = 0;
+    gs.sIkHipR.x = 0; gs.sIkHipR.v = 0;
+    gs.sIkKneeR.x = 0; gs.sIkKneeR.v = 0;
+    gs.landTimer = 0;
+    gs.takeoffTimer = 0;
+    gs.stopRecoverTimer = 0;
+    gs.bumpTimer = 0;
+  }
+
   _applyGlbPose(p, lly = 0, rly = 0, state = 'idle', dt = 0.016, speed = 0) {
     const b = this._glbBones;
     const gs = this._glbState;
     if (!b || !gs || !this._glbRoot || !this._glbRoot.visible) return;
     const pose = p || this._pose;
+    const mc = this._motionCtx;
 
-    const safeDt = Math.min(0.1, Math.max(0, dt || 0));
+    const safeDt = Math.min(0.05, Math.max(0, dt || 0));
     const t = this.talkTime || 0;
     const invS = this._glbScale > 0 ? 1 / this._glbScale : 1;
+
+    // Velocity-driven gait cycle (zero moonwalking/ice-skating)
+    const horizSpeed = mc ? Math.max(0, mc.horizSpeed || 0) : (state === 'run' ? Math.max(6.5, speed || 7.8) : state === 'walk' ? Math.max(1.2, speed || 4.8) : 0);
+    if (state === 'walk' || state === 'run') {
+      const strideLen = state === 'run' ? 2.55 : 1.55;
+      const effSpd = Math.max(0.4, horizSpeed);
+      gs.stridePhase += (effSpd / strideLen) * Math.PI * 2 * safeDt;
+      const curHalf = Math.floor((gs.stridePhase + 0.15) / Math.PI);
+      if (curHalf !== gs.lastHalfStep && safeDt > 0) {
+        gs.lastHalfStep = curHalf;
+        const plantedFoot = (curHalf % 2 === 0) ? 0 : 1;
+        // Inject crisp footstrike shock into vertical pelvis spring
+        gs.sPelvisY.v -= state === 'run' ? 0.52 : 0.24;
+        if (mc?.onFootPlant) mc.onFootPlant(plantedFoot, state === 'run', horizSpeed);
+      }
+    } else if (mc?.stopStepActive && horizSpeed > 0.4) {
+      gs.stridePhase += (horizSpeed / 1.6) * Math.PI * 2 * safeDt;
+    }
 
     if (gs.prevState !== state) {
       if (state === 'jump') {
         gs.takeoffTimer = 0.085;
         gs.landTimer = 0;
       } else if (gs.prevState === 'jump' && (state === 'idle' || state === 'walk' || state === 'run' || state === 'land')) {
-        gs.landTimer = 0.24;
-      } else if (gs.prevState === 'run' && state === 'idle') {
-        gs.stopRecoverTimer = 0.22;
+        const dropNorm = mc?.dropImpact ?? 0.45;
+        gs.landImpact = Math.max(0.20, Math.min(1.0, dropNorm));
+        gs.landTimer = 0.18 + gs.landImpact * 0.16;
+        gs.sPelvisY.v -= 1.2 + gs.landImpact * 1.9;
+      } else if ((gs.prevState === 'run' || gs.prevState === 'walk') && state === 'idle') {
+        gs.stopRecoverTimer = gs.prevState === 'run' ? 0.26 : 0.14;
       }
       gs.prevState = state;
     }
     if (gs.takeoffTimer > 0) gs.takeoffTimer = Math.max(0, gs.takeoffTimer - safeDt);
     if (gs.landTimer > 0) gs.landTimer = Math.max(0, gs.landTimer - safeDt);
     if (gs.stopRecoverTimer > 0) gs.stopRecoverTimer = Math.max(0, gs.stopRecoverTimer - safeDt);
+    if (gs.bumpTimer > 0) gs.bumpTimer = Math.max(0, gs.bumpTimer - safeDt);
 
     const curYaw = this.group.rotation.y || 0;
     let rawTurnRate = 0;
@@ -1202,13 +1332,23 @@ export class CharacterRig {
       let dyaw = curYaw - gs.prevYaw;
       if (dyaw > Math.PI) dyaw -= Math.PI * 2;
       if (dyaw < -Math.PI) dyaw += Math.PI * 2;
-      rawTurnRate = Math.max(-5, Math.min(5, dyaw / safeDt));
+      rawTurnRate = Math.max(-6, Math.min(6, dyaw / safeDt));
     }
     gs.prevYaw = curYaw;
     gs.hasPrevYaw = true;
-    const turnAlpha = safeDt > 0 ? 1 - Math.exp(-10 * safeDt) : 1;
-    const targetBank = (state === 'run' || state === 'walk') ? Math.max(-0.20, Math.min(0.20, -rawTurnRate * 0.036)) : 0;
-    gs.turnBank = THREE.MathUtils.lerp(gs.turnBank, targetBank, turnAlpha);
+
+    const speedBankScale = Math.min(1.25, Math.max(0.25, horizSpeed / 6.5));
+    const targetBank = (state === 'run' || state === 'walk')
+      ? Math.max(-0.24, Math.min(0.24, -rawTurnRate * 0.042 * speedBankScale))
+      : 0;
+    _stepSpring(gs.sTurnBank, targetBank, 12, safeDt);
+    gs.turnBank = gs.sTurnBank.x;
+
+    // Acceleration / braking CoM lean + pivot inertia
+    const accelLeanTarget = mc
+      ? Math.max(-0.14, Math.min(0.18, (mc.accelFwd || 0) * 0.012))
+      : 0;
+    _stepSpring(gs.sAccelPitch, accelLeanTarget, 11, safeDt);
 
     let tHipsY = pose?.by || 0, tHipsX = 0, tHipsZ = pose?.bz || 0;
     let tHipsRx = pose?.brx || 0, tHipsRy = 0, tHipsRz = 0;
@@ -1225,7 +1365,41 @@ export class CharacterRig {
     let tLlx = pose?.llx || 0, tLly = lly || 0, tLlz = pose?.llz || 0, tLkx = pose?.lkx || 0, tLfx = 0, tLtx = 0;
     let tRlx = pose?.rlx || 0, tRly = rly || 0, tRlz = pose?.rlz || 0, tRkx = pose?.rkx || 0, tRfx = 0, tRtx = 0;
 
-    if (state === 'idle' && !this.gesture && !this.isSpeaking) {
+    const kdProgress = mc?.knockdownProgress ?? 0; // > 0 when knocked down (0..1.55)
+    if (state === 'knockdown' || state === 'getup' || kdProgress > 0) {
+      // Ragdoll-lite tumble -> damped slide -> smooth get-up recovery
+      const pT = state === 'getup' ? Math.max(0.72, kdProgress || 1.0) : (kdProgress || 0.35);
+      if (pT < 0.72) {
+        const k = Math.min(1, pT / 0.28);
+        const flail = Math.sin(pT * 14.0) * Math.exp(-pT * 1.8);
+        tHipsY = -0.80 * k;
+        tHipsRx = -1.42 * k;
+        tHipsRz = (mc?.kdSide || 0.35) * 0.45 * k;
+        tSpineRx = -0.24 * k + flail * 0.14;
+        tHeadRx = 0.34 * k;
+        tLlx = -0.35 * k + flail * 0.25; tLkx = 0.55 * k;
+        tRlx = -0.18 * k - flail * 0.20; tRkx = 0.35 * k;
+        tLax = -1.15 * k + flail * 0.35; tLaz = -0.45 * k; tLex = -0.55;
+        tRax = -0.95 * k - flail * 0.30; tRaz = 0.45 * k; tRex = -0.65;
+        tCurlL = 0.18; tCurlR = 0.18;
+      } else {
+        // Get-up recovery transition back to upright standing
+        const u = Math.max(0, Math.min(1, (pT - 0.72) / 0.83));
+        const ease = u * u * (3 - 2 * u);
+        tHipsY = -0.78 * (1 - ease);
+        tHipsRx = -1.42 * Math.max(0, 1 - ease * 1.8) + Math.sin(ease * Math.PI) * 0.38;
+        tSpineRx = -0.24 * (1 - ease) + Math.sin(ease * Math.PI) * 0.32;
+        tLlx = -0.75 * Math.sin(ease * Math.PI);
+        tLkx = 1.15 * Math.sin(ease * Math.PI);
+        tRlx = -0.32 * (1 - ease);
+        tRkx = 0.55 * Math.sin(ease * Math.PI);
+        tLax = -0.95 * (1 - ease) - Math.sin(ease * Math.PI) * 0.55;
+        tRax = -0.90 * (1 - ease) - Math.sin(ease * Math.PI) * 0.55;
+        tLex = -0.65 * (1 - ease * 0.55);
+        tRex = -0.65 * (1 - ease * 0.55);
+        tCurlL = 0.32; tCurlR = 0.32;
+      }
+    } else if (state === 'idle' && !this.gesture && !this.isSpeaking) {
       const breath = Math.sin(t * 1.85);
       const shift = Math.sin(t * 1.36);
       const softLeft = Math.max(0, shift);
@@ -1241,8 +1415,8 @@ export class CharacterRig {
       tShR = 0.06 - breath * 0.018 - softRight * 0.014;
       tLax = -0.04 + breath * 0.018;
       tRax = -0.04 - breath * 0.018;
-      tLaz = 0.035;
-      tRaz = -0.035;
+      tLaz = 0.038;
+      tRaz = -0.038;
       tLex = -0.30 + breath * 0.022;
       tRex = -0.32 - breath * 0.022;
       tCurlL = 0.28 + breath * 0.02;
@@ -1255,58 +1429,60 @@ export class CharacterRig {
       tRkx = 0.055 + softRight * 0.055;
       tLlx = -softLeft * 0.025;
       tRlx = -softRight * 0.025;
-      tHeadRx = breath * 0.018;
-      tHeadRy = Math.sin(t * 0.45) * 0.075;
+      tHeadRx = breath * 0.016;
+      tHeadRy = Math.sin(t * 0.45) * 0.085;
     } else if (state === 'walk') {
-      const ph = this.animTime;
+      const ph = gs.stridePhase;
       const s = Math.sin(ph);
       const c = Math.cos(ph);
-      const amp = Math.min(0.58, 0.32 + (speed || 4) * 0.045);
-      tHipsY = -0.012 + Math.cos(ph * 2) * 0.016;
-      tHipsX = -c * 0.018;
-      tHipsRz = c * 0.036 + gs.turnBank * 0.35;
-      tHipsRy = -s * 0.085;
-      tSpineRx = 0.045;
-      tSpineRy = s * 0.135;
-      tSpineRz = -c * 0.028 + gs.turnBank * 0.65;
-      tHeadRx = -0.025;
-      tHeadRy = -s * 0.055;
+      const spdScale = Math.max(0.35, Math.min(1.15, horizSpeed / 4.8));
+      const amp = (0.30 + 0.26 * spdScale);
+      tHipsY = -0.010 + Math.cos(ph * 2) * 0.015 * spdScale;
+      tHipsX = -c * 0.018 * spdScale;
+      tHipsRz = c * 0.038 * spdScale + gs.turnBank * 0.38;
+      tHipsRy = -s * 0.088 * spdScale;
+      tSpineRx = 0.045 * spdScale + gs.sAccelPitch.x * 0.65;
+      tSpineRy = s * 0.135 * spdScale;
+      tSpineRz = -c * 0.028 * spdScale + gs.turnBank * 0.65;
+      tShL = -0.06 - s * 0.035 * spdScale;
+      tShR = 0.06 + s * 0.035 * spdScale;
       tLlx = s * amp;
       tRlx = -s * amp;
       tLly = 0.07;
       tRly = -0.07;
       tLlz = -0.015;
       tRlz = 0.015;
-      tLkx = s < 0 ? Math.max(0.08, -s * 0.78) : 0.05 + s * 0.08;
-      tRkx = s > 0 ? Math.max(0.08, s * 0.78) : 0.05 - s * 0.08;
-      tLfx = s > 0.15 ? -0.22 * s : (s < -0.15 ? 0.32 * (-s) : 0);
-      tLtx = s < -0.15 ? -0.44 * (-s) : (s > 0.2 ? 0.12 * s : 0);
-      tRfx = -s > 0.15 ? -0.22 * (-s) : (-s < -0.15 ? 0.32 * s : 0);
-      tRtx = -s < -0.15 ? -0.44 * s : (-s > 0.2 ? 0.12 * (-s) : 0);
-      tLax = -s * amp * 0.76;
-      tRax = s * amp * 0.76;
-      tLaz = 0.03;
-      tRaz = -0.03;
-      tLex = -0.26 - Math.max(0, -s) * 0.44;
-      tRex = -0.26 - Math.max(0, s) * 0.44;
+      tLkx = s < 0 ? Math.max(0.08, -s * 0.80 * spdScale) : 0.05 + s * 0.08;
+      tRkx = s > 0 ? Math.max(0.08, s * 0.80 * spdScale) : 0.05 - s * 0.08;
+      tLfx = s > 0.15 ? -0.22 * s * spdScale : (s < -0.15 ? 0.32 * (-s) * spdScale : 0);
+      tLtx = s < -0.15 ? -0.44 * (-s) * spdScale : (s > 0.2 ? 0.12 * s * spdScale : 0);
+      tRfx = -s > 0.15 ? -0.22 * (-s) * spdScale : (-s < -0.15 ? 0.32 * s * spdScale : 0);
+      tRtx = -s < -0.15 ? -0.44 * s * spdScale : (-s > 0.2 ? 0.12 * (-s) * spdScale : 0);
+      tLax = -s * amp * 0.78;
+      tRax = s * amp * 0.78;
+      tLaz = 0.032;
+      tRaz = -0.032;
+      tLex = -0.26 - Math.max(0, -s) * 0.44 * spdScale;
+      tRex = -0.26 - Math.max(0, s) * 0.44 * spdScale;
       tCurlL = 0.32;
       tCurlR = 0.32;
     } else if (state === 'run') {
-      const ph = this.animTime;
+      const ph = gs.stridePhase;
       const s = Math.sin(ph);
       const c = Math.cos(ph);
       const lKick = Math.max(0, -s);
       const rKick = Math.max(0, s);
-      const amp = Math.min(1.06, 0.84 + (speed || 7) * 0.018);
+      const spdScale = Math.max(0.70, Math.min(1.18, horizSpeed / 9.0));
+      const amp = Math.min(1.06, 0.78 + 0.24 * spdScale);
       tHipsY = Math.abs(c) * 0.052 - 0.022;
       tHipsX = -c * 0.016;
-      tHipsRz = c * 0.042 + gs.turnBank * 0.45;
-      tHipsRy = -s * 0.12;
-      tSpineRx = 0.23;
-      tSpineRy = s * 0.21;
-      tSpineRz = -c * 0.035 + gs.turnBank * 0.80;
-      tHeadRx = -0.18;
-      tHeadRy = -s * 0.09;
+      tHipsRz = c * 0.044 + gs.turnBank * 0.48;
+      tHipsRy = -s * 0.125;
+      tSpineRx = 0.21 + gs.sAccelPitch.x * 0.80;
+      tSpineRy = s * 0.215;
+      tSpineRz = -c * 0.036 + gs.turnBank * 0.82;
+      tShL = -0.07 - s * 0.05;
+      tShR = 0.07 + s * 0.05;
       tLlx = s * amp;
       tRlx = -s * amp;
       tLkx = 0.16 + Math.pow(lKick, 0.85) * 1.48;
@@ -1319,28 +1495,29 @@ export class CharacterRig {
       tRax = s * amp * 0.94;
       tLay = -s * 0.20;
       tRay = -s * 0.20;
-      tLaz = -0.04;
-      tRaz = 0.04;
-      tLex = -1.42 - rKick * 0.36;
-      tRex = -1.42 - lKick * 0.36;
+      tLaz = -0.035;
+      tRaz = 0.035;
+      tLex = -1.44 - rKick * 0.36;
+      tRex = -1.44 - lKick * 0.36;
       tCurlL = 0.56;
       tCurlR = 0.56;
     } else if (state === 'jump') {
-      const vy = Number.isFinite(speed) ? speed : 0;
+      const vy = mc ? (mc.vy ?? speed) : (Number.isFinite(speed) ? speed : 0);
       if (gs.takeoffTimer > 0) {
-        tHipsY = -0.08;
-        tSpineRx = 0.18;
-        tLlx = -0.38; tRlx = -0.36;
-        tLkx = 0.62; tRkx = 0.58;
-        tLax = 0.26; tRax = 0.24;
-        tLex = -0.45; tRex = -0.45;
-      } else if (vy < -1.5) {
+        tHipsY = -0.09;
+        tSpineRx = 0.20;
+        tLlx = -0.40; tRlx = -0.38;
+        tLkx = 0.66; tRkx = 0.60;
+        tLax = 0.28; tRax = 0.25;
+        tLex = -0.48; tRex = -0.46;
+      } else if (vy < -1.2) {
+        const fallScale = Math.min(1.0, Math.abs(vy) / 14);
         tHipsY = 0.02;
-        tSpineRx = 0.14;
-        tLlx = -0.44; tRlx = -0.24;
-        tLkx = 0.88; tRkx = 0.44;
-        tLax = -0.72; tRax = -0.52;
-        tLaz = -0.28; tRaz = 0.28;
+        tSpineRx = 0.12 + fallScale * 0.14;
+        tLlx = -0.44 - fallScale * 0.14; tRlx = -0.22 - fallScale * 0.10;
+        tLkx = 0.86 + fallScale * 0.22; tRkx = 0.42 + fallScale * 0.20;
+        tLax = -0.72 - fallScale * 0.24; tRax = -0.52 - fallScale * 0.24;
+        tLaz = -0.28 - fallScale * 0.24; tRaz = 0.28 + fallScale * 0.24;
         tLex = -0.52; tRex = -0.46;
       } else {
         tHipsY = 0.05;
@@ -1351,8 +1528,8 @@ export class CharacterRig {
         tLaz = -0.18; tRaz = 0.18;
         tLex = -0.82; tRex = -0.54;
       }
-      tCurlL = 0.38;
-      tCurlR = 0.38;
+      tCurlL = 0.26;
+      tCurlR = 0.26;
     } else if (state === 'sit' || state === 'ride_bike' || state === 'drive_f1' || state === 'tube_relax') {
       tCurlL = 0.65;
       tCurlR = 0.65;
@@ -1365,30 +1542,77 @@ export class CharacterRig {
       tCurlR = 0.32;
     }
 
-    if (gs.landTimer > 0 && state !== 'jump' && state !== 'sit' && state !== 'ride_bike') {
-      const kLand = Math.sin((gs.landTimer / 0.24) * Math.PI);
-      tHipsY -= kLand * 0.085;
-      tSpineRx += kLand * 0.18;
-      tHeadRx -= kLand * 0.10;
-      tLkx += kLand * 0.50;
-      tRkx += kLand * 0.46;
-      tLlx -= kLand * 0.28;
-      tRlx -= kLand * 0.26;
-      tLax -= kLand * 0.18;
-      tRax -= kLand * 0.18;
-    } else if (gs.stopRecoverTimer > 0 && state === 'idle') {
-      const kStop = gs.stopRecoverTimer / 0.22;
-      tSpineRx += kStop * 0.09;
-      tHipsY -= kStop * 0.022;
-      tLlx -= kStop * 0.14;
-      tRlx += kStop * 0.10;
-      tLkx += kStop * 0.18;
+    // Scaled landing cushion crouch & plant-and-brake stop step
+    if (gs.landTimer > 0 && kdProgress <= 0 && state !== 'jump' && state !== 'sit' && state !== 'ride_bike') {
+      const dur = 0.18 + gs.landImpact * 0.16;
+      const kLand = Math.sin((gs.landTimer / dur) * Math.PI) * (0.65 + gs.landImpact * 0.95);
+      tHipsY -= kLand * 0.095;
+      tSpineRx += kLand * 0.22;
+      tHeadRx -= kLand * 0.12;
+      tLkx += kLand * 0.56;
+      tRkx += kLand * 0.52;
+      tLlx -= kLand * 0.32;
+      tRlx -= kLand * 0.30;
+      tLax -= kLand * 0.20;
+      tRax -= kLand * 0.20;
+    } else if (gs.stopRecoverTimer > 0 && state === 'idle' && kdProgress <= 0) {
+      const kStop = gs.stopRecoverTimer / 0.26;
+      tSpineRx += kStop * 0.10;
+      tHipsY -= kStop * 0.028;
+      tLlx -= kStop * 0.18;
+      tRlx += kStop * 0.14;
+      tLkx += kStop * 0.22;
     }
+
+    // Light wall/car brush recoil
+    if (gs.bumpTimer > 0 && kdProgress <= 0) {
+      const kb = Math.sin((gs.bumpTimer / 0.28) * Math.PI);
+      tSpineRz += gs.bumpSide * kb * 0.16;
+      tSpineRx -= gs.bumpFwd * kb * 0.12;
+      tShL -= kb * 0.06;
+      tShR += kb * 0.06;
+    }
+
+    // Vertical pelvis shock absorption spring & clavicle lag springs
+    const springPelvis = _stepSpring(gs.sPelvisY, tHipsY, 16, safeDt);
+    const clavL = _stepSpring(gs.sClavL, tShL, 14, safeDt);
+    const clavR = _stepSpring(gs.sClavR, tShR, 14, safeDt);
+
+    // Vestibular head stabilization (counteract torso pitch/yaw bounce) + clamped look-at (±35° yaw, ±20° pitch)
+    const lookYawTarget = mc ? Math.max(-0.61, Math.min(0.61, mc.lookYaw || 0)) : 0;
+    const lookPitchTarget = mc ? Math.max(-0.35, Math.min(0.35, mc.lookPitch || 0)) : 0;
+    const stableHeadPitch = (tHeadRx - tSpineRx * 0.72) + lookPitchTarget;
+    const stableHeadYaw = (tHeadRy - tSpineRy * 0.45) + lookYawTarget;
+    const springHeadPitch = _stepSpring(gs.sHeadPitch, Math.max(-0.48, Math.min(0.48, stableHeadPitch)), 10, safeDt);
+    const springHeadYaw = _stepSpring(gs.sHeadYaw, Math.max(-0.72, Math.min(0.72, stableHeadYaw)), 10, safeDt);
+
+    // Analytical 2-bone Foot IK on slopes/kerbs/stairs (only when grounded upright)
+    let ikDropTarget = 0, ikHipLTarget = 0, ikKneeLTarget = 0, ikHipRTarget = 0, ikKneeRTarget = 0;
+    if (mc && mc.onGround && kdProgress <= 0 && state !== 'jump' && state !== 'sit' && state !== 'ride_bike' && state !== 'drive_f1') {
+      const ikWeight = Math.max(0.28, Math.min(1.0, 1.0 - Math.max(0, horizSpeed - 4.8) / 8.0));
+      const dL = Math.max(-0.28, Math.min(0.28, mc.footDeltaL || 0));
+      const dR = Math.max(-0.28, Math.min(0.28, mc.footDeltaR || 0));
+      const minD = Math.min(dL, dR);
+      ikDropTarget = Math.min(0, minD) * ikWeight;
+      const liftL = Math.max(0, dL - minD);
+      const liftR = Math.max(0, dR - minD);
+      const solL = _solveLegIK2Bone(liftL);
+      const solR = _solveLegIK2Bone(liftR);
+      ikHipLTarget = solL.hipAdd * ikWeight;
+      ikKneeLTarget = solL.kneeAdd * ikWeight;
+      ikHipRTarget = solR.hipAdd * ikWeight;
+      ikKneeRTarget = solR.kneeAdd * ikWeight;
+    }
+    const ikDrop = _stepSpring(gs.sIkDrop, ikDropTarget, 18, safeDt);
+    const ikHipL = _stepSpring(gs.sIkHipL, ikHipLTarget, 18, safeDt);
+    const ikKneeL = _stepSpring(gs.sIkKneeL, ikKneeLTarget, 18, safeDt);
+    const ikHipR = _stepSpring(gs.sIkHipR, ikHipRTarget, 18, safeDt);
+    const ikKneeR = _stepSpring(gs.sIkKneeR, ikKneeRTarget, 18, safeDt);
 
     const immediate = state === 'sit' || state === 'ride_bike' || state === 'drive_f1' || state === 'swim' || state === 'dive';
     const blendAlpha = (safeDt <= 0 || immediate) ? 1 : 1 - Math.exp(-13.5 * safeDt);
     const L = THREE.MathUtils.lerp;
-    gs.hipsY = L(gs.hipsY, tHipsY, blendAlpha);
+    gs.hipsY = springPelvis + ikDrop;
     gs.hipsX = L(gs.hipsX, tHipsX, blendAlpha);
     gs.hipsZ = L(gs.hipsZ, tHipsZ, blendAlpha);
     gs.hipsRx = L(gs.hipsRx, tHipsRx, blendAlpha);
@@ -1397,11 +1621,11 @@ export class CharacterRig {
     gs.spineRx = L(gs.spineRx, tSpineRx, blendAlpha);
     gs.spineRy = L(gs.spineRy, tSpineRy, blendAlpha);
     gs.spineRz = L(gs.spineRz, tSpineRz, blendAlpha);
-    gs.headRx = L(gs.headRx, tHeadRx, blendAlpha);
-    gs.headRy = L(gs.headRy, tHeadRy, blendAlpha);
+    gs.headRx = kdProgress > 0 ? L(gs.headRx, tHeadRx, blendAlpha) : springHeadPitch;
+    gs.headRy = kdProgress > 0 ? L(gs.headRy, tHeadRy, blendAlpha) : springHeadYaw;
     gs.headRz = L(gs.headRz, tHeadRz, blendAlpha);
-    gs.shL = L(gs.shL, tShL, blendAlpha);
-    gs.shR = L(gs.shR, tShR, blendAlpha);
+    gs.shL = clavL;
+    gs.shR = clavR;
     gs.lax = L(gs.lax, tLax, blendAlpha);
     gs.lay = L(gs.lay, tLay, blendAlpha);
     gs.laz = L(gs.laz, tLaz, blendAlpha);
@@ -1412,17 +1636,17 @@ export class CharacterRig {
     gs.rex = L(gs.rex, tRex, blendAlpha);
     gs.curlL = L(gs.curlL, tCurlL, blendAlpha);
     gs.curlR = L(gs.curlR, tCurlR, blendAlpha);
-    gs.llx = L(gs.llx, tLlx, blendAlpha);
+    gs.llx = L(gs.llx, tLlx, blendAlpha) + ikHipL;
     gs.lly = L(gs.lly, tLly, blendAlpha);
     gs.llz = L(gs.llz, tLlz, blendAlpha);
-    gs.lkx = L(gs.lkx, tLkx, blendAlpha);
-    gs.lfx = L(gs.lfx, tLfx, blendAlpha);
+    gs.lkx = L(gs.lkx, tLkx, blendAlpha) + ikKneeL;
+    gs.lfx = L(gs.lfx, tLfx, blendAlpha) - (ikHipL + ikKneeL) * 0.45;
     gs.ltx = L(gs.ltx, tLtx, blendAlpha);
-    gs.rlx = L(gs.rlx, tRlx, blendAlpha);
+    gs.rlx = L(gs.rlx, tRlx, blendAlpha) + ikHipR;
     gs.rly = L(gs.rly, tRly, blendAlpha);
     gs.rlz = L(gs.rlz, tRlz, blendAlpha);
-    gs.rkx = L(gs.rkx, tRkx, blendAlpha);
-    gs.rfx = L(gs.rfx, tRfx, blendAlpha);
+    gs.rkx = L(gs.rkx, tRkx, blendAlpha) + ikKneeR;
+    gs.rfx = L(gs.rfx, tRfx, blendAlpha) - (ikHipR + ikKneeR) * 0.45;
     gs.rtx = L(gs.rtx, tRtx, blendAlpha);
 
     if (b.Hips) {
@@ -1496,6 +1720,7 @@ export class CharacterRig {
       }
       if (this.f1HelmetGroup) this.f1HelmetGroup.visible = false;
       if (this.f1HansGroup) this.f1HansGroup.visible = false;
+      this._resetGlbSprings();
       this._syncGlbVisibility();
       if (this._glbLoaded) this._applyGlbPose(this._pose, this._lastGlbFootYaw[0], this._lastGlbFootYaw[1]);
       return;

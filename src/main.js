@@ -1219,6 +1219,25 @@ class ChandilGame {
         vehicleIdx: -1,
         isPassenger: false,
         reconnecting: false,
+        pvx: 0,
+        pvz: 0,
+        pvy: 0,
+        pkd: 0,
+        _motionCtx: {
+          horizSpeed: 0,
+          accelFwd: 0,
+          vy: 0,
+          onGround: true,
+          footDeltaL: 0,
+          footDeltaR: 0,
+          lookYaw: 0,
+          lookPitch: 0,
+          dropImpact: 0.45,
+          stopStepActive: false,
+          knockdownProgress: 0,
+          kdSide: 0.35,
+          onFootPlant: null,
+        },
         posBuf: [
           { t: nowMs, x: spawnPos.x, y: spawnPos.y, z: spawnPos.z, yaw: house ? house.yaw : 0 },
           { t: nowMs, x: spawnPos.x, y: spawnPos.y, z: spawnPos.z, yaw: house ? house.yaw : 0 },
@@ -1268,6 +1287,10 @@ class ChandilGame {
       rp.anim = st.anim || 'idle';
       rp.vehicleIdx = st.vehIdx;
       rp.isPassenger = !!st.isPass;
+      rp.pvx = st.pvx ?? 0;
+      rp.pvz = st.pvz ?? 0;
+      rp.pvy = st.pvy ?? 0;
+      rp.pkd = st.pkd ?? 0;
       rp.posHead = (rp.posHead + 1) % 4;
       const bSlot = rp.posBuf[rp.posHead];
       bSlot.t = nowMs;
@@ -2973,7 +2996,15 @@ class ChandilGame {
         } else {
           rp.rig.group.rotation.set(0, rp.yaw, 0);
         }
-        rp.rig.animate(rp.anim, dt, 4.5);
+        const rpSpd = Math.hypot(rp.pvx || 0, rp.pvz || 0);
+        if (rp.rig.usesGlbPhysics && rp._motionCtx) {
+          rp._motionCtx.horizSpeed = rpSpd > 0.05 ? rpSpd : (rp.anim === 'run' ? 7.8 : rp.anim === 'walk' ? 4.5 : 0);
+          rp._motionCtx.vy = rp.pvy || 0;
+          rp._motionCtx.onGround = rp.anim !== 'jump' && rp.vehicleIdx < 0;
+          rp._motionCtx.knockdownProgress = rp.pkd || 0;
+          rp.rig._motionCtx = rp._motionCtx;
+        }
+        rp.rig.animate(rp.anim, dt, rp.anim === 'jump' ? (rp.pvy || 0) : (rpSpd > 0.05 ? rpSpd : 4.5));
         this._remotePlayerHudList.push({ pos: rp.pos, name: rp.name, color: rp.color, slot: rp.slot });
       }
       if (this.roomMode === 'couple') {
@@ -4009,6 +4040,10 @@ class ChandilGame {
       z: Number(this.player.pos.z.toFixed(2)),
       yaw: Number(this.player.yaw.toFixed(3)),
       anim: this.player.anim,
+      pvx: Number((this.physics?.velX || 0).toFixed(2)),
+      pvz: Number((this.physics?.velZ || 0).toFixed(2)),
+      pvy: Number((this.player.vy || 0).toFixed(2)),
+      pkd: this.physics?.knockdownTimer > 0 ? Number((1.55 - this.physics.knockdownTimer).toFixed(2)) : 0,
       vehIdx,
       isPass: this.player.isPassenger,
       vx: vehIdx >= 0 ? Number(this.player.vehicle.group.position.x.toFixed(2)) : 0,
