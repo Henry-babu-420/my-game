@@ -216,7 +216,7 @@ export class InputController {
       right: Boolean(this.keys.KeyD || this.keys.ArrowRight || this.touchJoy.x > 0.25),
       brake: spaceHeld,
       sprint: shiftHeld,
-      boost: Boolean(shiftHeld && eHeld),
+      boost: eHeld,
       crouch: cOrCtrl,
       up: Boolean(spaceHeld || shiftHeld || eHeld),
       down: Boolean(qHeld || cOrCtrl),
