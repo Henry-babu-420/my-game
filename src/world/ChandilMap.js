@@ -19,6 +19,7 @@ import { buildAmusementPark } from './AmusementPark.js';
 import { buildEnvironmentProps, createBotanicalClusterGeometry } from './EnvironmentProps.js';
 import { buildF1HighwayLoop, createSeamlessHighwayMaterialSet } from './F1HighwayLoop.js';
 import { buildChandilPoliceHQ, updateChandilPoliceHQ } from './PoliceHQBuilder.js';
+import { buildChandilAirbase, updateChandilAirbase } from './AirbaseBuilder.js';
 import { createSharedWaterUniforms, syncSharedWaterUniforms, createOpenWaterMaterial } from './WaterShader.js';
 
 function pushColoredGeo(list, geo, colorHex, x, y, z, rotY = 0, rotX = 0, rotZ = 0) {
@@ -3339,6 +3340,7 @@ export class ChandilMap {
 
     this.buildHelipad(-245, -60, 'DAM VIEW HELIPAD');
     this.buildHelipad(165, -80, 'CHANDIL TOWN HELIPAD');
+    buildChandilAirbase(this);
 
     this.airportTraffic = new AirportTrafficSystem(this.scene, this);
 
@@ -4642,6 +4644,7 @@ export class ChandilMap {
     if (x >= 184 && x <= 276 && z >= 143 && z <= 336) return true; // Chandil 360° Amusement Park (Two Joined Plots + z=260 Tunnel)
     if (x >= -276 && x <= -208 && z >= 146 && z <= 165) return true; // VIP DJ Club Forecourt
     if (x >= -290 && x <= -194 && z >= 12 && z <= 128) return true; // Chandil Aqua World West Resort Parcel
+    if (x >= 295 && x <= 485 && z >= -625 && z <= -335) return true; // Chandil Air Force Base NE 025° Valley
     return false;
   }
 
@@ -5169,6 +5172,7 @@ export class ChandilMap {
     if (x >= -14 && x <= 14 && z >= 276 && z <= 308) return 'Greenview Bungalow (P4)';
     if (x >= 134 && x <= 162 && z >= -78 && z <= -44) return 'Bypass Corner House (P5)';
     if (x > 104 && x < 170 && z > 10 && z < 78) return 'Chandil Police HQ';
+    if (x > 295 && x < 485 && z > -625 && z < -335) return 'Chandil Air Force Base';
     if (x >= 190 && x <= 270 && z >= 12 && z <= 118) {
       if (y >= 2.25 && x >= 220 && x <= 240 && z >= 79 && z <= 99) return 'Ayodhya Shri Ram Mandir • Garbhagriha';
       if (y >= 2.0 && x >= 203 && x <= 257 && z >= 38 && z <= 105) return 'Ayodhya Shri Ram Mandir • Mandaps';
@@ -5343,6 +5347,7 @@ export class ChandilMap {
       if (this._policeJailInteriorGrp.visible !== showJail) this._policeJailInteriorGrp.visible = showJail;
     }
     updateChandilPoliceHQ(this, dt, playerPos, Boolean(this.skyWeather?.isNight?.()), t);
+    updateChandilAirbase(this, dt, t);
     if (this.skyWeather && typeof this.skyWeather.setZoneLights === 'function') {
       const zoneLights = this.djClub?.getZoneLights?.(playerPos) || this.ramMandir?.getZoneLights?.(playerPos) || this.waterPark?.getZoneLights?.(playerPos) || this.amusementPark?.getZoneLights?.(playerPos) || null;
       this.skyWeather.setZoneLights(zoneLights);

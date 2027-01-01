@@ -31,6 +31,8 @@ function isZoneClearForNature(map, x, z, minWaterDist = 17, allowCityCore = fals
   if (x > 54 && x < 98 && z > -56 && z < -2) return false;
   // Chandil Police HQ Compound (X: 106..168, Z: 12..76)
   if (x > 102 && x < 172 && z > 8 && z < 80) return false;
+  // Chandil Air Force Base (X: 295..485, Z: -625..-335)
+  if (x > 295 && x < 485 && z > -625 && z < -335) return false;
   // OYO & PG
   if (x > -152 && x < -98 && z > 74 && z < 144) return false;
   // S.S. +2 High School Campus & Stage/Ground

@@ -9,6 +9,8 @@ export class InputController {
     this.canvas = options.canvas || null;
     this.keys = {};
     this._shiftHeld = false;
+    this.mouseFire = { left: false, right: false };
+    this._mouseDragDist = 0;
     this.touchJoy = { x: 0, y: 0 };
     this.isDragging = false;
     this.lastMouse = { x: 0, y: 0 };
@@ -101,16 +103,27 @@ export class InputController {
       this._listen(this.canvas, 'mousedown', (e) => {
         if (e.button === 0 || e.button === 2) {
           this.isDragging = true;
+          this._mouseDragDist = 0;
           this.lastMouse = { x: e.clientX, y: e.clientY };
+          if (e.button === 0) this.mouseFire.left = true;
+          if (e.button === 2) this.mouseFire.right = true;
         }
       });
-      this._listen(window, 'mouseup', () => {
+      this._listen(window, 'mouseup', (e) => {
         this.isDragging = false;
+        if (e.button === 0) this.mouseFire.left = false;
+        if (e.button === 2) {
+          this.mouseFire.right = false;
+          if (this._mouseDragDist < 8 && this.callbacks.isStarted?.()) {
+            this.callbacks.onActionKey?.('RightClick');
+          }
+        }
       });
       this._listen(window, 'mousemove', (e) => {
         if (!this.isDragging || !this.callbacks.isStarted?.()) return;
         const dx = e.clientX - this.lastMouse.x;
         const dy = e.clientY - this.lastMouse.y;
+        this._mouseDragDist += Math.hypot(dx, dy);
         this.lastMouse = { x: e.clientX, y: e.clientY };
         this.callbacks.onCameraDrag?.(dx, dy);
       });
@@ -216,6 +229,8 @@ export class InputController {
       right: Boolean(this.keys.KeyD || this.keys.ArrowRight || this.touchJoy.x > 0.25),
       brake: spaceHeld,
       sprint: shiftHeld,
+      shiftBoost: shiftHeld,
+      fireCannon: Boolean(spaceHeld || this.mouseFire.left),
       boost: eHeld,
       crouch: cOrCtrl,
       up: Boolean(spaceHeld || shiftHeld || eHeld),

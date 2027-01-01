@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mergeStaticSubtree, getCachedMaterial } from '../world/PBRMaps.js';
 import { buildF1HeroCar, resolveF1LiveryKey, getF1FlameSharedAssets, attachF1ExhaustFlame } from './f1HeroAssets.js';
+import { buildFighterJetVisual } from './FighterJetSystem.js';
 
 function makeVehicleShadowTex() {
   const c = document.createElement('canvas');
@@ -2182,6 +2183,7 @@ export class ParticleFX {
 
 export class Vehicle {
   static getBoardReach(type) {
+    if (type === 'fighter') return 8.4;
     if (type === 'jet') return 8.2;
     if (type === 'plane') return 7.4;
     if (type === 'boat') return 6.5;
@@ -2208,6 +2210,7 @@ export class Vehicle {
       heli: [1.28, 3.35],
       plane: [4.20, 3.45],
       jet: [4.90, 4.75],
+      fighter: [4.80, 6.20],
       boat: [1.18, 3.10],
     };
     const [bW, bL] = boundTable[type] || [0.92, 2.18];
@@ -4129,6 +4132,9 @@ export class Vehicle {
       this.driverSeat.set(-0.54, 1.00, 2.04);
       this.passengerSeat.set(0.54, 1.00, 2.04);
       this.radius = 3.25;
+    } else if (this.type === 'fighter') {
+      this.addContactShadow(6.8, 12.2);
+      buildFighterJetVisual(this, this.options.fighterIdx || 0);
     }
 
     if (this.headlightLensMat) this.headlightLensMat.userData.dynamic = true;
@@ -4154,6 +4160,9 @@ export class Vehicle {
       this.heroHelmet,
       this.kickstand,
       this.jetGearGroup,
+      this.fighterGearGrp,
+      ...(this.fighterAfterburners || []),
+      ...(this.fighterMissiles || []),
       this.heliSearchCone,
       this.sirenRed,
       this.sirenBlue,
@@ -4670,8 +4679,8 @@ export class Vehicle {
       for (let st = 0; st < subSteps; st++) {
         this.group.position.addScaledVector(fwd, this.speed * subDt);
         this.group.position.y += this.vy * subDt;
-        this.group.position.x = THREE.MathUtils.clamp(this.group.position.x, -760, 760);
-        this.group.position.z = THREE.MathUtils.clamp(this.group.position.z, -560, 560);
+        this.group.position.x = THREE.MathUtils.clamp(this.group.position.x, -780, 780);
+        this.group.position.z = THREE.MathUtils.clamp(this.group.position.z, -740, 740);
         const preX = this.group.position.x;
         const preZ = this.group.position.z;
         const mtnPre = map.getMountainHeight(this.group.position.x, this.group.position.z);
@@ -4713,13 +4722,22 @@ export class Vehicle {
         }
       }
       this.group.position.y = Math.min(200, Math.max(postGroundH, this.group.position.y));
-    } else if (this.type === 'plane' || this.type === 'jet') {
-      const isJet = this.type === 'jet';
+    } else if (this.type === 'plane' || this.type === 'jet' || this.type === 'fighter') {
+      const isFighter = this.type === 'fighter';
+      const isJet = this.type === 'jet' || isFighter;
       const occupied = this.driver !== null || isControlled || this.remoteControlled;
       if (this.propeller) this.propeller.rotation.z += dt * (occupied ? 30 + Math.abs(this.speed) : 0);
       if (this.jetFans && this.jetFans.length) {
         const fanSpd = occupied ? 44 + Math.abs(this.speed) * 0.8 : 0;
         for (const jf of this.jetFans) jf.rotation.z += dt * fanSpd;
+      }
+      if (this.fighterAfterburners && this.fighterAfterburners.length) {
+        const abOn = occupied && (throttle > 0 || input.shiftBoost || this.speed > 26);
+        const abScale = input.shiftBoost ? 1.55 : THREE.MathUtils.clamp(0.45 + this.speed / 95, 0.45, 1.1);
+        for (const ab of this.fighterAfterburners) {
+          ab.visible = abOn;
+          if (abOn) ab.scale.set(1, 1, abScale * (0.92 + Math.random() * 0.16));
+        }
       }
       if (this.jetStrobes && this.jetStrobes.length) {
         const phase = (performance.now() * 0.001 + (this.spawnPos?.x || 0)) % 1.25;
@@ -4739,34 +4757,34 @@ export class Vehicle {
 
       this.group.rotation.order = 'YXZ';
       const groundH = map.getSurfaceHeight(this.group.position.x, this.group.position.z, this.group.position.y);
-      const maxAirSpd = isJet ? 76 : 56;
-      const minRotSpd = isJet ? 9.5 : 6.5;
-      const cruiseStallSpd = isJet ? 34 : 26;
+      const maxAirSpd = isFighter ? (input.shiftBoost ? 142 : 108) : (isJet ? 76 : 56);
+      const minRotSpd = isFighter ? 12.0 : (isJet ? 9.5 : 6.5);
+      const cruiseStallSpd = isFighter ? 42 : (isJet ? 34 : 26);
 
       if (isControlled) {
         const airborne = this.group.position.y > groundH + 0.3;
-        const flyUp = input.flyUp ?? input.up;
+        const flyUp = isFighter ? Boolean(input.boost) : (input.flyUp ?? input.up);
         const flyDown = input.flyDown ?? input.down;
-        const accelRate = flyUp && !airborne ? (isJet ? 36 : 28) : (isJet ? 28 : 22);
-        if (throttle > 0) this.speed = Math.min(maxAirSpd, this.speed + accelRate * dt);
-        else if (brake && !airborne) this.speed = THREE.MathUtils.lerp(this.speed, 0, 1 - Math.exp(-5.2 * dt));
-        else if (flyUp && throttle === 0 && !brake && this.speed < cruiseStallSpd) {
+        const accelRate = isFighter ? (input.shiftBoost ? 64 : 46) : (flyUp && !airborne ? (isJet ? 36 : 28) : (isJet ? 28 : 22));
+        if (throttle > 0 || (isFighter && input.shiftBoost)) this.speed = Math.min(maxAirSpd, this.speed + accelRate * dt);
+        else if (brake && !airborne && !isFighter) this.speed = THREE.MathUtils.lerp(this.speed, 0, 1 - Math.exp(-5.2 * dt));
+        else if (flyUp && throttle === 0 && (!brake || isFighter) && this.speed < cruiseStallSpd) {
           this.speed = Math.min(maxAirSpd, this.speed + accelRate * dt);
         } else if (throttle < 0) {
           const minSpd = airborne ? minRotSpd * 0.85 : (this.speed > 0.4 ? 0 : -2.5);
-          this.speed = Math.max(minSpd, this.speed - (airborne ? 14 : 26) * dt);
+          this.speed = Math.max(minSpd, this.speed - (airborne ? 18 : 26) * dt);
         } else {
           this.speed *= Math.pow(airborne ? 0.996 : 0.988, dt * 60);
         }
 
-        const turnRate = this.speed > 4 ? (airborne ? (isJet ? 1.25 : 1.35) : (isJet ? 0.85 : 0.95)) : 0.42;
+        const turnRate = this.speed > 4 ? (airborne ? (isFighter ? 1.85 : (isJet ? 1.25 : 1.35)) : (isJet ? 0.85 : 0.95)) : 0.42;
         this.group.rotation.y += steer * turnRate * dt;
 
         if (this.speed > minRotSpd && flyUp) {
-          this.vy = THREE.MathUtils.lerp(this.vy, isJet ? 20 : 16, 1 - Math.exp(-5 * dt));
+          this.vy = THREE.MathUtils.lerp(this.vy, isFighter ? 28 : (isJet ? 20 : 16), 1 - Math.exp(-5 * dt));
         } else if (airborne && flyDown) {
           const altAg = this.group.position.y - groundH;
-          const sinkTarget = altAg < 3.0 ? -4.5 : (isJet ? -18 : -15);
+          const sinkTarget = altAg < 3.0 ? -4.5 : (isFighter ? -24 : (isJet ? -18 : -15));
           this.vy = THREE.MathUtils.lerp(this.vy, sinkTarget, 1 - Math.exp(-5 * dt));
         } else if (airborne) {
           const lift = this.speed >= cruiseStallSpd ? 0.15 : (this.speed - cruiseStallSpd) * 0.42;
@@ -4775,9 +4793,9 @@ export class Vehicle {
           this.vy = 0;
         }
 
-        const bankDamp = 1 - Math.exp(-5 * dt);
-        this.group.rotation.z = THREE.MathUtils.lerp(this.group.rotation.z, airborne ? -steer * (isJet ? 0.44 : 0.38) : 0, bankDamp);
-        this.group.rotation.x = THREE.MathUtils.lerp(this.group.rotation.x, airborne ? -this.vy * 0.026 : 0, bankDamp);
+        const bankDamp = 1 - Math.exp(-5.5 * dt);
+        this.group.rotation.z = THREE.MathUtils.lerp(this.group.rotation.z, airborne ? -steer * (isFighter ? 0.62 : (isJet ? 0.44 : 0.38)) : 0, bankDamp);
+        this.group.rotation.x = THREE.MathUtils.lerp(this.group.rotation.x, airborne ? -this.vy * 0.024 : 0, bankDamp);
         this.audioFlags.airborne = airborne;
         this.audioFlags.climbing = flyUp && this.speed > minRotSpd;
       } else {
@@ -4788,6 +4806,12 @@ export class Vehicle {
         this.group.rotation.x = THREE.MathUtils.lerp(this.group.rotation.x, 0, levelDamp);
       }
 
+      if (this.fighterGearGrp) {
+        const gTarget = this.group.position.y > groundH + 3.0 ? 0 : 1;
+        this.fighterGearDeploy = THREE.MathUtils.lerp(this.fighterGearDeploy, gTarget, 1 - Math.exp(-3.5 * dt));
+        this.fighterGearGrp.visible = this.fighterGearDeploy > 0.05;
+        this.fighterGearGrp.scale.y = Math.max(0.05, this.fighterGearDeploy);
+      }
       if (this.jetGearGroup) {
         const gTarget = this.group.position.y > groundH + 2.2 ? 0 : 1;
         this.gearDeploy = THREE.MathUtils.lerp(this.gearDeploy, gTarget, 1 - Math.exp(-3.5 * dt));
@@ -4815,8 +4839,8 @@ export class Vehicle {
       for (let st = 0; st < subSteps; st++) {
         this.group.position.addScaledVector(fwd, this.speed * subDt);
         this.group.position.y += this.vy * subDt;
-        this.group.position.x = THREE.MathUtils.clamp(this.group.position.x, -760, 760);
-        this.group.position.z = THREE.MathUtils.clamp(this.group.position.z, -560, 560);
+        this.group.position.x = THREE.MathUtils.clamp(this.group.position.x, -780, 780);
+        this.group.position.z = THREE.MathUtils.clamp(this.group.position.z, -740, 740);
         const preX = this.group.position.x;
         const preZ = this.group.position.z;
         const mtnPre = map.getMountainHeight(this.group.position.x, this.group.position.z);

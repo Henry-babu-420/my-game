@@ -8,6 +8,7 @@ import { NPCDialogueEngine } from './ai/NPCDialogueEngine.js';
 import { CharacterRig } from './entities/CharacterRig.js';
 import { Vehicle, ParticleFX } from './entities/Vehicles.js';
 import { getF1FlameSharedAssets } from './entities/f1HeroAssets.js';
+import { FighterJetSystem } from './entities/FighterJetSystem.js';
 import { NPCManager } from './entities/NPCManager.js';
 import { MultiplayerManager, SLOT_COLORS } from './network/MultiplayerManager.js';
 import { VoiceChatManager } from './network/VoiceChatManager.js';
@@ -93,6 +94,7 @@ class ChandilGame {
     this.map = new ChandilMap(this.scene, this.sky);
     this.particles = new ParticleFX(this.scene);
     this.npcs = new NPCManager(this.scene, this.map);
+    this.fighterSys = new FighterJetSystem(this.scene, this.map, this.sound);
     this.mp = new MultiplayerManager();
     this.hud = new HUDManager();
     this.story = new StoryManager();
@@ -290,7 +292,7 @@ class ChandilGame {
           this.rideOrbitDist = THREE.MathUtils.clamp(this.rideOrbitDist + deltaY * 0.006, 4.5, 28);
           return;
         }
-        const inAirMode = this.player.flightIdx >= 0 || this.player.vehicle?.type === 'plane' || this.player.vehicle?.type === 'jet' || this.player.vehicle?.type === 'heli';
+        const inAirMode = this.player.flightIdx >= 0 || this.player.vehicle?.type === 'plane' || this.player.vehicle?.type === 'jet' || this.player.vehicle?.type === 'fighter' || this.player.vehicle?.type === 'heli';
         this.camDist = THREE.MathUtils.clamp(this.camDist + deltaY * 0.005, 2.4, inAirMode ? 22 : 14);
       },
     });
@@ -368,6 +370,11 @@ class ChandilGame {
       ['f1', new THREE.Vector3(523.2, 6.2, -170.5), 0.0, 'DALMA BLUE RACING F1-02', { paintColor: 0x1d4ed8, accentColor: 0xf59e0b, tyreRingColor: 0xeab308 }],
       ['f1', new THREE.Vector3(516.8, 6.2, -176.0), 0.0, 'PAPAYA SPARK F1-03', { paintColor: 0xf97316, accentColor: 0x1e293b, tyreRingColor: 0xef4444 }],
       ['f1', new THREE.Vector3(523.2, 6.2, -180.5), 0.0, 'EMERALD APEX F1-04', { paintColor: 0x047857, accentColor: 0xe2e8f0, tyreRingColor: 0xf8fafc }],
+      ['fighter', new THREE.Vector3(434, 0, -395), -Math.PI / 2, 'CAF-01 TEJAS MK2', { fighterIdx: 0 }],
+      ['fighter', new THREE.Vector3(434, 0, -435), -Math.PI / 2, 'CAF-02 RAFALE', { fighterIdx: 1 }],
+      ['fighter', new THREE.Vector3(434, 0, -475), -Math.PI / 2, 'CAF-03 SUKHOI-30', { fighterIdx: 2 }],
+      ['fighter', new THREE.Vector3(434, 0, -515), -Math.PI / 2, 'CAF-04 MIRAGE-2000', { fighterIdx: 3 }],
+      ['fighter', new THREE.Vector3(434, 0, -555), -Math.PI / 2, 'CAF-05 GARUDA', { fighterIdx: 4 }],
     ];
     this.vehicles = specs.map(([t, pos, yaw, name, opts]) => {
       const v = new Vehicle(this.scene, t, pos, yaw, name, opts);
@@ -1864,6 +1871,8 @@ class ChandilGame {
           this.player.vehicle.sirenOn = !this.player.vehicle.sirenOn;
         } else this.sound.playHorn(this.player.vehicle.type);
       }
+    } else if ((code === 'KeyX' || code === 'RightClick') && this.player.vehicle?.type === 'fighter') {
+      this.fighterSys?.fireMissile?.(this.player.vehicle);
     }
   }
 
@@ -3562,9 +3571,9 @@ class ChandilGame {
                     : vehType
                       ? (isF1Veh
                           ? ((f1Mode === 'wide' ? 8.4 : 5.45) + spdPullBack)
-                          : ((vehType === 'plane' || vehType === 'jet' || vehType === 'heli' || vehType === 'boat' || vehType === 'truck') ? this.camDist + 4.8 : this.camDist + 2.4 + spdPullBack))
+                          : ((vehType === 'plane' || vehType === 'jet' || vehType === 'fighter' || vehType === 'heli' || vehType === 'boat' || vehType === 'truck') ? this.camDist + 4.8 : this.camDist + 2.4 + spdPullBack))
                       : this.camDist;
-    const pitch = (onFlightSeated || onFlightWalking || windowTrainMode || roofTrainMode || exteriorTrainMode || vehType === 'plane' || vehType === 'jet' || vehType === 'heli')
+    const pitch = (onFlightSeated || onFlightWalking || windowTrainMode || roofTrainMode || exteriorTrainMode || vehType === 'plane' || vehType === 'jet' || vehType === 'fighter' || vehType === 'heli')
       ? THREE.MathUtils.clamp(this.camPitch, -1.08, 1.05)
       : (onTrainSeated || onTrainWalking)
         ? THREE.MathUtils.clamp(this.camPitch, -0.45, 0.35)
@@ -3572,7 +3581,7 @@ class ChandilGame {
           ? THREE.MathUtils.clamp(this.camPitch, -0.88, 0.65)
           : THREE.MathUtils.clamp(this.camPitch, -1.15, 1.25);
 
-    const isSkyPitch = pitch < -0.04 && !(onFlightSeated || onFlightWalking || windowTrainMode || roofTrainMode || onTrainSeated || onTrainWalking || ((vehType === 'plane' || vehType === 'jet' || vehType === 'heli') && this.airCockpitCam));
+    const isSkyPitch = pitch < -0.04 && !(onFlightSeated || onFlightWalking || windowTrainMode || roofTrainMode || onTrainSeated || onTrainWalking || ((vehType === 'plane' || vehType === 'jet' || vehType === 'fighter' || vehType === 'heli') && this.airCockpitCam));
     const skyBlend = isSkyPitch ? Math.min(1, (-pitch - 0.04) / 0.92) : 0;
     const dist = isSkyPitch ? THREE.MathUtils.lerp(baseDist, Math.min(baseDist, 2.45), skyBlend) : baseDist;
 
@@ -3663,7 +3672,9 @@ class ChandilGame {
       v.group.updateMatrixWorld(true);
       const localEye = vehType === 'heli'
         ? this._tmpWorkA.set(-0.34, 1.64, 1.52)
-        : vehType === 'jet'
+        : vehType === 'fighter'
+          ? this._tmpWorkA.set(0, 1.82, 1.95)
+          : vehType === 'jet'
           ? this._tmpWorkA.set(-0.30, 1.92, 3.25)
           : vehType === 'plane'
             ? this._tmpWorkA.set(-0.30, 1.44, 0.35)
@@ -3810,7 +3821,7 @@ class ChandilGame {
       ? (this.player.flightCamMode === 'sky' ? 72 : (this.player.flightCamMode === 'window' || tailWingFlightMode) ? 68 : 64)
       : (this.player.trainCoachIdx > 0)
         ? (exteriorTrainMode ? 72 : (windowTrainMode || roofTrainMode) ? 68 : 62)
-        : (vehType === 'plane' || vehType === 'jet' || vehType === 'heli') ? (this.airCockpitCam ? 70 : 65) : (baseVehFov + speedFovGain);
+        : (vehType === 'plane' || vehType === 'jet' || vehType === 'fighter' || vehType === 'heli') ? (this.airCockpitCam ? 70 : 65) : (baseVehFov + speedFovGain);
 
     // Heroic F1 Chase LookAt Horizon Lead (aims ahead down track during driving + apex lean, orbits car smoothly when dragging)
     if (isF1Veh && f1Mode !== 'tcam' && !isSkyPitch) {
@@ -3883,7 +3894,7 @@ class ChandilGame {
     }
 
     // Rigid Frame Lock inside high-speed planes/helicopters/trains + critically damped F1 car follow (zero 300+ km/h drift)
-    const rigidAirOrCabin = onTrainSeated || onTrainWalking || onFlightSeated || onFlightWalking || vehType === 'plane' || vehType === 'jet' || vehType === 'heli' || (isF1Veh && f1Mode === 'tcam');
+    const rigidAirOrCabin = onTrainSeated || onTrainWalking || onFlightSeated || onFlightWalking || vehType === 'plane' || vehType === 'jet' || vehType === 'fighter' || vehType === 'heli' || (isF1Veh && f1Mode === 'tcam');
     if (rigidAirOrCabin || rigidAirOrCabin !== !!this._wasInTrainCoach) {
       this._wasInTrainCoach = rigidAirOrCabin;
       this.camera.position.copy(this._camTarget);
@@ -3983,6 +3994,11 @@ class ChandilGame {
     }
 
     this.updatePlayerAndAI(dt);
+    if (this.player.vehicle?.type === 'fighter' && this.input?.getMovementInput?.(this.isAnyModalOpen())?.fireCannon) {
+      this.fighterSys?.fireCannon?.(this.player.vehicle);
+    }
+    this.fighterSys?.update?.(dt, this.player.vehicle, this.camera, this.player.pos);
+    this.hud?.updateFighterHUD?.(this.player.vehicle, this.fighterSys, Boolean(this.keys?.ShiftLeft || this.keys?.ShiftRight));
     this.map.schoolCampus?.update(dt, this.sky.timeHours, this.player.pos, this.sound, this.hud);
     this.npcs.update(dt, this.sky.isNight(), false, this.player.pos, this.vehicles);
     const inClubCeil = this.player.pos.x >= -276 && this.player.pos.x <= -208 && this.player.pos.z >= 158 && this.player.pos.z <= 232 && !this.player.vehicle;
@@ -3992,7 +4008,7 @@ class ChandilGame {
       if (v._hiddenForRace) { v.group.visible = false; continue; }
       if (v === this.player.vehicle) { v.setLOD(true, true); continue; }
       const dSq = this.player.pos.distanceToSquared(v.group.position);
-      const maxDSq = inClubCeil ? 0 : (v.type === 'plane' || v.type === 'jet' || v.type === 'heli') ? 150 * 150 : 80 * 80;
+      const maxDSq = inClubCeil ? 0 : (v.type === 'plane' || v.type === 'jet' || v.type === 'fighter' || v.type === 'heli') ? 150 * 150 : 80 * 80;
       v.setLOD(dSq <= maxDSq, !inClubCeil && dSq <= 18 * 18);
     }
     this.updateStealth(dt);
@@ -4274,7 +4290,7 @@ class ChandilGame {
       if (v === this.player.vehicle || v._hiddenForRace || !v.group.visible) continue;
       const dSq = pPos ? pPos.distanceToSquared(v.group.position) : 9999;
       if (dSq <= 32 * 32) continue;
-      const rad = (v.type === 'plane' || v.type === 'jet' || v.type === 'heli') ? 26 : 7.5;
+      const rad = (v.type === 'plane' || v.type === 'jet' || v.type === 'fighter' || v.type === 'heli') ? 26 : 7.5;
       this._frustumSphere.set(v.group.position, rad);
       if (!this._camFrustum.intersectsSphere(this._frustumSphere)) {
         v.group.visible = false;

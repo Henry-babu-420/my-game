@@ -1595,6 +1595,30 @@ export class SoundEngine {
     }
   }
 
+  playFighterCannon() {
+    if (!this.ctx || this.muted) return;
+    this.playNoiseBurst(0.055, 'bandpass', 620, 0.28, 1.2);
+    this.playTone(145, 0.05, 'sawtooth', 0.22);
+  }
+
+  playMissileLaunch() {
+    if (!this.ctx || this.muted) return;
+    this.playNoiseBurst(0.45, 'bandpass', 950, 0.36, 0.8);
+    this.playTone(220, 0.25, 'sawtooth', 0.20);
+  }
+
+  playLockBeep(locked = false) {
+    if (!this.ctx || this.muted) return;
+    this.playTone(locked ? 1320 : 880, locked ? 0.08 : 0.05, 'sine', 0.16);
+  }
+
+  playExplosion(dist = 20) {
+    if (!this.ctx || this.muted) return;
+    const atten = Math.max(0.15, Math.min(1.0, 1.0 - dist / 450));
+    this.playNoiseBurst(0.85, 'lowpass', 240, 0.55 * atten, 0.6);
+    this.playTone(68, 0.52, 'triangle', 0.42 * atten);
+  }
+
   playSmsPing() {
     if (!this.ctx || this.muted) return;
     this.playTone(880, 0.11, 'sine', 0.26);

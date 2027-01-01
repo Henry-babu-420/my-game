@@ -501,7 +501,7 @@ export class HUDManager {
         vc.kmh = kmh;
         this.vehSpeed.textContent = kmh;
         if (this.vehSpeedBar) {
-          const topKmh = (vehicle.type === 'plane' || vehicle.type === 'jet') ? 240 : vehicle.type === 'heli' ? 140 : vehicle.type === 'truck' ? 105 : vehicle.type === 'auto' ? 68 : vehicle.type === 'cycle' ? 35 : 160;
+          const topKmh = vehicle.type === 'fighter' ? 520 : (vehicle.type === 'plane' || vehicle.type === 'jet') ? 240 : vehicle.type === 'heli' ? 140 : vehicle.type === 'truck' ? 105 : vehicle.type === 'auto' ? 68 : vehicle.type === 'cycle' ? 35 : 160;
           const spPct = Math.min(100, Math.round((kmh / topKmh) * 100));
           if (vc.spPct !== spPct) {
             vc.spPct = spPct;
@@ -548,7 +548,7 @@ export class HUDManager {
     }
     vc.isF1 = isF1;
 
-    const isAir = vehicle.type === 'heli' || vehicle.type === 'plane' || vehicle.type === 'jet' || vehicle.type === 'flight';
+    const isAir = vehicle.type === 'heli' || vehicle.type === 'plane' || vehicle.type === 'jet' || vehicle.type === 'fighter' || vehicle.type === 'flight';
     if (vc.isAir !== isAir) { vc.isAir = isAir; this.vehAltWrap.classList.toggle('hidden', !isAir); }
 
     let hintStr = '';
@@ -571,6 +571,8 @@ export class HUDManager {
       if (vc.altVal !== altVal) { vc.altVal = altVal; this.vehAlt.textContent = altVal; }
       hintStr = vehicle.type === 'heli'
         ? 'HELI: [E / SPACE] Fly Up  •  [Q / C] Descend  •  [WASD] Fly  •  [V] Cockpit Cam  •  [F] Exit'
+        : vehicle.type === 'fighter'
+        ? 'FIGHTER: [W / E] Climb  •  [Q / C] Dive  •  [A / D] Roll  •  [SHIFT] Afterburner  •  [SPACE / LMB] Cannon  •  [X / RMB] Missile  •  [V] Cam  •  [F] Exit'
         : `${vehicle.type === 'jet' ? 'EXEC JET' : 'PLANE'}: [E / W] Takeoff & Fly Up  •  [Q / C] Nose Down  •  [V] Cockpit Cam  •  [F] Exit`;
     } else if (vehicle.type === 'boat') {
       hintStr = 'BOAT: [W / S] Throttle  •  [A / D] Steer  •  [SPACE] Brake  •  [F] Exit / Dive';
@@ -1434,6 +1436,12 @@ export class HUDManager {
       ctx.beginPath(); ctx.moveTo(0, sz(gz)); ctx.lineTo(W, sz(gz)); ctx.stroke();
     }
 
+    // Air Force Base Runway Strip (X=372, Z=-365..-605) on radar
+    ctx.fillStyle = 'rgba(74, 222, 128, 0.25)';
+    ctx.fillRect(sx(355), sz(-610), 95 * scale, 255 * scale);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(sx(368), sz(-605), 8 * scale, 240 * scale);
+
     this._renderWorldCartography(ctx, sx, sz, scale, { partnerPos, zones, npcs, wanted, trainSys, playerPos, remotePlayers, playerHouses });
 
     // Readable Map Labels
@@ -1441,6 +1449,7 @@ export class HUDManager {
       ['CHANDIL DAM', -10, -245, '#7eeeff'],
       ['WEST AIRPORT T2', -470, -10, '#cbd5e1'],
       ['EAST AIRPORT T1', 375, 20, '#cbd5e1'],
+      ['AIRBASE', 390, -480, '#4ade80'],
       ['CHANDIL JN.', -340, 62, '#fbbf24'],
       ['CLUB CHANDIL VIP', -242, 245, '#ff8bec'],
       ['OYO #104', -125, 118, '#fca5a5'],
@@ -1728,6 +1737,12 @@ export class HUDManager {
     for (let gz = zStart; gz <= playerPos.z + 450; gz += gStep) {
       ctx.beginPath(); ctx.moveTo(-W, sz(gz)); ctx.lineTo(W, sz(gz)); ctx.stroke();
     }
+
+    // Air Force Base Runway Strip (X=372, Z=-365..-605) on radar
+    ctx.fillStyle = 'rgba(74, 222, 128, 0.25)';
+    ctx.fillRect(sx(355), sz(-610), 95 * scale, 255 * scale);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(sx(368), sz(-605), 8 * scale, 240 * scale);
 
     this._renderWorldCartography(ctx, sx, sz, scale, { partnerPos, zones, npcs, wanted, trainSys, playerPos, remotePlayers, playerHouses });
 
@@ -2106,6 +2121,50 @@ export class HUDManager {
     }
     if (leaveBtn) {
       leaveBtn.textContent = isHost ? 'Leave & Close Room (All)' : 'Leave Room';
+    }
+  }
+
+  updateFighterHUD(vehicle, fighterSys, abOn = false) {
+    const el = document.getElementById('fighter-hud');
+    if (!el) return;
+    const isFighter = Boolean(vehicle && vehicle.type === 'fighter' && fighterSys);
+    el.classList.toggle('hidden', !isFighter);
+    if (!isFighter) return;
+
+    const nameEl = document.getElementById('fh-jet-name');
+    const spdEl = document.getElementById('fh-spd');
+    const altEl = document.getElementById('fh-alt');
+    const hdgEl = document.getElementById('fh-hdg');
+    const abEl = document.getElementById('fh-ab');
+    const pipWrap = document.getElementById('fh-missiles');
+    const lockBox = document.getElementById('fh-lock-box');
+    const lockLbl = document.getElementById('fh-lock-label');
+
+    if (nameEl) nameEl.textContent = vehicle.name || 'CAF FIGHTER';
+    if (spdEl) spdEl.textContent = Math.round(Math.abs(vehicle.speed || 0) * 3.6);
+    if (altEl) altEl.textContent = Math.max(0, Math.round(vehicle.group.position.y));
+    const hdg = (((Math.round((-vehicle.group.rotation.y * 180) / Math.PI) + 180) % 360) + 360) % 360;
+    if (hdgEl) hdgEl.textContent = String(hdg).padStart(3, '0');
+    if (abEl) {
+      abEl.textContent = abOn ? 'MAX' : 'MIL';
+      abEl.style.color = abOn ? '#f59e0b' : '#4ade80';
+    }
+    if (pipWrap) {
+      const stateKey = fighterSys.ammoLoaded.map((a) => (a ? '1' : '0')).join('');
+      if (this._lastFighterPips !== stateKey) {
+        this._lastFighterPips = stateKey;
+        pipWrap.innerHTML = fighterSys.ammoLoaded.map((a) => `<span class="fh-pip${a ? '' : ' empty'}"></span>`).join('');
+      }
+    }
+    if (lockBox) {
+      const showLock = fighterSys.screenLockPos.visible && fighterSys.lockState !== 'NONE';
+      lockBox.classList.toggle('hidden', !showLock);
+      if (showLock) {
+        lockBox.style.left = `${(fighterSys.screenLockPos.x * 100).toFixed(1)}%`;
+        lockBox.style.top = `${(fighterSys.screenLockPos.y * 100).toFixed(1)}%`;
+        lockBox.classList.toggle('locked', fighterSys.lockState === 'LOCKED');
+        if (lockLbl) lockLbl.textContent = fighterSys.lockState;
+      }
     }
   }
 }
