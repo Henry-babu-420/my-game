@@ -153,9 +153,52 @@ export class NPCManager {
       talkLine: 'Great vibes around the college garden and canteen today!',
     });
 
-    // Chandil Police Station Constable & OYO Receptionist
+    // Chandil Police HQ Force ("Police Army": Gate Guards, Watchtower Sentries, Courtyard Patrols, Helipad Crew, Jail Guards)
     this.addNPC('police_officer', 'Chandil Constable', 'police', 'police', new THREE.Vector3(132, 0, 29), Math.PI, {
-      talkLine: 'Chandil Police patrolling on duty. Drive safely!',
+      patrolPts: [new THREE.Vector3(132, 0, 22), new THREE.Vector3(132, 0, 39)],
+      speed: 1.05,
+      talkLine: 'Chandil Police HQ active 24x7. Drive safely!',
+    });
+    this.addNPC('hq_gate_guard_w', 'Gate Guard Tiwari', 'police', 'police', new THREE.Vector3(130.5, 0, 14.2), Math.PI, {
+      talkLine: 'Welcome to Chandil Police Headquarters. Gate clear for official & civilian entry.',
+    });
+    this.addNPC('hq_gate_guard_e', 'Gate Guard Oraon', 'police', 'police', new THREE.Vector3(143.5, 0, 14.2), Math.PI, {
+      talkLine: 'Main checkpoint secure! Park politely inside the courtyard.',
+    });
+    this.addNPC('hq_tower_nw', 'Watchtower Sentry NW', 'police', 'police', new THREE.Vector3(108.5, 4.725, 14.5), Math.PI, {
+      keepPose: true,
+      talkLine: 'North-West watchtower perimeter clear.',
+    });
+    this.addNPC('hq_tower_ne', 'Watchtower Sentry NE', 'police', 'police', new THREE.Vector3(165.5, 4.725, 14.5), Math.PI, {
+      keepPose: true,
+      talkLine: 'North-East watchtower scanning NH-32 corridor.',
+    });
+    this.addNPC('hq_patrol_1', 'SI Mahto', 'police', 'police', new THREE.Vector3(126, 0, 34), Math.PI / 2, {
+      patrolPts: [new THREE.Vector3(125, 0, 34), new THREE.Vector3(143, 0, 34)],
+      speed: 1.15,
+      talkLine: 'Courtyard patrol squad checking fleet readiness.',
+    });
+    this.addNPC('hq_patrol_2', 'ASI Toppo', 'police', 'police', new THREE.Vector3(140, 0, 44), -Math.PI / 2, {
+      patrolPts: [new THREE.Vector3(144, 0, 44), new THREE.Vector3(127, 0, 44)],
+      speed: 1.1,
+      talkLine: 'All Police SUVs and Riot Van are fueled and ready.',
+    });
+    this.addNPC('hq_patrol_3', 'Constable Verma', 'police', 'police', new THREE.Vector3(138, 0, 20), 0, {
+      patrolPts: [new THREE.Vector3(138, 0, 18), new THREE.Vector3(138, 0, 42)],
+      speed: 1.1,
+      talkLine: '24x7 Control Room monitoring Chandil roads.',
+    });
+    this.addNPC('hq_heli_crew_1', 'Helipad Officer', 'police', 'police', new THREE.Vector3(145.5, 0, 27), Math.PI / 2, {
+      talkLine: 'Police Interceptor Chopper on the H-pad is cleared for takeoff [F]!',
+    });
+    this.addNPC('hq_heli_crew_2', 'Aviation Tech', 'police', 'police', new THREE.Vector3(145.5, 0, 33), Math.PI / 2, {
+      talkLine: 'Rotor clearance verified on Police HQ Helipad.',
+    });
+    this.addNPC('hq_jail_guard_1', 'Lock-Up Guard 1', 'police', 'police', new THREE.Vector3(116.5, 0, 49.5), -Math.PI / 2, {
+      talkLine: 'Lock-up cells 1 to 3 secure behind steel bars.',
+    });
+    this.addNPC('hq_jail_guard_2', 'Lock-Up Guard 2', 'police', 'police', new THREE.Vector3(118.5, 0, 56.5), -Math.PI / 2, {
+      talkLine: 'FIR desk and custody wing under 24x7 watch.',
     });
     this.addNPC('oyo_manager', 'OYO / PG Manager', 'oyo', 'student', new THREE.Vector3(-118.5, 0, 109.2), 0, {
       talkLine: 'Welcome to OYO Chandil Residency! Suite #104 ₹600 mein available hai.',
@@ -454,26 +497,50 @@ export class NPCManager {
   }
 
   spawnTraffic() {
-    const carColors = [0x6e7880, 0x8c3932, 0x2f4b63, 0xb8b2a6, 0x3b4d3e, 0x3c434d, 0x7c6244, 0x4b6375];
-    const bikeColors = [0xb22222, 0x1e40af, 0x1f2937, 0xd97706];
+    const carColors = [0xe2e8f0, 0x94a3b8, 0x475569, 0x7f1d1d, 0x1e3a5f, 0xd6d3d1, 0x3b4d3e, 0x52525b];
+    const truckColors = [0xd97706, 0x1d4ed8, 0xb91c1c, 0x047857, 0x7c2d12];
+    const busColors = [0xf59e0b, 0x1d4ed8, 0xdc2626, 0x0f766e];
+    const bikeColors = [0xb22222, 0x1e40af, 0x1f2937, 0xd97706, 0x0f766e, 0x4b5563];
     const cycleColors = [0x15803d, 0x1d4ed8, 0xb91c1c, 0x475569];
+    // 34 mixed Indian road traffic slots (16 active on LOW, 26 on MED, 34 on HIGH) — left-side driving, shoulder cycles, heavy outer lanes
     const loops = [
-      { type: 'car', label: 'City Sedan', axis: 'x', fixed: 3.5, dir: 1, pos: -220, color: carColors[0], min: -270, max: 270, spd: 11.2 },
-      { type: 'car', label: 'Chandil Sedan', axis: 'x', fixed: -3.5, dir: -1, pos: 180, color: carColors[1], min: -270, max: 270, spd: 11.8 },
-      { type: 'suv', label: 'Chandil SUV', axis: 'z', fixed: 3.5, dir: 1, pos: 40, color: carColors[2], min: -102, max: 130, spd: 10.6 },
-      { type: 'car', label: 'Town Sedan', axis: 'z', fixed: 176.5, dir: -1, pos: 90, color: carColors[3], min: -102, max: 325, spd: 11.4 },
-      { type: 'suv', label: 'Highway SUV', axis: 'x', fixed: 143, dir: 1, pos: -90, color: carColors[4], min: -270, max: 270, spd: 12.2 },
-      { type: 'car', label: 'Market Sedan', axis: 'x', fixed: 263, dir: -1, pos: 110, color: carColors[5], min: -270, max: 270, spd: 11.0 },
-      { type: 'suv', label: 'Station SUV', axis: 'z', fixed: 283, dir: 1, pos: 20, color: carColors[6], min: -102, max: 325, spd: 11.5 },
-      { type: 'car', label: 'Dam Link Sedan', axis: 'x', fixed: -108.5, dir: 1, pos: -140, color: carColors[7], min: -170, max: 265, spd: 11.9 },
-      { type: 'bike', label: 'Splendor Motorbike', axis: 'x', fixed: 3.5, dir: 1, pos: 25, color: bikeColors[0], min: -270, max: 270, spd: 12.8 },
-      { type: 'bike', label: 'Pulsar Bike', axis: 'x', fixed: -3.5, dir: -1, pos: -75, color: bikeColors[1], min: -270, max: 270, spd: 13.2 },
-      { type: 'bike', label: 'Apache Bike', axis: 'x', fixed: 143, dir: 1, pos: 120, color: bikeColors[2], min: -270, max: 270, spd: 12.6 },
-      { type: 'bike', label: 'Street Motorbike', axis: 'z', fixed: 176.5, dir: -1, pos: 230, color: bikeColors[3], min: -102, max: 325, spd: 12.4 },
-      { type: 'cycle', label: 'Hero Ranger Cycle', axis: 'z', fixed: 3.5, dir: 1, pos: -45, color: cycleColors[0], min: -102, max: 130, spd: 5.4 },
-      { type: 'cycle', label: 'Atlas City Cycle', axis: 'x', fixed: 263, dir: -1, pos: -135, color: cycleColors[1], min: -270, max: 270, spd: 5.2 },
-      { type: 'cycle', label: 'Campus Cycle', axis: 'z', fixed: 283, dir: 1, pos: 180, color: cycleColors[2], min: -102, max: 325, spd: 5.6 },
-      { type: 'cycle', label: 'Bazaar Cycle', axis: 'x', fixed: -108.5, dir: 1, pos: 60, color: cycleColors[3], min: -170, max: 265, spd: 5.1 },
+      // Core 16 (LOW + MED + HIGH): balanced mix of all 6 archetypes
+      { type: 'car', label: 'City Sedan', axis: 'x', fixed: -3.4, dir: 1, pos: -220, color: carColors[0], min: -270, max: 270, spd: 12.2 },
+      { type: 'truck', label: 'Tata Cargo Truck', axis: 'x', fixed: 3.4, dir: -1, pos: 185, color: truckColors[0], min: -270, max: 270, spd: 9.4 },
+      { type: 'bus', label: 'Chandil City Bus', axis: 'x', fixed: -3.4, dir: 1, pos: 35, color: busColors[0], min: -270, max: 270, spd: 9.8 },
+      { type: 'auto', label: 'Bajaj Auto', axis: 'x', fixed: 3.4, dir: -1, pos: -55, color: 0xfacc15, min: -270, max: 270, spd: 8.6 },
+      { type: 'bike', label: 'Splendor Bike', axis: 'x', fixed: -2.4, dir: 1, pos: -95, color: bikeColors[0], min: -270, max: 270, spd: 13.8 },
+      { type: 'cycle', label: 'Hero Cycle', axis: 'x', fixed: -5.2, dir: 1, pos: -20, color: cycleColors[0], min: -270, max: 270, spd: 3.9 },
+      { type: 'suv', label: 'Chandil SUV', axis: 'z', fixed: 3.4, dir: 1, pos: 40, color: carColors[4], min: -102, max: 130, spd: 12.0 },
+      { type: 'truck', label: 'Highway Lorry', axis: 'z', fixed: 176.5, dir: -1, pos: 95, color: truckColors[1], min: -102, max: 325, spd: 9.6 },
+      { type: 'bus', label: 'Jharkhand State Bus', axis: 'x', fixed: 143, dir: 1, pos: -110, color: busColors[1], min: -270, max: 270, spd: 10.2 },
+      { type: 'car', label: 'Market Sedan', axis: 'x', fixed: 263, dir: -1, pos: 110, color: carColors[3], min: -270, max: 270, spd: 12.4 },
+      { type: 'police_car', label: 'Police Patrol', axis: 'x', fixed: 3.4, dir: -1, pos: 95, color: 0xf1f5f9, min: -270, max: 270, spd: 13.2 },
+      { type: 'auto', label: 'Station Auto', axis: 'z', fixed: 283, dir: 1, pos: 25, color: 0xfacc15, min: -102, max: 325, spd: 8.8 },
+      { type: 'bike', label: 'Pulsar Bike', axis: 'x', fixed: 2.4, dir: -1, pos: -145, color: bikeColors[1], min: -270, max: 270, spd: 14.2 },
+      { type: 'cycle', label: 'Atlas Cycle', axis: 'x', fixed: 5.2, dir: -1, pos: 65, color: cycleColors[1], min: -270, max: 270, spd: 3.8 },
+      { type: 'suv', label: 'Dam Link SUV', axis: 'x', fixed: -108.5, dir: 1, pos: -140, color: carColors[5], min: -170, max: 265, spd: 12.6 },
+      { type: 'bike', label: 'Apache Bike', axis: 'z', fixed: 177.2, dir: -1, pos: 230, color: bikeColors[2], min: -102, max: 325, spd: 13.6 },
+      // Tier +10 (MED + HIGH -> 26 total)
+      { type: 'car', label: 'Town Sedan', axis: 'x', fixed: -3.4, dir: 1, pos: -165, color: carColors[2], min: -270, max: 270, spd: 12.8 },
+      { type: 'truck', label: 'Cement Carrier', axis: 'x', fixed: 263, dir: -1, pos: -60, color: truckColors[2], min: -270, max: 270, spd: 9.2 },
+      { type: 'bus', label: 'Express Bus', axis: 'z', fixed: 283, dir: 1, pos: 160, color: busColors[2], min: -102, max: 325, spd: 10.0 },
+      { type: 'auto', label: 'Bazaar Auto', axis: 'x', fixed: 143, dir: 1, pos: 45, color: 0xfacc15, min: -270, max: 270, spd: 8.4 },
+      { type: 'suv', label: 'Station SUV', axis: 'z', fixed: 283, dir: 1, pos: -45, color: carColors[6], min: -102, max: 325, spd: 12.5 },
+      { type: 'bike', label: 'Street Scooter', axis: 'x', fixed: 142.2, dir: 1, pos: 140, color: bikeColors[3], min: -270, max: 270, spd: 12.8 },
+      { type: 'cycle', label: 'Campus Cycle', axis: 'z', fixed: 5.2, dir: 1, pos: -45, color: cycleColors[2], min: -102, max: 130, spd: 4.1 },
+      { type: 'car', label: 'Metro Hatchback', axis: 'x', fixed: 3.4, dir: -1, pos: -180, color: carColors[7], min: -270, max: 270, spd: 11.9 },
+      { type: 'truck', label: 'Timber Lorry', axis: 'x', fixed: -108.5, dir: 1, pos: 95, color: truckColors[3], min: -170, max: 265, spd: 9.5 },
+      { type: 'bike', label: 'Commuter Bike', axis: 'z', fixed: -3.0, dir: -1, pos: 75, color: bikeColors[4], min: -102, max: 130, spd: 13.4 },
+      // Tier +8 (HIGH -> 34 total)
+      { type: 'car', label: 'Bypass Sedan', axis: 'z', fixed: 176.5, dir: -1, pos: -10, color: carColors[1], min: -102, max: 325, spd: 13.0 },
+      { type: 'bus', label: 'School Transit Bus', axis: 'x', fixed: -3.4, dir: 1, pos: 165, color: busColors[3], min: -270, max: 270, spd: 9.6 },
+      { type: 'truck', label: 'Freight Truck', axis: 'x', fixed: 143, dir: 1, pos: -210, color: truckColors[4], min: -270, max: 270, spd: 9.1 },
+      { type: 'auto', label: 'Subarnarekha Auto', axis: 'x', fixed: -108.5, dir: 1, pos: -40, color: 0xfacc15, min: -170, max: 265, spd: 8.7 },
+      { type: 'suv', label: 'Executive SUV', axis: 'x', fixed: 263, dir: -1, pos: 210, color: carColors[0], min: -270, max: 270, spd: 13.2 },
+      { type: 'bike', label: 'City Scooter', axis: 'x', fixed: 262.2, dir: -1, pos: -195, color: bikeColors[5], min: -270, max: 270, spd: 13.0 },
+      { type: 'cycle', label: 'Bazaar Cycle', axis: 'x', fixed: -110.5, dir: 1, pos: 60, color: cycleColors[3], min: -170, max: 265, spd: 3.7 },
+      { type: 'car', label: 'Riverfront Sedan', axis: 'z', fixed: -176.5, dir: 1, pos: 45, color: carColors[4], min: -102, max: 325, spd: 12.1 },
     ];
     this._trafficShared = {
       sedanGeo: createSedanGeometry(),
@@ -522,6 +589,31 @@ export class NPCManager {
       for (const wz of [0.72, -0.72]) {
         const w = createWheelMesh(0.35, 0.15, false, 'traffic');
         w.position.set(0, 0.35, wz);
+        group.add(w);
+        wheels.push(w);
+      }
+    } else if (tType === 'auto') {
+      const wf = createWheelMesh(0.26, 0.16, false, 'traffic');
+      wf.position.set(0, 0.26, 1.05);
+      group.add(wf);
+      wheels.push(wf);
+      for (const wx of [-0.60, 0.60]) {
+        const wr = createWheelMesh(0.26, 0.16, false, 'traffic');
+        wr.position.set(wx, 0.26, -0.92);
+        group.add(wr);
+        wheels.push(wr);
+      }
+    } else if (tType === 'truck') {
+      for (const [wx, wz] of [[-1.02, 2.05], [1.02, 2.05], [-1.02, -0.85], [1.02, -0.85], [-1.02, -2.05], [1.02, -2.05]]) {
+        const w = createWheelMesh(0.50, 0.30, false, 'traffic');
+        w.position.set(wx, 0.50, wz);
+        group.add(w);
+        wheels.push(w);
+      }
+    } else if (tType === 'bus') {
+      for (const [wx, wz] of [[-1.05, 2.55], [1.05, 2.55], [-1.05, -2.35], [1.05, -2.35]]) {
+        const w = createWheelMesh(0.48, 0.28, false, 'traffic');
+        w.position.set(wx, 0.48, wz);
         group.add(w);
         wheels.push(w);
       }
@@ -598,8 +690,106 @@ export class NPCManager {
         const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), sh.helmetMat);
         helmet.position.set(0, 1.52, -0.02);
         tmpl.add(engine, tank, seat, hBar, muffler, lamp, torso, helmet);
+      } else if (tType === 'auto') {
+        let greenMat = sh.bodyMatCache.get('auto_green');
+        if (!greenMat) {
+          greenMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.42, metalness: 0.15 });
+          sh.bodyMatCache.set('auto_green', greenMat);
+        }
+        let yellowMat = sh.bodyMatCache.get('auto_yellow');
+        if (!yellowMat) {
+          yellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35, metalness: 0.25 });
+          sh.bodyMatCache.set('auto_yellow', yellowMat);
+        }
+        const lower = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.62, 2.35), greenMat);
+        lower.position.set(0, 0.56, -0.02);
+        const nose = new THREE.Mesh(new THREE.BoxGeometry(1.10, 0.56, 0.72), yellowMat);
+        nose.position.set(0, 0.54, 1.05);
+        const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.78, 2.05), sh.darkMat);
+        canopy.position.set(0, 1.38, -0.14);
+        const windshield = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.55), sh.glassMat);
+        windshield.position.set(0, 1.15, 0.96);
+        windshield.rotation.x = -0.32;
+        const drvTorso = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.38, 0.20), sh.driverClothMat);
+        drvTorso.position.set(0, 1.02, 0.42);
+        const drvHead = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), sh.skinMat);
+        drvHead.position.set(0, 1.32, 0.42);
+        const hl = new THREE.Mesh(new THREE.CircleGeometry(0.12, 10), sh.hlMat);
+        hl.position.set(0, 0.62, 1.42);
+        const tl = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.12, 0.06), sh.tlMat);
+        tl.position.set(0, 0.56, -1.21);
+        tmpl.add(lower, nose, canopy, windshield, drvTorso, drvHead, hl, tl);
+      } else if (tType === 'truck') {
+        let cabMat = sh.bodyMatCache.get(`truck:${cfg.color}`);
+        if (!cabMat) {
+          cabMat = new THREE.MeshStandardMaterial({ color: cfg.color, metalness: 0.45, roughness: 0.32 });
+          sh.bodyMatCache.set(`truck:${cfg.color}`, cabMat);
+        }
+        let bedMat = sh.bodyMatCache.get('truck_bed');
+        if (!bedMat) {
+          bedMat = new THREE.MeshStandardMaterial({ color: 0x7c5332, roughness: 0.85 });
+          sh.bodyMatCache.set('truck_bed', bedMat);
+        }
+        let tarpMat = sh.bodyMatCache.get('truck_tarp');
+        if (!tarpMat) {
+          tarpMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.88 });
+          sh.bodyMatCache.set('truck_tarp', tarpMat);
+        }
+        const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.32, 6.2), sh.darkMat);
+        chassis.position.set(0, 0.64, 0);
+        const cab = new THREE.Mesh(new THREE.BoxGeometry(2.12, 1.85, 1.88), cabMat);
+        cab.position.set(0, 1.72, 2.05);
+        cab.castShadow = true;
+        const bed = new THREE.Mesh(new THREE.BoxGeometry(2.22, 1.28, 4.15), bedMat);
+        bed.position.set(0, 1.44, -1.02);
+        bed.castShadow = true;
+        const tarp = new THREE.Mesh(new THREE.BoxGeometry(2.16, 0.92, 4.05), tarpMat);
+        tarp.position.set(0, 2.45, -1.02);
+        const wGlass = new THREE.Mesh(new THREE.PlaneGeometry(1.82, 0.68), sh.glassMat);
+        wGlass.position.set(0, 2.05, 3.00);
+        const hl = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.18, 0.08), sh.hlMat);
+        hl.position.set(0, 1.02, 3.01);
+        const tl = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.16, 0.08), sh.tlMat);
+        tl.position.set(0, 0.86, -3.12);
+        tmpl.add(chassis, cab, bed, tarp, wGlass, hl, tl);
+      } else if (tType === 'bus') {
+        let busMat = sh.bodyMatCache.get(`bus:${cfg.color}`);
+        if (!busMat) {
+          busMat = new THREE.MeshStandardMaterial({ color: cfg.color, metalness: 0.42, roughness: 0.28 });
+          sh.bodyMatCache.set(`bus:${cfg.color}`, busMat);
+        }
+        let creamMat = sh.bodyMatCache.get('bus_cream');
+        if (!creamMat) {
+          creamMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.25, roughness: 0.35 });
+          sh.bodyMatCache.set('bus_cream', creamMat);
+        }
+        const lowerBody = new THREE.Mesh(new THREE.BoxGeometry(2.28, 1.35, 8.1), busMat);
+        lowerBody.position.set(0, 1.15, 0);
+        lowerBody.castShadow = true;
+        const upperBody = new THREE.Mesh(new THREE.BoxGeometry(2.26, 1.35, 8.04), creamMat);
+        upperBody.position.set(0, 2.48, 0);
+        upperBody.castShadow = true;
+        const roofRack = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.16, 6.4), sh.darkMat);
+        roofRack.position.set(0, 3.24, -0.35);
+        const fGlass = new THREE.Mesh(new THREE.PlaneGeometry(2.02, 0.92), sh.glassMat);
+        fGlass.position.set(0, 2.42, 4.04);
+        const rGlass = new THREE.Mesh(new THREE.PlaneGeometry(1.92, 0.72), sh.glassMat);
+        rGlass.position.set(0, 2.45, -4.04);
+        rGlass.rotation.y = Math.PI;
+        for (const sx of [-1, 1]) {
+          const sWin = new THREE.Mesh(new THREE.PlaneGeometry(7.1, 0.78), sh.glassMat);
+          sWin.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+          sWin.position.set(sx * 1.14, 2.44, 0);
+          tmpl.add(sWin);
+        }
+        const hl = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.18, 0.08), sh.hlMat);
+        hl.position.set(0, 0.92, 4.06);
+        const tl = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.18, 0.08), sh.tlMat);
+        tl.position.set(0, 0.96, -4.06);
+        tmpl.add(lowerBody, upperBody, roofRack, fGlass, rGlass, hl, tl);
       } else {
-        const isSuv = tType === 'suv';
+        const isSuv = tType === 'suv' || tType === 'police_car';
+        const isPoliceCar = tType === 'police_car';
         let bodyMat = sh.bodyMatCache.get(cfg.color);
         if (!bodyMat) {
           bodyMat = new THREE.MeshStandardMaterial({
@@ -617,6 +807,30 @@ export class NPCManager {
         const trimM = new THREE.Mesh(isSuv ? sh.cabinGeos.suvTrimGeo : sh.cabinGeos.sedanTrimGeo, sh.darkMat);
         const intM = new THREE.Mesh(isSuv ? sh.cabinGeos.suvIntGeo : sh.cabinGeos.sedanIntGeo, sh.seatMat);
         tmpl.add(body, roof, trimM, intM);
+        if (isPoliceCar) {
+          let pBlue = sh.bodyMatCache.get('pol_stripe');
+          if (!pBlue) {
+            pBlue = new THREE.MeshStandardMaterial({ color: 0x1b3052, roughness: 0.3 });
+            sh.bodyMatCache.set('pol_stripe', pBlue);
+          }
+          let pRed = sh.bodyMatCache.get('pol_red');
+          if (!pRed) {
+            pRed = new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: 0xff2222, emissiveIntensity: 1.6 });
+            sh.bodyMatCache.set('pol_red', pRed);
+          }
+          let pLightBlue = sh.bodyMatCache.get('pol_blue');
+          if (!pLightBlue) {
+            pLightBlue = new THREE.MeshStandardMaterial({ color: 0x2266ff, emissive: 0x2266ff, emissiveIntensity: 1.6 });
+            sh.bodyMatCache.set('pol_blue', pLightBlue);
+          }
+          const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.16, 1.56), pBlue);
+          stripe.position.set(0, 0.90, 0);
+          const barR = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.14, 0.24), pRed);
+          barR.position.set(-0.28, 1.78, -0.3);
+          const barB = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.14, 0.24), pLightBlue);
+          barB.position.set(0.28, 1.78, -0.3);
+          tmpl.add(stripe, barR, barB);
+        }
 
         const pBeltY = isSuv ? 1.07 : 0.97;
         const pRoofY = isSuv ? 1.64 : 1.46;
@@ -660,13 +874,14 @@ export class NPCManager {
     }
     group.add(tmpl.clone(true));
 
-    const tHalfW = tType === 'cycle' ? 0.28 : tType === 'bike' ? 0.36 : tType === 'suv' ? 0.96 : 0.90;
-    const tHalfL = tType === 'cycle' ? 0.92 : tType === 'bike' ? 1.06 : tType === 'suv' ? 2.22 : 2.15;
+    const tHalfW = tType === 'cycle' ? 0.28 : tType === 'bike' ? 0.36 : tType === 'auto' ? 0.68 : (tType === 'truck' || tType === 'bus') ? 1.15 : tType === 'suv' || tType === 'police_car' ? 0.96 : 0.90;
+    const tHalfL = tType === 'cycle' ? 0.92 : tType === 'bike' ? 1.06 : tType === 'auto' ? 1.35 : tType === 'truck' ? 3.25 : tType === 'bus' ? 4.08 : (tType === 'suv' || tType === 'police_car') ? 2.22 : 2.15;
     const initX = cfg.axis === 'x' ? cfg.pos : cfg.fixed;
     const initZ = cfg.axis === 'z' ? cfg.pos : cfg.fixed;
     const initY = this.map ? Math.max(0, this.map.getSurfaceHeight(initX, initZ, 6.0)) : 0;
     group.position.set(initX, initY, initZ);
     this.scene.add(group);
+    const baseSpd = cfg.spd || (9 + Math.random() * 4);
     this.traffic.push({
       ...cfg,
       cfg,
@@ -674,7 +889,8 @@ export class NPCManager {
       halfL: tHalfL,
       group,
       wheels,
-      speed: cfg.spd || (9 + Math.random() * 4),
+      speed: baseSpd,
+      curSpeed: baseSpd,
       crashTimer: 0,
       kvx: 0,
       kvz: 0,
@@ -705,8 +921,9 @@ export class NPCManager {
 
     const pos = t.group.position.clone();
     const yaw = t.group.rotation.y;
+    const vehType = t.type === 'bus' ? 'truck' : t.type === 'police_car' ? 'police' : (t.type || 'car');
     const result = {
-      type: t.type || 'car',
+      type: vehType,
       color: t.color,
       name: t.label || 'CITY VEHICLE',
       pos: pos.clone(),
@@ -1067,15 +1284,23 @@ export class NPCManager {
       }
     }
 
-    // Update Ambient Road Traffic (yield smoothly + aggressively distance-cull far traffic!)
-    const visTrafficSq = 85 * 85;
-    const activeTrafficLogicSq = 145 * 145;
-    for (const t of this.traffic) {
+    // Update Ambient Road Traffic (yield smoothly + traffic-to-traffic spacing + GFX tier cap + distance cull!)
+    const gfxTier = (typeof window !== 'undefined' && window.__chandilGfxTier) || 'MED';
+    const maxActiveTraffic = gfxTier === 'LOW' ? 16 : gfxTier === 'HIGH' ? 34 : 26;
+    const visTrafficSq = 95 * 95;
+    const activeTrafficLogicSq = 155 * 155;
+    for (let tIdx = 0; tIdx < this.traffic.length; tIdx++) {
+      const t = this.traffic[tIdx];
+      if (tIdx >= maxActiveTraffic) {
+        if (t.group.visible) t.group.visible = false;
+        continue;
+      }
       const distSqTr = playerPos ? t.group.position.distanceToSquared(playerPos) : 0;
       const trafficVis = !playerPos || distSqTr <= visTrafficSq;
       if (t.group.visible !== trafficVis) t.group.visible = trafficVis;
       if (!trafficVis && t.crashTimer <= 0 && distSqTr > activeTrafficLogicSq) {
-        t.pos += t.dir * t.speed * dt;
+        t.curSpeed = t.speed;
+        t.pos += t.dir * t.curSpeed * dt;
         const minB = t.min ?? -240;
         const maxB = t.max ?? 240;
         if (t.pos > maxB) t.pos = minB;
@@ -1157,12 +1382,47 @@ export class NPCManager {
         }
       }
 
+      let targetSpd = blocked ? 0 : t.speed;
       if (!blocked) {
-        t.pos += t.dir * t.speed * dt;
+        const fx = t.axis === 'x' ? t.dir : 0;
+        const fz = t.axis === 'z' ? t.dir : 0;
+        const rx = -fz;
+        const rz = fx;
+        const tHW = t.halfW || 0.9;
+        const tHL = t.halfL || 2.15;
+        for (let oIdx = 0; oIdx < maxActiveTraffic && oIdx < this.traffic.length; oIdx++) {
+          if (oIdx === tIdx) continue;
+          const o = this.traffic[oIdx];
+          if (Math.abs(o.group.position.y - t.group.position.y) > 2.2) continue;
+          const dx = o.group.position.x - t.group.position.x;
+          const dz = o.group.position.z - t.group.position.z;
+          const fwdProj = dx * fx + dz * fz;
+          if (fwdProj <= 0.4 || fwdProj > 22.0) continue;
+          const latProj = Math.abs(dx * rx + dz * rz);
+          const oHW = o.halfW || 0.9;
+          const oHL = o.halfL || 2.15;
+          if (latProj < tHW + oHW + 0.42) {
+            const gap = fwdProj - (tHL + oHL);
+            if (gap < 4.5) {
+              targetSpd = 0;
+              break;
+            } else if (gap < 14.0) {
+              const oSpd = o.curSpeed ?? o.speed ?? 0;
+              targetSpd = Math.min(targetSpd, Math.max(0, oSpd * 0.96));
+            }
+          }
+        }
+      }
+
+      const prevSpd = t.curSpeed ?? t.speed;
+      t.curSpeed = THREE.MathUtils.lerp(prevSpd, targetSpd, 1 - Math.exp(-5.0 * dt));
+      if (t.curSpeed < 0.08 && targetSpd === 0) t.curSpeed = 0;
+      if (t.curSpeed > 0.05) {
+        t.pos += t.dir * t.curSpeed * dt;
         if (t.pos > maxB) t.pos = minB;
         if (t.pos < minB) t.pos = maxB;
         if (t.wheels && t.wheels.length) {
-          const wRot = t.speed * dt * 2.1;
+          const wRot = t.curSpeed * dt * 2.1;
           for (const w of t.wheels) w.rotation.x += wRot;
         }
       }

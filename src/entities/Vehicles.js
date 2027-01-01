@@ -2773,6 +2773,19 @@ export class Vehicle {
         );
         this.sirenBlue.position.set(0.34, 1.79, -0.3);
         this.chassisVisual.add(this.sirenBlue);
+
+        if (this.options.policeVariant === 'van') {
+          const vanShellMat = this.makePaintMat(0x1b3052, 0.55, 0.22);
+          const vanCage = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.72, 2.25), vanShellMat);
+          vanCage.position.set(0, 1.50, -0.95);
+          const vanMeshMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.65, metalness: 0.5 });
+          for (const sx of [-0.98, 0.98]) {
+            const winGrill = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.42, 1.45), vanMeshMat);
+            winGrill.position.set(sx, 1.56, -0.95);
+            this.chassisVisual.add(winGrill);
+          }
+          this.chassisVisual.add(vanCage);
+        }
       }
 
       this.driverSeat.set(-0.42, isSuv ? 0.28 : 0.14, 0.12);
@@ -2787,9 +2800,10 @@ export class Vehicle {
     } else if (this.type === 'heli') {
       this.addContactShadow(4.6, 7.2);
       const hg = getHeliGeos();
-      const hullMat = this.makePaintMat(0x183049, 0.74, 0.14, { roughnessMap: VEHICLE_PBR.aircraftPanelRough });
-      const upperMat = this.makePaintMat(0xf2f5f9, 0.54, 0.16, { roughnessMap: VEHICLE_PBR.aircraftPanelRough });
-      const stripeMat = this.makePaintMat(0xdfa742, 0.72, 0.18, { clearcoatRoughness: 0.08 });
+      const isPoliceHeli = Boolean(this.options.isPoliceHeli);
+      const hullMat = this.makePaintMat(isPoliceHeli ? 0x102038 : 0x183049, 0.74, 0.14, { roughnessMap: VEHICLE_PBR.aircraftPanelRough });
+      const upperMat = this.makePaintMat(isPoliceHeli ? 0xf8fafc : 0xf2f5f9, 0.54, 0.16, { roughnessMap: VEHICLE_PBR.aircraftPanelRough });
+      const stripeMat = this.makePaintMat(isPoliceHeli ? 0xdc2626 : 0xdfa742, 0.72, 0.18, { clearcoatRoughness: 0.08 });
       const darkMetal = SHARED_DARK_TITANIUM_MAT;
       const glassMat = this.makeCockpitGlassMat();
 
