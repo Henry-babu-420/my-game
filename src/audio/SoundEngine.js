@@ -1010,30 +1010,31 @@ export class SoundEngine {
       this.windFilter.frequency.setTargetAtTime(420 + spd * 1150, now, 0.08);
       this.windGain.gain.setTargetAtTime(airborne ? 0.14 + spd * 0.28 : spd * 0.09, now, 0.08);
     } else if (vehicleType === 'fighter') {
-      // Military fighter jet: dual-band turbine whine + exhaust roar -> crackling afterburner thunder + high-G buffet rumble
+      // Military fighter jet: smooth dual-band compressor turbine whine + deep exhaust roar -> crackling afterburner thunder + high-G buffet
       const ab = Boolean(extras.afterburner);
       const highG = Boolean(extras.highG);
-      const rpm = 0.28 + spd * 0.72 + (ab ? 0.28 : 0) + (climbing ? 0.14 : 0);
-      this.engSubOsc.frequency.setTargetAtTime((ab ? 68 : 54) + rpm * 62, now, 0.06);
-      this.engMainOsc.frequency.setTargetAtTime((ab ? 136 : 112) + rpm * 135, now, 0.06);
-      this.engHarmOsc.frequency.setTargetAtTime(260 + rpm * 270, now, 0.06);
-      this.engFilter.frequency.setTargetAtTime((ab ? 980 : 480) + rpm * 1450, now, 0.06);
-      this.engPulseOsc.frequency.setTargetAtTime(ab ? 42 : 26, now, 0.06);
-      this.engPulseDepth.gain.setTargetAtTime(ab ? 0.16 : 0.06, now, 0.06);
-      this.engGain.gain.setTargetAtTime((ab ? 0.34 : 0.22) + rpm * 0.22, now, 0.06);
+      const rpm = 0.25 + spd * 0.75 + (ab ? 0.25 : 0) + (climbing ? 0.12 : 0);
+      this.engSubOsc.frequency.setTargetAtTime((ab ? 58 : 48) + rpm * 56, now, 0.08);
+      this.engMainOsc.frequency.setTargetAtTime((ab ? 116 : 96) + rpm * 112, now, 0.08);
+      this.engHarmOsc.frequency.setTargetAtTime(210 + rpm * 220, now, 0.08);
+      this.engFilter.frequency.setTargetAtTime((ab ? 1280 : 380) + rpm * 920, now, 0.08);
+      this.engPulseOsc.frequency.setTargetAtTime(ab ? 38 : 22, now, 0.08);
+      this.engPulseDepth.gain.setTargetAtTime(ab ? 0.14 : 0.04, now, 0.08);
+      this.engGain.gain.setTargetAtTime((ab ? 0.36 : 0.22) + rpm * 0.20, now, 0.08);
 
-      this.rotorBusGain.gain.setTargetAtTime((ab ? 0.42 : 0.18) + rpm * 0.22, now, 0.06);
-      this.rotorNoiseFilter.frequency.setTargetAtTime((ab ? 880 : 380) + rpm * 720, now, 0.06);
-      this.rotorLfoGain.gain.setTargetAtTime(ab ? 0.12 : 0.02, now, 0.06);
+      this.rotorBusGain.gain.setTargetAtTime((ab ? 0.48 : 0.18) + rpm * 0.20, now, 0.08);
+      this.rotorNoiseFilter.frequency.setTargetAtTime((ab ? 640 : 280) + rpm * 420, now, 0.08);
+      this.rotorLfoGain.gain.setTargetAtTime(ab ? 0.14 : 0.02, now, 0.08);
 
-      const fTurbHz = 760 + spd * 540 + (ab ? 210 : 0);
-      this.turbineOsc.frequency.setTargetAtTime(fTurbHz, now, 0.08);
-      if (this.turbineHarmOsc) this.turbineHarmOsc.frequency.setTargetAtTime(fTurbHz * 1.48, now, 0.08);
-      this.turbineGain.gain.setTargetAtTime(0.085 + rpm * 0.075, now, 0.08);
+      const fTurbHz = 740 + spd * 620 + (ab ? 180 : 0);
+      this.turbineOsc.frequency.setTargetAtTime(fTurbHz, now, 0.09);
+      if (this.turbineHarmOsc) this.turbineHarmOsc.frequency.setTargetAtTime(fTurbHz * 1.48, now, 0.09);
+      this.turbineGain.gain.setTargetAtTime(0.075 + rpm * 0.065, now, 0.09);
 
-      this.windFilter.frequency.setTargetAtTime(460 + spd * 1350, now, 0.07);
-      this.windGain.gain.setTargetAtTime(airborne ? 0.16 + spd * 0.32 : spd * 0.09, now, 0.07);
-      if (this.heliThumpGain) this.heliThumpGain.gain.setTargetAtTime(highG ? 0.22 : 0, now, 0.08);
+      this.windFilter.frequency.setTargetAtTime(420 + spd * 1450, now, 0.07);
+      this.windGain.gain.setTargetAtTime(airborne ? 0.14 + spd * 0.30 : spd * 0.08, now, 0.07);
+      const rumbleGain = highG ? 0.24 : (ab ? 0.15 : 0);
+      if (this.heliThumpGain) this.heliThumpGain.gain.setTargetAtTime(rumbleGain, now, 0.08);
     } else if (vehicleType === 'plane') {
       if (this.heliThumpGain) this.heliThumpGain.gain.setTargetAtTime(0, now, 0.08);
       // Cessna piston + propeller blade chop + roaring airspeed wind
@@ -1630,16 +1631,24 @@ export class SoundEngine {
 
   playFighterCannon() {
     if (!this.ctx || this.muted) return;
-    // Metallic rotary-cannon buzz + crisp muzzle transient
-    this.playTone(112, 0.055, 'sawtooth', 0.26, 78);
-    this.playNoiseBurst(0.05, 'bandpass', 1450, 0.30, 1.4);
+    // Punchy rotary-cannon burst ("brrrt") — tight pulsed transient + low mechanical thump
+    this.playTone(92, 0.045, 'triangle', 0.28, 48);
+    this.playNoiseBurst(0.038, 'bandpass', 1100, 0.32, 1.3);
+    this.playTone(2400, 0.018, 'square', 0.07, 1400);
   }
 
   playMissileLaunch() {
     if (!this.ctx || this.muted) return;
-    // Missile ignition whoosh + rocket motor thump
-    this.playTone(195, 0.34, 'sawtooth', 0.24, 92);
-    this.playNoiseBurst(0.55, 'bandpass', 1150, 0.42, 0.65);
+    // 1. Pneumatic pylon release clunk/thump
+    this.playTone(115, 0.08, 'triangle', 0.26, 52);
+    this.playNoiseBurst(0.05, 'bandpass', 320, 0.20, 1.2);
+    // 2. Stage-2 ignition pop + pressurized screaming rocket whoosh (at +140ms)
+    const tid = setTimeout(() => {
+      if (!this.ctx || this.muted) return;
+      this.playTone(165, 0.16, 'sawtooth', 0.24, 72);
+      this.playNoiseBurst(0.62, 'bandpass', 1250, 0.44, 0.6);
+    }, 140);
+    this._trackedTimers?.add?.(tid);
   }
 
   playLockBeep(locked = false) {
@@ -1663,14 +1672,19 @@ export class SoundEngine {
     const delayMs = Math.min(450, Math.round((dist / 340) * 1000));
     const fire = () => {
       if (!this.ctx || this.muted) return;
-      this.playTone(82, 0.78, 'sawtooth', 0.56 * atten, 22);
-      this.playNoiseBurst(1.05, 'lowpass', 360, 0.68 * atten, 0.55);
-      setTimeout(() => {
-        if (this.ctx && !this.muted) this.playNoiseBurst(0.65, 'bandpass', 950, 0.32 * atten, 0.7);
-      }, 75);
+      this.playTone(78, 0.85, 'triangle', 0.60 * atten, 20);
+      this.playNoiseBurst(1.15, 'lowpass', 260, 0.72 * atten, 0.55);
+      const tid2 = setTimeout(() => {
+        if (this.ctx && !this.muted) this.playNoiseBurst(0.65, 'bandpass', 850, 0.30 * atten, 0.7);
+      }, 65);
+      this._trackedTimers?.add?.(tid2);
     };
-    if (delayMs > 18) setTimeout(fire, delayMs);
-    else fire();
+    if (delayMs > 18) {
+      const tid1 = setTimeout(fire, delayMs);
+      this._trackedTimers?.add?.(tid1);
+    } else {
+      fire();
+    }
   }
 
   playSmsPing() {
