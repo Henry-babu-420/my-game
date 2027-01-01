@@ -4163,6 +4163,7 @@ export class Vehicle {
       this.fighterGearGrp,
       ...(this.fighterAfterburners || []),
       ...(this.fighterMissiles || []),
+      ...(this.fighterDynamicParts || []),
       this.heliSearchCone,
       this.sirenRed,
       this.sirenBlue,
@@ -4811,6 +4812,31 @@ export class Vehicle {
         this.fighterGearDeploy = THREE.MathUtils.lerp(this.fighterGearDeploy, gTarget, 1 - Math.exp(-3.5 * dt));
         this.fighterGearGrp.visible = this.fighterGearDeploy > 0.05;
         this.fighterGearGrp.scale.y = Math.max(0.05, this.fighterGearDeploy);
+        if (this.fighterGearDoors) {
+          for (let di = 0; di < this.fighterGearDoors.length; di++) {
+            const d = this.fighterGearDoors[di];
+            d.rotation.z = (d.userData.sideSign || 1) * (-1.35 * this.fighterGearDeploy);
+          }
+        }
+      }
+      if (isFighter) {
+        const ctrlDamp = 1 - Math.exp(-10 * dt);
+        const pitchCmd = isControlled ? THREE.MathUtils.clamp(-this.vy * 0.018, -0.36, 0.36) : 0;
+        const rollCmd = isControlled ? THREE.MathUtils.clamp(steer * 0.32, -0.38, 0.38) : 0;
+        if (this.fighterElevonL) this.fighterElevonL.rotation.x = THREE.MathUtils.lerp(this.fighterElevonL.rotation.x, pitchCmd - rollCmd, ctrlDamp);
+        if (this.fighterElevonR) this.fighterElevonR.rotation.x = THREE.MathUtils.lerp(this.fighterElevonR.rotation.x, pitchCmd + rollCmd, ctrlDamp);
+        if (this.fighterCanardL) this.fighterCanardL.rotation.x = THREE.MathUtils.lerp(this.fighterCanardL.rotation.x, -pitchCmd * 0.9, ctrlDamp);
+        if (this.fighterCanardR) this.fighterCanardR.rotation.x = THREE.MathUtils.lerp(this.fighterCanardR.rotation.x, -pitchCmd * 0.9, ctrlDamp);
+        if (this.fighterRudders) {
+          const rudCmd = isControlled ? THREE.MathUtils.clamp(steer * 0.34, -0.38, 0.38) : 0;
+          for (let ri = 0; ri < this.fighterRudders.length; ri++) {
+            this.fighterRudders[ri].rotation.y = THREE.MathUtils.lerp(this.fighterRudders[ri].rotation.y, rudCmd, ctrlDamp);
+          }
+        }
+        if (this.fighterAirbrake) {
+          const brakeCmd = isControlled && (brake || throttle < 0) ? 0.58 : 0;
+          this.fighterAirbrake.rotation.x = THREE.MathUtils.lerp(this.fighterAirbrake.rotation.x, brakeCmd, ctrlDamp);
+        }
       }
       if (this.jetGearGroup) {
         const gTarget = this.group.position.y > groundH + 2.2 ? 0 : 1;

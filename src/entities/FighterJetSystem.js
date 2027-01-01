@@ -5,39 +5,60 @@ let FIGHTER_SHARED = null;
 function getFighterShared() {
   if (FIGHTER_SHARED) return FIGHTER_SHARED;
 
-  const makeTex = (w, h, fn) => {
+  const makeTex = (w, h, fn, srgb = true) => {
     const c = document.createElement('canvas');
     c.width = w;
     c.height = h;
     fn(c.getContext('2d'), w, h);
     const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 4;
     return t;
   };
 
-  // Sculpted fuselage LatheGeometry (tail to sharp nose pitot)
+  // 1. Sculpted Chine-Blended Fuselage (tail to sharp nose tip, smooth welded normals)
   const fusePts = [
-    new THREE.Vector2(0.42, -5.8),
-    new THREE.Vector2(0.62, -4.2),
-    new THREE.Vector2(0.76, -1.8),
-    new THREE.Vector2(0.80, 0.4),
-    new THREE.Vector2(0.66, 2.5),
-    new THREE.Vector2(0.42, 4.3),
-    new THREE.Vector2(0.14, 5.8),
-    new THREE.Vector2(0.01, 6.45),
+    new THREE.Vector2(0.46, -5.85),
+    new THREE.Vector2(0.68, -4.25),
+    new THREE.Vector2(0.80, -1.85),
+    new THREE.Vector2(0.84, 0.35),
+    new THREE.Vector2(0.70, 2.45),
+    new THREE.Vector2(0.48, 4.15),
+    new THREE.Vector2(0.22, 5.55),
+    new THREE.Vector2(0.015, 6.45),
   ];
-  const fuseGeo = new THREE.LatheGeometry(fusePts, 20);
+  const fuseGeo = new THREE.LatheGeometry(fusePts, 24);
   fuseGeo.rotateX(Math.PI / 2);
-  fuseGeo.scale(1.18, 0.72, 1.0);
+  // Subtle chine flattening + wider blended fuselage cross-section
+  const posAttr = fuseGeo.attributes.position;
+  for (let i = 0; i < posAttr.count; i++) {
+    const x = posAttr.getX(i);
+    const y = posAttr.getY(i);
+    const z = posAttr.getZ(i);
+    const chineBoost = z > 1.0 ? 1.24 : 1.18;
+    const ny = y > 0 ? y * 0.72 : y * 0.54;
+    posAttr.setXYZ(i, x * chineBoost, ny, z);
+  }
   fuseGeo.computeVertexNormals();
 
-  // Swept Delta Main Wing (extruded airfoil)
+  // 2. Swept LERX (Leading-Edge Root Extension) blending wing roots into forward intakes
+  const lerxShape = new THREE.Shape();
+  lerxShape.moveTo(0.52, 3.35);
+  lerxShape.quadraticCurveTo(1.18, 2.15, 1.38, 0.85);
+  lerxShape.lineTo(0.62, 0.85);
+  lerxShape.closePath();
+  const lerxRGeo = new THREE.ExtrudeGeometry(lerxShape, { depth: 0.08, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.03, bevelSegments: 1 });
+  lerxRGeo.rotateX(-Math.PI / 2);
+  lerxRGeo.computeVertexNormals();
+  const lerxLGeo = lerxRGeo.clone();
+  lerxLGeo.scale(-1, 1, 1);
+
+  // 3. Swept Delta Main Wing (extruded airfoil with bevel)
   const wShape = new THREE.Shape();
-  wShape.moveTo(0.6, 1.3);
-  wShape.lineTo(4.75, -2.5);
-  wShape.lineTo(4.75, -3.55);
-  wShape.lineTo(0.7, -3.45);
+  wShape.moveTo(0.62, 1.25);
+  wShape.lineTo(4.78, -2.55);
+  wShape.lineTo(4.78, -3.48);
+  wShape.lineTo(0.70, -3.38);
   wShape.closePath();
   const wingRGeo = new THREE.ExtrudeGeometry(wShape, { depth: 0.09, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.03, bevelSegments: 1 });
   wingRGeo.rotateX(-Math.PI / 2);
@@ -45,50 +66,155 @@ function getFighterShared() {
   const wingLGeo = wingRGeo.clone();
   wingLGeo.scale(-1, 1, 1);
 
-  // Front Canards
+  // 4. Pivotable Canards (origin at root hinge for live pitch deflection)
   const cShape = new THREE.Shape();
-  cShape.moveTo(0.55, 2.95);
-  cShape.lineTo(1.85, 1.85);
-  cShape.lineTo(1.85, 1.45);
-  cShape.lineTo(0.55, 1.85);
+  cShape.moveTo(0, 0.35);
+  cShape.lineTo(1.32, -0.58);
+  cShape.lineTo(1.32, -0.96);
+  cShape.lineTo(0, -0.56);
   cShape.closePath();
-  const canardRGeo = new THREE.ExtrudeGeometry(cShape, { depth: 0.06, bevelEnabled: false });
+  const canardRGeo = new THREE.ExtrudeGeometry(cShape, { depth: 0.055, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.015, bevelSegments: 1 });
   canardRGeo.rotateX(-Math.PI / 2);
+  canardRGeo.computeVertexNormals();
   const canardLGeo = canardRGeo.clone();
   canardLGeo.scale(-1, 1, 1);
 
-  // Twin Canted Vertical Tail Fins
+  // 5. Twin Canted Vertical Tail Fins + Root Fillets + Rudder Control Surfaces
   const finShape = new THREE.Shape();
   finShape.moveTo(0, 0);
-  finShape.lineTo(-1.85, 0);
-  finShape.lineTo(-2.35, 1.65);
-  finShape.lineTo(-1.45, 1.65);
+  finShape.lineTo(-1.82, 0);
+  finShape.lineTo(-2.36, 1.72);
+  finShape.lineTo(-1.46, 1.72);
   finShape.closePath();
   const finGeo = new THREE.ExtrudeGeometry(finShape, { depth: 0.06, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.015, bevelSegments: 1 });
   finGeo.rotateY(Math.PI / 2);
   finGeo.computeVertexNormals();
 
-  // Camo Livery Texture
+  const filletGeo = new THREE.BoxGeometry(0.18, 0.24, 2.25);
+  const rudderGeo = new THREE.BoxGeometry(0.05, 1.25, 0.42);
+  rudderGeo.translate(0, 0.62, -0.21);
+
+  // Elevon (trailing-edge flap, origin at hinge line)
+  const elevonGeo = new THREE.BoxGeometry(2.35, 0.055, 0.44);
+  elevonGeo.translate(0, 0, -0.22);
+
+  // Dorsal Spine + Speedbrake
+  const spineGeo = new THREE.CylinderGeometry(0.24, 0.34, 4.6, 10);
+  spineGeo.rotateX(Math.PI / 2);
+  spineGeo.scale(1.15, 0.78, 1.0);
+  spineGeo.computeVertexNormals();
+
+  // 6. Low-Observable Two-Tone Matte Haze-Grey Camo PBR + Bump Map (panel lines, rivets, grime, NO STEP)
   const camoTex = makeTex(512, 512, (ctx, w, h) => {
-    ctx.fillStyle = '#64707d';
+    ctx.fillStyle = '#6f7b87';
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#4e5966';
-    for (let i = 0; i < 16; i++) {
+    ctx.fillStyle = '#56626f';
+    for (let i = 0; i < 14; i++) {
       ctx.beginPath();
-      ctx.ellipse((i * 97) % w, (i * 151) % h, 85, 45, i * 0.6, 0, Math.PI * 2);
+      ctx.ellipse((i * 107) % w, (i * 149) % h, 92, 48, (i * 0.55) % Math.PI, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.strokeStyle = 'rgba(15,23,42,0.45)';
-    ctx.lineWidth = 2;
+    // Subtle hydraulic grime streaks
+    for (let g = 0; g < 18; g++) {
+      const gx = (g * 83) % w;
+      const gy = (g * 127) % h;
+      const grd = ctx.createLinearGradient(gx, gy, gx, gy + 56);
+      grd.addColorStop(0, 'rgba(15,20,26,0.22)');
+      grd.addColorStop(1, 'rgba(15,20,26,0)');
+      ctx.fillStyle = grd;
+      ctx.fillRect(gx, gy, 5, 56);
+    }
+    // Scribed panel lines + flush rivets
+    ctx.strokeStyle = 'rgba(18,24,32,0.42)';
+    ctx.lineWidth = 1.5;
+    for (let p = 64; p < w; p += 64) {
+      ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(w, p); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, h); ctx.stroke();
+      ctx.fillStyle = 'rgba(30,41,59,0.45)';
+      for (let r = 12; r < w; r += 24) {
+        ctx.fillRect(r, p + 4, 2, 2);
+        ctx.fillRect(p + 4, r, 2, 2);
+      }
+    }
+    // IAF-style roundel + NO STEP stencil
+    ctx.fillStyle = '#f97316'; ctx.beginPath(); ctx.arc(128, 128, 28, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#f8fafc'; ctx.beginPath(); ctx.arc(128, 128, 19, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#15803d'; ctx.beginPath(); ctx.arc(128, 128, 10, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(226,232,240,0.68)';
+    ctx.font = 'bold 11px monospace';
+    ctx.fillText('NO STEP', 278, 180);
+    ctx.fillText('NO STEP', 82, 372);
+  }, true);
+
+  const camoBump = makeTex(512, 512, (ctx, w, h) => {
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#383838';
+    ctx.lineWidth = 1.5;
     for (let p = 64; p < w; p += 64) {
       ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(w, p); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, h); ctx.stroke();
     }
-    // IAF-style roundel
-    ctx.fillStyle = '#f97316'; ctx.beginPath(); ctx.arc(128, 128, 28, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(128, 128, 19, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#15803d'; ctx.beginPath(); ctx.arc(128, 128, 10, 0, Math.PI * 2); ctx.fill();
-  });
+  }, false);
+
+  // Heat-Blued Titanium Thermal Shroud Texture
+  const titaniumTex = makeTex(256, 128, (ctx, w, h) => {
+    const grd = ctx.createLinearGradient(0, 0, 0, h);
+    grd.addColorStop(0, '#475569');
+    grd.addColorStop(0.35, '#7c5c3e'); // bronze temper
+    grd.addColorStop(0.7, '#2d4b7a');  // heat-blued titanium
+    grd.addColorStop(1, '#1e242c');    // exhaust soot
+    ctx.fillStyle = grd;
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = 'rgba(15,23,42,0.5)';
+    for (let x = 16; x < w; x += 16) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+    }
+  }, true);
+
+  // DANGER JET INTAKE Decal
+  const intakeDecalTex = makeTex(256, 64, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.moveTo(8, h / 2); ctx.lineTo(36, 10); ctx.lineTo(36, h - 10); ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 18px sans-serif';
+    ctx.fillText('DANGER', 44, 27);
+    ctx.fillStyle = '#facc15';
+    ctx.font = 'bold 15px sans-serif';
+    ctx.fillText('JET INTAKE', 44, 48);
+  }, true);
+
+  // Twin Glowing Emerald MFD Texture
+  const mfdTex = makeTex(128, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#031c12';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#10b981';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(4, 4, w - 8, h - 8);
+    ctx.beginPath(); ctx.arc(w / 2, h / 2, 34, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(14, h / 2); ctx.lineTo(w - 14, h / 2); ctx.stroke();
+    ctx.fillStyle = '#34d399';
+    ctx.font = 'bold 14px monospace';
+    ctx.fillText('RWR OK', 14, 22);
+    ctx.fillText('A/A', 84, 114);
+  }, true);
+
+  // Per-Jet CAF-01..05 Tail Code Decals + Tricolor Fin Flash
+  const codeTextures = ['01', '02', '03', '04', '05'].map((num) =>
+    makeTex(256, 128, (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h);
+      // Tricolor IAF Fin Flash
+      ctx.fillStyle = '#f97316'; ctx.fillRect(16, 16, 36, 32);
+      ctx.fillStyle = '#f8fafc'; ctx.fillRect(52, 16, 36, 32);
+      ctx.fillStyle = '#15803d'; ctx.fillRect(88, 16, 36, 32);
+      ctx.fillStyle = 'rgba(226,232,240,0.92)';
+      ctx.font = 'bold 34px monospace';
+      ctx.fillText(`CAF-${num}`, 16, 98);
+    }, true)
+  );
 
   const smokeTex = makeTex(64, 64, (ctx, w, h) => {
     const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
@@ -97,24 +223,39 @@ function getFighterShared() {
     g.addColorStop(1, 'rgba(203,213,225,0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
-  });
+  }, true);
 
   const tailAccents = [0xf97316, 0x15803d, 0x1d4ed8, 0xb91c1c, 0xeab308];
 
   FIGHTER_SHARED = {
     fuseGeo,
+    lerxRGeo,
+    lerxLGeo,
     wingRGeo,
     wingLGeo,
     canardRGeo,
     canardLGeo,
     finGeo,
-    hullMat: new THREE.MeshStandardMaterial({ map: camoTex, roughness: 0.52, metalness: 0.30 }),
-    darkMat: new THREE.MeshStandardMaterial({ color: 0x1e252e, roughness: 0.65, metalness: 0.55 }),
-    nozzleMat: new THREE.MeshStandardMaterial({ color: 0x262b33, roughness: 0.38, metalness: 0.82 }),
-    canopyMat: new THREE.MeshStandardMaterial({ color: 0x0f2538, metalness: 0.38, roughness: 0.06, envMapIntensity: 2.0, transparent: true, opacity: 0.45, depthWrite: false }),
-    hudGlassMat: new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.55, side: THREE.DoubleSide }),
+    filletGeo,
+    rudderGeo,
+    elevonGeo,
+    spineGeo,
+    hullMat: new THREE.MeshStandardMaterial({ map: camoTex, bumpMap: camoBump, bumpScale: 0.015, roughness: 0.52, metalness: 0.28 }),
+    radomeMat: new THREE.MeshStandardMaterial({ color: 0x3b444f, roughness: 0.42, metalness: 0.18 }),
+    darkMat: new THREE.MeshStandardMaterial({ color: 0x181e26, roughness: 0.68, metalness: 0.52 }),
+    intakeInteriorMat: new THREE.MeshStandardMaterial({ color: 0x06080b, roughness: 0.92, metalness: 0.1 }),
+    nozzleMat: new THREE.MeshStandardMaterial({ map: titaniumTex, roughness: 0.28, metalness: 0.85 }),
+    petalMat: new THREE.MeshStandardMaterial({ color: 0x2a313b, roughness: 0.34, metalness: 0.84 }),
+    chromeMat: new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.16, metalness: 0.92 }),
+    canopyMat: new THREE.MeshStandardMaterial({ color: 0xc89d42, metalness: 0.46, roughness: 0.06, envMapIntensity: 2.0, transparent: true, opacity: 0.42, depthWrite: false }),
+    hudGlassMat: new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.52, side: THREE.DoubleSide, depthWrite: false }),
+    mfdMat: new THREE.MeshStandardMaterial({ map: mfdTex, emissive: 0x10b981, emissiveMap: mfdTex, emissiveIntensity: 1.35, roughness: 0.2 }),
+    intakeDecalMat: new THREE.MeshBasicMaterial({ map: intakeDecalTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }),
+    codeMats: codeTextures.map((t) => new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 })),
     missileMat: new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35, metalness: 0.25 }),
-    missileTipMat: new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 }),
+    missileSeekerMat: new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.12, metalness: 0.75 }),
+    missileBandYellowMat: new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.45 }),
+    missileBandBlueMat: new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.45 }),
     abConeMat: new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
     abCoreMat: new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
     smokeTex,
@@ -127,15 +268,39 @@ export function buildFighterJetVisual(veh, idx = 0) {
   const s = getFighterShared();
   const root = veh.chassisVisual;
   const accentMat = s.accentMats[idx % s.accentMats.length];
+  const codeMat = s.codeMats[idx % s.codeMats.length];
+  veh.fighterDynamicParts = [];
 
-  // Fuselage + Nose Pitot + Dorsal Spine + Twin Intakes + Twin Nozzles
+  // 1. Chine-Blended Fuselage + Radome Collar + Pitot Probe + Dorsal Spine & Airbrake
   const fuse = new THREE.Mesh(s.fuseGeo, s.hullMat);
   fuse.position.y = 1.32;
   fuse.castShadow = true;
   fuse.receiveShadow = true;
-  const pitot = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.025, 0.85, 6), s.nozzleMat);
+
+  const radomeRing = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.025, 6, 16), s.radomeMat);
+  radomeRing.position.set(0, 1.32, 4.65);
+
+  const pitot = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.026, 0.92, 6), s.chromeMat);
   pitot.rotation.x = Math.PI / 2;
-  pitot.position.set(0, 1.32, 6.80);
+  pitot.position.set(0, 1.32, 6.84);
+  pitot.castShadow = false;
+
+  const spine = new THREE.Mesh(s.spineGeo, s.hullMat);
+  spine.position.set(0, 1.72, -1.75);
+  spine.castShadow = true;
+
+  const airbrake = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.07, 1.25), s.hullMat);
+  airbrake.geometry.translate(0, 0, -0.62);
+  airbrake.position.set(0, 1.92, -0.65);
+  airbrake.castShadow = false;
+  veh.fighterAirbrake = airbrake;
+  veh.fighterDynamicParts.push(airbrake);
+
+  // 2. LERX Wing Roots + Delta Main Wings + Live Elevons + Wingtip Launch Rails
+  const lerxR = new THREE.Mesh(s.lerxRGeo, s.hullMat);
+  lerxR.position.y = 1.28;
+  const lerxL = new THREE.Mesh(s.lerxLGeo, s.hullMat);
+  lerxL.position.y = 1.28;
 
   const wingR = new THREE.Mesh(s.wingRGeo, s.hullMat);
   wingR.position.y = 1.24;
@@ -144,38 +309,107 @@ export function buildFighterJetVisual(veh, idx = 0) {
   wingL.position.y = 1.24;
   wingL.castShadow = true;
 
-  const canR = new THREE.Mesh(s.canardRGeo, s.hullMat);
-  canR.position.y = 1.36;
-  const canL = new THREE.Mesh(s.canardLGeo, s.hullMat);
-  canL.position.y = 1.36;
+  const elevonR = new THREE.Mesh(s.elevonGeo, s.hullMat);
+  elevonR.position.set(2.55, 1.27, -3.45);
+  elevonR.castShadow = false;
+  const elevonL = new THREE.Mesh(s.elevonGeo, s.hullMat);
+  elevonL.position.set(-2.55, 1.27, -3.45);
+  elevonL.castShadow = false;
+  veh.fighterElevonR = elevonR;
+  veh.fighterElevonL = elevonL;
+  veh.fighterDynamicParts.push(elevonR, elevonL);
 
-  // Twin Canted Vertical Tail Fins
+  // 3. Pivotable Front Canards
+  const canR = new THREE.Mesh(s.canardRGeo, s.hullMat);
+  canR.position.set(0.54, 1.36, 2.55);
+  const canL = new THREE.Mesh(s.canardLGeo, s.hullMat);
+  canL.position.set(-0.54, 1.36, 2.55);
+  veh.fighterCanardR = canR;
+  veh.fighterCanardL = canL;
+  veh.fighterDynamicParts.push(canR, canL);
+
+  // 4. Twin Canted Tails with Fillets, Live Rudders, Side Intakes + Splitter Plates + Sawtooth Nozzles
+  veh.fighterRudders = [];
+  const petalGeo = new THREE.BoxGeometry(0.11, 0.04, 0.48);
   for (const sx of [-1, 1]) {
     const fin = new THREE.Mesh(s.finGeo, s.hullMat);
     fin.position.set(sx * 0.56, 1.62, -3.55);
     fin.rotation.z = sx * -0.24;
+    fin.castShadow = true;
+
+    const fillet = new THREE.Mesh(s.filletGeo, s.hullMat);
+    fillet.position.set(sx * 0.58, 1.64, -4.45);
+    fillet.castShadow = false;
+
+    const rudder = new THREE.Mesh(s.rudderGeo, s.hullMat);
+    rudder.position.set(sx * 0.85, 1.72, -5.45);
+    rudder.rotation.z = sx * -0.24;
+    rudder.castShadow = false;
+    veh.fighterRudders.push(rudder);
+    veh.fighterDynamicParts.push(rudder);
+
     const flash = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.34, 0.82), accentMat);
-    flash.position.set(sx * 0.82, 2.75, -5.25);
+    flash.position.set(sx * 0.84, 2.82, -5.28);
     flash.rotation.z = sx * -0.24;
-    // Recessed Side Air Intakes + Splitter Plates
-    const intake = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.52, 2.35), s.darkMat);
-    intake.position.set(sx * 0.82, 1.20, 0.85);
-    // Exhaust Nozzles + Afterburner Flame Cones
-    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.72, 14), s.nozzleMat);
-    nozzle.rotation.x = Math.PI / 2;
-    nozzle.position.set(sx * 0.44, 1.28, -5.95);
-    // Cannon Muzzle Ports
-    const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.38, 8), s.nozzleMat);
+    flash.castShadow = false;
+
+    const codePlane = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.48), codeMat);
+    codePlane.position.set(sx * 0.72, 2.25, -4.55);
+    codePlane.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+    codePlane.rotation.x = sx * -0.24;
+    codePlane.castShadow = false;
+
+    // Recessed Side Air Intake Housing + Boundary-Layer Splitter Plate + Dark Cavity + DANGER Decal
+    const intakeHousing = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.56, 2.45), s.hullMat);
+    intakeHousing.position.set(sx * 0.84, 1.20, 0.82);
+    const splitter = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.52, 0.65), s.darkMat);
+    splitter.position.set(sx * 0.62, 1.20, 2.02);
+    splitter.castShadow = false;
+    const intakeHole = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.44, 0.45), s.intakeInteriorMat);
+    intakeHole.position.set(sx * 0.86, 1.20, 1.88);
+    intakeHole.castShadow = false;
+    const intakeDecal = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.17), s.intakeDecalMat);
+    intakeDecal.position.set(sx * 1.10, 1.26, 1.62);
+    intakeDecal.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+    intakeDecal.castShadow = false;
+
+    // Heat-Blued Titanium Shroud + Variable-Geometry Sawtooth Metallic Petals
+    const shroud = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.38, 0.56, 16), s.nozzleMat);
+    shroud.rotation.x = Math.PI / 2;
+    shroud.position.set(sx * 0.44, 1.28, -5.85);
+    const flameHolder = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.12, 12), s.intakeInteriorMat);
+    flameHolder.rotation.x = Math.PI / 2;
+    flameHolder.position.set(sx * 0.44, 1.28, -6.12);
+
+    const nozzleGrp = new THREE.Group();
+    nozzleGrp.position.set(sx * 0.44, 1.28, -6.16);
+    for (let p = 0; p < 12; p++) {
+      const ang = (p / 12) * Math.PI * 2;
+      const petal = new THREE.Mesh(petalGeo, s.petalMat);
+      petal.position.set(Math.cos(ang) * 0.32, Math.sin(ang) * 0.32, -0.14);
+      petal.rotation.z = ang + Math.PI / 2;
+      petal.rotation.x = 0.22;
+      petal.castShadow = false;
+      nozzleGrp.add(petal);
+    }
+
+    // Wingtip Launch Rail + Cannon Muzzle
+    const tipRail = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.08, 1.25), s.darkMat);
+    tipRail.position.set(sx * 4.78, 1.26, -3.0);
+    tipRail.castShadow = false;
+    const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.38, 8), s.darkMat);
     muzzle.rotation.x = Math.PI / 2;
-    muzzle.position.set(sx * 0.85, 1.32, 2.05);
-    root.add(fin, flash, intake, nozzle, muzzle);
+    muzzle.position.set(sx * 0.85, 1.32, 2.08);
+    muzzle.castShadow = false;
+
+    root.add(fin, fillet, rudder, flash, codePlane, intakeHousing, splitter, intakeHole, intakeDecal, shroud, flameHolder, nozzleGrp, tipRail, muzzle);
   }
 
-  // Afterburner Cones (Blue outer + Amber inner shock-diamond)
+  // 5. Afterburner Cones (Blue outer + Amber inner shock-diamond)
   veh.fighterAfterburners = [];
   for (const sx of [-0.44, 0.44]) {
     const abGrp = new THREE.Group();
-    abGrp.position.set(sx, 1.28, -6.32);
+    abGrp.position.set(sx, 1.28, -6.38);
     const outer = new THREE.Mesh(new THREE.ConeGeometry(0.28, 2.6, 10, 1, true), s.abConeMat);
     outer.rotation.x = -Math.PI / 2;
     outer.position.z = -1.3;
@@ -188,57 +422,118 @@ export function buildFighterJetVisual(veh, idx = 0) {
     veh.fighterAfterburners.push(abGrp);
   }
 
-  // Tinted Bubble Canopy + Ejection Seat + Emerald HUD Glass
-  const canopy = new THREE.Mesh(new THREE.CapsuleGeometry(0.46, 2.05, 8, 14), s.canopyMat);
+  // 6. Gold/Iridium Smoked Bubble Canopy + Detailed Cockpit (Headrest, HOTAS, Glare Shield, Twin MFDs, HUD Combiner)
+  const canopy = new THREE.Mesh(new THREE.CapsuleGeometry(0.46, 2.08, 8, 16), s.canopyMat);
   canopy.rotation.x = Math.PI / 2;
-  canopy.scale.set(0.95, 0.85, 1.0);
+  canopy.scale.set(0.95, 0.86, 1.0);
   canopy.position.set(0, 1.82, 1.45);
-  const seatBack = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.88, 0.14), s.darkMat);
-  seatBack.position.set(0, 1.58, 1.05);
-  seatBack.rotation.x = -0.18;
-  const hudGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.24), s.hudGlassMat);
-  hudGlass.position.set(0, 1.78, 2.25);
-  hudGlass.rotation.x = -0.45;
-  root.add(fuse, pitot, wingR, wingL, canR, canL, canopy, seatBack, hudGlass);
+  canopy.castShadow = false;
 
-  // 6 Visible Under-Wing / Wingtip Missiles
+  const canopyBow = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.032, 6, 16, Math.PI), s.darkMat);
+  canopyBow.position.set(0, 1.66, 2.25);
+  canopyBow.rotation.x = -0.22;
+  canopyBow.castShadow = false;
+
+  const seatBack = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.88, 0.14), s.darkMat);
+  seatBack.position.set(0, 1.56, 1.02);
+  seatBack.rotation.x = -0.18;
+  const headrest = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.24, 0.18), s.darkMat);
+  headrest.position.set(0, 2.02, 0.94);
+  headrest.rotation.x = -0.18;
+
+  const glareShield = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.16, 0.42), s.darkMat);
+  glareShield.position.set(0, 1.60, 2.18);
+  const mfdL = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.18), s.mfdMat);
+  mfdL.position.set(-0.14, 1.52, 1.96);
+  mfdL.rotation.y = Math.PI;
+  mfdL.rotation.x = 0.25;
+  const mfdR = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.18), s.mfdMat);
+  mfdR.position.set(0.14, 1.52, 1.96);
+  mfdR.rotation.y = Math.PI;
+  mfdR.rotation.x = 0.25;
+
+  const hotasStick = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.028, 0.34, 6), s.darkMat);
+  hotasStick.position.set(0, 1.32, 1.68);
+  hotasStick.rotation.x = -0.18;
+
+  const hudGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.26), s.hudGlassMat);
+  hudGlass.position.set(0, 1.80, 2.26);
+  hudGlass.rotation.x = -0.45;
+  hudGlass.castShadow = false;
+
+  root.add(fuse, radomeRing, pitot, spine, airbrake, lerxR, lerxL, wingR, wingL, elevonR, elevonL, canR, canL, canopy, canopyBow, seatBack, headrest, glareShield, mfdL, mfdR, hotasStick, hudGlass);
+
+  // 7. Detailed Wingtip / Under-Wing Missiles (IR Seeker Domes, Tactical Bands, Fins — hide when fired)
   veh.fighterMissiles = [];
   const pylonCoords = [
-    [-4.72, 1.24, -2.9], [4.72, 1.24, -2.9],
+    [-4.78, 1.22, -2.9], [4.78, 1.22, -2.9],
     [-3.15, 1.04, -2.2], [3.15, 1.04, -2.2],
     [-1.85, 1.04, -1.4], [1.85, 1.04, -1.4],
   ];
   const mGeo = new THREE.CylinderGeometry(0.065, 0.065, 1.85, 8);
   mGeo.rotateX(Math.PI / 2);
-  const tipGeo = new THREE.ConeGeometry(0.065, 0.26, 8);
-  tipGeo.rotateX(Math.PI / 2);
+  const tipGeo = new THREE.SphereGeometry(0.064, 8, 6);
+  const bandGeo = new THREE.CylinderGeometry(0.068, 0.068, 0.12, 8);
+  bandGeo.rotateX(Math.PI / 2);
+  const mFinGeo = new THREE.BoxGeometry(0.28, 0.02, 0.26);
   for (const [mx, my, mz] of pylonCoords) {
     const mGrp = new THREE.Group();
     mGrp.position.set(mx, my, mz);
     const body = new THREE.Mesh(mGeo, s.missileMat);
-    const tip = new THREE.Mesh(tipGeo, s.missileTipMat);
-    tip.position.z = 1.05;
-    mGrp.add(body, tip);
+    const seeker = new THREE.Mesh(tipGeo, s.missileSeekerMat);
+    seeker.position.z = 0.94;
+    const bandY = new THREE.Mesh(bandGeo, s.missileBandYellowMat);
+    bandY.position.z = 0.55;
+    const bandB = new THREE.Mesh(bandGeo, s.missileBandBlueMat);
+    bandB.position.z = -0.25;
+    const finH = new THREE.Mesh(mFinGeo, s.darkMat);
+    finH.position.z = -0.78;
+    const finV = new THREE.Mesh(mFinGeo, s.darkMat);
+    finV.rotation.z = Math.PI / 2;
+    finV.position.z = -0.78;
+    body.castShadow = false; seeker.castShadow = false; bandY.castShadow = false; bandB.castShadow = false; finH.castShadow = false; finV.castShadow = false;
+    mGrp.add(body, seeker, bandY, bandB, finH, finV);
     root.add(mGrp);
     veh.fighterMissiles.push(mGrp);
   }
 
-  // Retractable Landing Gear (Nose + Dual Main Rubber Tyres flush at y=0)
+  // 8. Retractable Oleo-Pneumatic Landing Gear (Flush Tyres + Chrome Pistons + Hinged Bay Doors)
   const gearGrp = new THREE.Group();
   const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111418, roughness: 0.90 });
-  const strutGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.95, 8);
-  const tyreGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.20, 12);
+  const outerStrutGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.65, 8);
+  const innerPistonGeo = new THREE.CylinderGeometry(0.036, 0.036, 0.45, 8);
+  const tyreGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.20, 14);
   tyreGeo.rotateZ(Math.PI / 2);
+  const hubGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.21, 10);
+  hubGeo.rotateZ(Math.PI / 2);
   for (const [gx, gz] of [[0, 3.2], [-1.35, -1.2], [1.35, -1.2]]) {
-    const strut = new THREE.Mesh(strutGeo, s.nozzleMat);
-    strut.position.set(gx, 0.65, gz);
+    const outer = new THREE.Mesh(outerStrutGeo, s.darkMat);
+    outer.position.set(gx, 0.78, gz);
+    const piston = new THREE.Mesh(innerPistonGeo, s.chromeMat);
+    piston.position.set(gx, 0.48, gz);
     const wheel = new THREE.Mesh(tyreGeo, wheelMat);
     wheel.position.set(gx, 0.28, gz);
-    gearGrp.add(strut, wheel);
+    const hub = new THREE.Mesh(hubGeo, s.chromeMat);
+    hub.position.set(gx, 0.28, gz);
+    gearGrp.add(outer, piston, wheel, hub);
   }
   root.add(gearGrp);
   veh.fighterGearGrp = gearGrp;
   veh.fighterGearDeploy = 1.0;
+
+  // Hinged Landing Gear Bay Doors
+  veh.fighterGearDoors = [];
+  const doorGeo = new THREE.BoxGeometry(0.46, 0.04, 0.92);
+  doorGeo.translate(0.23, 0, 0);
+  for (const [dx, dz, sideSign] of [[0.24, 3.2, 1], [-1.58, -1.2, -1], [1.58, -1.2, 1]]) {
+    const door = new THREE.Mesh(doorGeo, s.hullMat);
+    door.position.set(dx, 0.86, dz);
+    door.userData.sideSign = sideSign;
+    door.castShadow = false;
+    root.add(door);
+    veh.fighterGearDoors.push(door);
+    veh.fighterDynamicParts.push(door);
+  }
 
   veh.driverSeat.set(0, 0.88, 1.38);
   veh.radius = 3.2;
