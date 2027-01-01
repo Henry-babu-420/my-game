@@ -5347,7 +5347,7 @@ export class ChandilMap {
       if (this._policeJailInteriorGrp.visible !== showJail) this._policeJailInteriorGrp.visible = showJail;
     }
     updateChandilPoliceHQ(this, dt, playerPos, Boolean(this.skyWeather?.isNight?.()), t);
-    updateChandilAirbase(this, dt, t);
+    updateChandilAirbase(this, dt, t, Boolean(this.skyWeather?.isNight?.()));
     if (this.skyWeather && typeof this.skyWeather.setZoneLights === 'function') {
       const zoneLights = this.djClub?.getZoneLights?.(playerPos) || this.ramMandir?.getZoneLights?.(playerPos) || this.waterPark?.getZoneLights?.(playerPos) || this.amusementPark?.getZoneLights?.(playerPos) || null;
       this.skyWeather.setZoneLights(zoneLights);
