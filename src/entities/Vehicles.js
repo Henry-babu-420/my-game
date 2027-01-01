@@ -986,7 +986,7 @@ const SHARED_SEDAN_GEO = createSedanGeometry();
 const SHARED_SUV_GEO = createSuvGeometry();
 
 let AUTO_GEO_CACHE = null;
-function getAutoGeos() {
+export function getAutoGeos() {
   if (AUTO_GEO_CACHE) return AUTO_GEO_CACHE;
 
   // Classic Bajaj RE side silhouette with clean rear wheel-well arch cutouts & floorboard
@@ -1044,7 +1044,7 @@ function getAutoGeos() {
 }
 
 let TRUCK_GEO_CACHE = null;
-function getTruckGeos() {
+export function getTruckGeos() {
   if (TRUCK_GEO_CACHE) return TRUCK_GEO_CACHE;
 
   // Classic Tata LPT / Ashok Leyland lower sheet-metal cabin with true front wheel-well arch cutout
