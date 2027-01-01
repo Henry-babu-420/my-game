@@ -2131,100 +2131,34 @@ export class HUDManager {
     el.classList.toggle('hidden', !isFighter);
     if (!isFighter) return;
 
+    const now = performance.now();
+    if (this._lastFighterHudMs && now - this._lastFighterHudMs < 80) return;
+    this._lastFighterHudMs = now;
+
     const nameEl = document.getElementById('fh-jet-name');
     const spdEl = document.getElementById('fh-spd');
-    const machEl = document.getElementById('fh-mach');
-    const gEl = document.getElementById('fh-gload');
-    const aoaEl = document.getElementById('fh-aoa');
     const altEl = document.getElementById('fh-alt');
-    const vsiEl = document.getElementById('fh-vsi');
-    const hdgEl = document.getElementById('fh-hdg');
-    const abEl = document.getElementById('fh-ab');
-    const abFill = document.getElementById('fh-ab-fill');
-    const ladderEl = document.getElementById('fh-pitch-ladder');
-    const rollPtrEl = document.getElementById('fh-roll-ptr');
-    const fpmEl = document.getElementById('fh-fpm');
-    const pipWrap = document.getElementById('fh-missiles');
-    const lockBox = document.getElementById('fh-lock-box');
-    const lockLbl = document.getElementById('fh-lock-label');
-    const lockRng = document.getElementById('fh-lock-range');
-
-    const spdMs = Math.abs(vehicle.speed || 0);
-    const kmh = Math.round(spdMs * 3.6);
-    const mach = (kmh / 1225).toFixed(2);
-    const pitchDeg = (-vehicle.group.rotation.x * 180) / Math.PI;
-    const rollDeg = (vehicle.group.rotation.z * 180) / Math.PI;
-    const gLoad = Math.max(0.5, 1.0 + Math.abs(vehicle.group.rotation.z) * 4.2 + Math.max(0, vehicle.vy || 0) * 0.08).toFixed(1);
-    const aoaDeg = Math.round(Math.max(-18, Math.min(22, (vehicle.vy || 0) * 0.35)));
-
-    if (nameEl) nameEl.textContent = vehicle.name || 'CAF FIGHTER';
-    if (spdEl) spdEl.textContent = kmh;
-    if (machEl) machEl.textContent = mach;
-    if (gEl) gEl.textContent = gLoad;
-    if (aoaEl) aoaEl.textContent = `${aoaDeg}°`;
-    if (altEl) altEl.textContent = Math.max(0, Math.round(vehicle.group.position.y));
-    if (vsiEl) vsiEl.textContent = Math.round(vehicle.vy || 0);
-
-    const hdg = (((Math.round((-vehicle.group.rotation.y * 180) / Math.PI) + 180) % 360) + 360) % 360;
-    if (hdgEl) hdgEl.textContent = String(hdg).padStart(3, '0');
-    if (abEl) {
-      abEl.textContent = abOn ? 'MAX AB' : (spdMs > 18 ? 'MIL' : 'IDLE');
-      abEl.style.color = abOn ? '#f59e0b' : '#4ade80';
-    }
-    if (abFill) {
-      const pct = abOn ? 100 : Math.min(72, Math.round(18 + (spdMs / 110) * 54));
-      abFill.style.width = `${pct}%`;
-      abFill.style.background = abOn ? '#f59e0b' : '#4ade80';
-    }
-    if (ladderEl) {
-      const yShift = Math.max(-75, Math.min(75, pitchDeg * 2.2));
-      ladderEl.style.transform = `rotate(${rollDeg.toFixed(1)}deg) translateY(${yShift.toFixed(1)}px)`;
-    }
-    if (rollPtrEl) {
-      rollPtrEl.style.transform = `translateX(-50%) rotate(${Math.max(-45, Math.min(45, rollDeg)).toFixed(1)}deg)`;
-    }
-    if (fpmEl) {
-      const fpmY = Math.max(-36, Math.min(36, -aoaDeg * 1.6));
-      fpmEl.style.transform = `translate(-50%, calc(-50% + ${fpmY.toFixed(1)}px))`;
-    }
-    if (pipWrap) {
-      const stateKey = fighterSys.ammoLoaded.map((a) => (a ? '1' : '0')).join('');
-      if (this._lastFighterPips !== stateKey) {
-        this._lastFighterPips = stateKey;
-        pipWrap.innerHTML = fighterSys.ammoLoaded.map((a) => `<span class="fh-pip${a ? '' : ' empty'}"></span>`).join('');
-      }
-    }
     const gunBtn = document.getElementById('fh-btn-gun');
-    if (gunBtn) {
-      const isFiring = fighterSys.cannonCooldown > 0.01;
+    const mslCnt = document.getElementById('fh-msl-cnt');
+
+    const kmh = Math.round(Math.abs(vehicle.speed || 0) * 3.6);
+    const alt = Math.max(0, Math.round(vehicle.group.position.y));
+    const isFiring = fighterSys.cannonCooldown > 0.01;
+    let ready = 0;
+    for (let i = 0; i < 6; i++) if (fighterSys.ammoLoaded[i]) ready++;
+
+    const nameStr = vehicle.name || 'CAF FIGHTER';
+    if (nameEl && this._fhLastName !== nameStr) { this._fhLastName = nameStr; nameEl.textContent = nameStr; }
+    if (spdEl && this._fhLastSpd !== kmh) { this._fhLastSpd = kmh; spdEl.textContent = kmh; }
+    if (altEl && this._fhLastAlt !== alt) { this._fhLastAlt = alt; altEl.textContent = alt; }
+    if (gunBtn && this._fhLastGun !== isFiring) {
+      this._fhLastGun = isFiring;
       gunBtn.textContent = isFiring ? 'GUN · FIRING' : 'GUN · READY';
       gunBtn.classList.toggle('firing', isFiring);
     }
-    const mslCnt = document.getElementById('fh-msl-cnt');
-    const mslReload = document.getElementById('fh-msl-reload-fill');
-    if (mslCnt || mslReload) {
-      let ready = 0;
-      let minCd = 99;
-      for (let i = 0; i < 6; i++) {
-        if (fighterSys.ammoLoaded[i]) ready++;
-        else if (fighterSys.ammoCooldown[i] < minCd) minCd = fighterSys.ammoCooldown[i];
-      }
-      if (mslCnt) mslCnt.textContent = `${ready}/6`;
-      if (mslReload) mslReload.style.width = `${ready === 6 ? 100 : Math.round((1 - minCd / 9.0) * 100)}%`;
-    }
-    if (lockBox) {
-      const showLock = fighterSys.screenLockPos.visible && fighterSys.lockState !== 'NONE';
-      lockBox.classList.toggle('hidden', !showLock);
-      if (showLock) {
-        lockBox.style.left = `${(fighterSys.screenLockPos.x * 100).toFixed(1)}%`;
-        lockBox.style.top = `${(fighterSys.screenLockPos.y * 100).toFixed(1)}%`;
-        lockBox.classList.toggle('locked', fighterSys.lockState === 'LOCKED');
-        if (lockLbl) lockLbl.textContent = fighterSys.lockState;
-        if (lockRng && fighterSys.lockTarget) {
-          const dist = Math.round(vehicle.group.position.distanceTo(fighterSys.lockTarget.pos));
-          lockRng.textContent = `${dist}m`;
-        }
-      }
+    if (mslCnt && this._fhLastMsl !== ready) {
+      this._fhLastMsl = ready;
+      mslCnt.textContent = `${ready}/6`;
     }
   }
 }

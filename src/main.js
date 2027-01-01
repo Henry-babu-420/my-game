@@ -3733,8 +3733,10 @@ class ChandilGame {
       if (this._tmpWorkA.y < terrainFloor) this._tmpWorkA.y = terrainFloor;
       if (!this._fighterChasePos) this._fighterChasePos = this._tmpWorkA.clone();
       else this._fighterChasePos.lerp(this._tmpWorkA, 1 - Math.exp(-14 * dt));
+      if (!this._fighterLookAt) this._fighterLookAt = this._tmpWorkB.clone();
+      else this._fighterLookAt.lerp(this._tmpWorkB, 1 - Math.exp(-16 * dt));
       this._camTarget.copy(this._fighterChasePos);
-      this._camFocus.copy(this._tmpWorkB);
+      this._camFocus.copy(this._fighterLookAt);
       // Gentle 30% bank sync on camera up
       const bankRoll = (v.group.rotation.z || 0) * 0.30;
       this._tmpFlyVec.set(-Math.sin(bankRoll), Math.cos(bankRoll), 0).applyAxisAngle(this._tmpWorkC.set(0, 1, 0), v.group.rotation.y || 0).normalize();
@@ -3959,6 +3961,7 @@ class ChandilGame {
     }
     if (vehType !== 'fighter') {
       this._fighterChasePos = null;
+      this._fighterLookAt = null;
       if (this.camera.up.y < 0.999) this.camera.up.set(0, 1, 0);
     }
     this.camera.lookAt(this._camFocus);
@@ -4068,9 +4071,7 @@ class ChandilGame {
       fVeh._touchdownSoundReq = false;
       this.sound?.playLandChirp?.();
     }
-    const abShake = fVeh && (this.keys?.ShiftLeft || this.keys?.ShiftRight) && Math.abs(fVeh.speed || 0) > 30 ? 0.035 : 0;
-    const gShake = fVeh?.audioFlags?.highG ? 0.025 : 0;
-    const totalFighterShake = (this.fighterSys?.cannonRecoil || 0) + (this.fighterSys?.missileKick || 0) + (this.fighterSys?.blastShake || 0) + abShake + gShake;
+    const totalFighterShake = (this.fighterSys?.cannonRecoil || 0) + (this.fighterSys?.missileKick || 0) + (this.fighterSys?.blastShake || 0);
     if (totalFighterShake > 0.002) {
       this.camera.position.x += (Math.random() - 0.5) * totalFighterShake;
       this.camera.position.y += (Math.random() - 0.5) * totalFighterShake;

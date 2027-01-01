@@ -4784,25 +4784,29 @@ export class Vehicle {
         else if (flyUp && throttle === 0 && (!brake || isFighter) && this.speed < cruiseStallSpd) {
           this.speed = Math.min(maxAirSpd, this.speed + accelRate * dt);
         } else if (throttle < 0) {
-          const minSpd = airborne ? minRotSpd * 0.85 : (this.speed > 0.4 ? 0 : -2.5);
-          this.speed = Math.max(minSpd, this.speed - (airborne ? (isFighter ? 42 : 18) : 26) * dt);
+          const minSpd = airborne ? (isFighter ? 58 : minRotSpd * 0.85) : (this.speed > 0.4 ? 0 : -2.5);
+          this.speed = Math.max(minSpd, this.speed - (airborne ? (isFighter ? 28 : 18) : 26) * dt);
         } else {
-          if (isFighter && brake && airborne) this.speed = Math.max(minRotSpd * 0.85, this.speed - 36 * dt);
-          else this.speed *= Math.pow(airborne ? 0.996 : 0.988, dt * 60);
+          if (isFighter && airborne) {
+            const targetCruise = brake ? 58 : 74;
+            this.speed = THREE.MathUtils.lerp(this.speed, Math.max(targetCruise, this.speed * 0.997), 1 - Math.exp(-2.8 * dt));
+          } else {
+            this.speed *= Math.pow(airborne ? 0.996 : 0.988, dt * 60);
+          }
         }
 
         const turnRate = this.speed > 4 ? (airborne ? (isFighter ? 1.85 : (isJet ? 1.25 : 1.35)) : (isJet ? 0.85 : 0.95)) : 0.42;
         this.group.rotation.y += steer * turnRate * dt;
 
         if (this.speed > minRotSpd && flyUp) {
-          this.vy = THREE.MathUtils.lerp(this.vy, isFighter ? 28 : (isJet ? 20 : 16), 1 - Math.exp(-5 * dt));
+          this.vy = THREE.MathUtils.lerp(this.vy, isFighter ? 28 : (isJet ? 20 : 16), 1 - Math.exp(-4.5 * dt));
         } else if (airborne && flyDown) {
           const altAg = this.group.position.y - groundH;
           const sinkTarget = altAg < 3.0 ? -4.5 : (isFighter ? -24 : (isJet ? -18 : -15));
-          this.vy = THREE.MathUtils.lerp(this.vy, sinkTarget, 1 - Math.exp(-5 * dt));
+          this.vy = THREE.MathUtils.lerp(this.vy, sinkTarget, 1 - Math.exp(-4.5 * dt));
         } else if (airborne) {
-          const lift = this.speed >= cruiseStallSpd ? 0.15 : (this.speed - cruiseStallSpd) * 0.42;
-          this.vy = THREE.MathUtils.lerp(this.vy, lift, 1 - Math.exp(-2.2 * dt));
+          const lift = isFighter ? 0.0 : (this.speed >= cruiseStallSpd ? 0.15 : (this.speed - cruiseStallSpd) * 0.42);
+          this.vy = THREE.MathUtils.lerp(this.vy, lift, 1 - Math.exp((isFighter ? -5.0 : -2.2) * dt));
         } else {
           this.vy = 0;
         }
@@ -4820,12 +4824,9 @@ export class Vehicle {
           this.chassisVisual.position.y = 0;
         }
 
-        const bankDamp = 1 - Math.exp((isFighter ? -4.2 : -5.5) * dt);
-        const wingRock = isFighter && airborne && Math.abs(steer) > 0.45 && this.speed > 55
-          ? Math.sin(performance.now() * 0.032) * 0.022
-          : 0;
-        this.group.rotation.z = THREE.MathUtils.lerp(this.group.rotation.z, (airborne ? -steer * (isFighter ? 0.64 : (isJet ? 0.44 : 0.38)) : 0) + wingRock, bankDamp);
-        this.group.rotation.x = THREE.MathUtils.lerp(this.group.rotation.x, airborne ? -this.vy * 0.024 : 0, bankDamp);
+        const bankDamp = 1 - Math.exp((isFighter ? -5.2 : -5.5) * dt);
+        this.group.rotation.z = THREE.MathUtils.lerp(this.group.rotation.z, airborne ? -steer * (isFighter ? 0.62 : (isJet ? 0.44 : 0.38)) : 0, bankDamp);
+        this.group.rotation.x = THREE.MathUtils.lerp(this.group.rotation.x, airborne ? -this.vy * 0.022 : 0, bankDamp);
         this.audioFlags.airborne = airborne;
         this.audioFlags.climbing = flyUp && this.speed > minRotSpd;
         this.audioFlags.afterburner = isFighter && Boolean(input.shiftBoost);
