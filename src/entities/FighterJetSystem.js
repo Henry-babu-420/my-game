@@ -98,6 +98,45 @@ function getFighterShared() {
   const elevonGeo = new THREE.BoxGeometry(2.35, 0.055, 0.44);
   elevonGeo.translate(0, 0, -0.22);
 
+  // Horizontal Stabilators (all-moving tailplanes, Su-30MKI / F-22 style)
+  const stabShape = new THREE.Shape();
+  stabShape.moveTo(0, 0.45);
+  stabShape.lineTo(1.55, -0.45);
+  stabShape.lineTo(1.55, -0.95);
+  stabShape.lineTo(0, -0.68);
+  stabShape.closePath();
+  const stabRGeo = new THREE.ExtrudeGeometry(stabShape, { depth: 0.055, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.015, bevelSegments: 1 });
+  stabRGeo.rotateX(Math.PI / 2);
+  stabRGeo.computeVertexNormals();
+  const stabLGeo = stabRGeo.clone();
+  stabLGeo.scale(-1, 1, 1);
+
+  // Flush Sculpted Radome Nose Cone (replaces floating torus)
+  const radomePts = [
+    new THREE.Vector2(0.42, 0.0),
+    new THREE.Vector2(0.32, 0.72),
+    new THREE.Vector2(0.18, 1.45),
+    new THREE.Vector2(0.02, 2.05),
+  ];
+  const radomeGeo = new THREE.LatheGeometry(radomePts, 20);
+  radomeGeo.rotateX(Math.PI / 2);
+  radomeGeo.scale(1.24, 0.65, 1.0);
+  radomeGeo.computeVertexNormals();
+
+  // Sleek Teardrop Bubble Canopy
+  const canPts = [
+    new THREE.Vector2(0.02, -1.35),
+    new THREE.Vector2(0.36, -0.85),
+    new THREE.Vector2(0.46, 0.0),
+    new THREE.Vector2(0.42, 0.75),
+    new THREE.Vector2(0.18, 1.25),
+    new THREE.Vector2(0.01, 1.42),
+  ];
+  const canopyGeo = new THREE.LatheGeometry(canPts, 20);
+  canopyGeo.rotateX(Math.PI / 2);
+  canopyGeo.scale(0.92, 0.88, 1.0);
+  canopyGeo.computeVertexNormals();
+
   // Dorsal Spine + Speedbrake
   const spineGeo = new THREE.CylinderGeometry(0.24, 0.34, 4.6, 10);
   spineGeo.rotateX(Math.PI / 2);
@@ -257,8 +296,13 @@ function getFighterShared() {
     filletGeo,
     rudderGeo,
     elevonGeo,
+    stabRGeo,
+    stabLGeo,
+    radomeGeo,
+    canopyGeo,
     spineGeo,
     hullMat: new THREE.MeshStandardMaterial({ map: camoTex, bumpMap: camoBump, bumpScale: 0.015, roughness: 0.52, metalness: 0.28 }),
+    controlMat: new THREE.MeshStandardMaterial({ color: 0x5d6976, roughness: 0.52, metalness: 0.28 }),
     radomeMat: new THREE.MeshStandardMaterial({ color: 0x3b444f, roughness: 0.42, metalness: 0.18 }),
     darkMat: new THREE.MeshStandardMaterial({ color: 0x181e26, roughness: 0.68, metalness: 0.52 }),
     intakeInteriorMat: new THREE.MeshStandardMaterial({ color: 0x06080b, roughness: 0.92, metalness: 0.1 }),
@@ -301,8 +345,9 @@ export function buildFighterJetVisual(veh, idx = 0) {
   fuse.castShadow = true;
   fuse.receiveShadow = true;
 
-  const radomeRing = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.025, 6, 16), s.radomeMat);
-  radomeRing.position.set(0, 1.32, 4.65);
+  const radomeCone = new THREE.Mesh(s.radomeGeo, s.radomeMat);
+  radomeCone.position.set(0, 1.32, 4.45);
+  radomeCone.castShadow = false;
 
   const pitot = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.026, 0.92, 6), s.chromeMat);
   pitot.rotation.x = Math.PI / 2;
@@ -313,14 +358,14 @@ export function buildFighterJetVisual(veh, idx = 0) {
   spine.position.set(0, 1.72, -1.75);
   spine.castShadow = true;
 
-  const airbrake = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.07, 1.25), s.hullMat);
+  const airbrake = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.07, 1.25), s.controlMat);
   airbrake.geometry.translate(0, 0, -0.62);
   airbrake.position.set(0, 1.92, -0.65);
   airbrake.castShadow = false;
   veh.fighterAirbrake = airbrake;
   veh.fighterDynamicParts.push(airbrake);
 
-  // 2. LERX Wing Roots + Delta Main Wings + Live Elevons + Wingtip Launch Rails
+  // 2. LERX Wing Roots + Delta Main Wings + Live Elevons + Horizontal Stabilators
   const lerxR = new THREE.Mesh(s.lerxRGeo, s.hullMat);
   lerxR.position.y = 1.28;
   const lerxL = new THREE.Mesh(s.lerxLGeo, s.hullMat);
@@ -333,15 +378,25 @@ export function buildFighterJetVisual(veh, idx = 0) {
   wingL.position.y = 1.24;
   wingL.castShadow = true;
 
-  const elevonR = new THREE.Mesh(s.elevonGeo, s.hullMat);
+  const elevonR = new THREE.Mesh(s.elevonGeo, s.controlMat);
   elevonR.position.set(2.55, 1.27, -3.45);
   elevonR.castShadow = false;
-  const elevonL = new THREE.Mesh(s.elevonGeo, s.hullMat);
+  const elevonL = new THREE.Mesh(s.elevonGeo, s.controlMat);
   elevonL.position.set(-2.55, 1.27, -3.45);
   elevonL.castShadow = false;
   veh.fighterElevonR = elevonR;
   veh.fighterElevonL = elevonL;
   veh.fighterDynamicParts.push(elevonR, elevonL);
+
+  const stabR = new THREE.Mesh(s.stabRGeo, s.controlMat);
+  stabR.position.set(0.84, 1.26, -5.05);
+  stabR.castShadow = false;
+  const stabL = new THREE.Mesh(s.stabLGeo, s.controlMat);
+  stabL.position.set(-0.84, 1.26, -5.05);
+  stabL.castShadow = false;
+  veh.fighterStabR = stabR;
+  veh.fighterStabL = stabL;
+  veh.fighterDynamicParts.push(stabR, stabL);
 
   // 3. Pivotable Front Canards
   const canR = new THREE.Mesh(s.canardRGeo, s.hullMat);
@@ -365,7 +420,7 @@ export function buildFighterJetVisual(veh, idx = 0) {
     fillet.position.set(sx * 0.58, 1.64, -4.45);
     fillet.castShadow = false;
 
-    const rudder = new THREE.Mesh(s.rudderGeo, s.hullMat);
+    const rudder = new THREE.Mesh(s.rudderGeo, s.controlMat);
     rudder.position.set(sx * 0.85, 1.72, -5.45);
     rudder.rotation.z = sx * -0.24;
     rudder.castShadow = false;
@@ -492,14 +547,12 @@ export function buildFighterJetVisual(veh, idx = 0) {
   }
   veh.fighterMuzzleTimer = 0;
 
-  // 6. Gold/Iridium Smoked Bubble Canopy + Detailed Cockpit (Headrest, HOTAS, Glare Shield, Twin MFDs, HUD Combiner)
-  const canopy = new THREE.Mesh(new THREE.CapsuleGeometry(0.46, 2.08, 8, 16), s.canopyMat);
-  canopy.rotation.x = Math.PI / 2;
-  canopy.scale.set(0.95, 0.86, 1.0);
-  canopy.position.set(0, 1.82, 1.45);
+  // 6. Gold/Iridium Smoked Teardrop Bubble Canopy + Detailed Cockpit (Headrest + Ejection Handle, HOTAS, Glare Shield, Twin MFDs, HUD Combiner)
+  const canopy = new THREE.Mesh(s.canopyGeo, s.canopyMat);
+  canopy.position.set(0, 1.72, 1.48);
   canopy.castShadow = false;
 
-  const canopyBow = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.032, 6, 16, Math.PI), s.darkMat);
+  const canopyBow = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.028, 6, 16, Math.PI), s.darkMat);
   canopyBow.position.set(0, 1.66, 2.25);
   canopyBow.rotation.x = -0.22;
   canopyBow.castShadow = false;
@@ -510,6 +563,9 @@ export function buildFighterJetVisual(veh, idx = 0) {
   const headrest = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.24, 0.18), s.darkMat);
   headrest.position.set(0, 2.02, 0.94);
   headrest.rotation.x = -0.18;
+  const ejectHandle = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.014, 5, 10, Math.PI), s.missileBandYellowMat);
+  ejectHandle.position.set(0, 2.15, 0.96);
+  ejectHandle.castShadow = false;
 
   const glareShield = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.16, 0.42), s.darkMat);
   glareShield.position.set(0, 1.60, 2.18);
@@ -531,7 +587,7 @@ export function buildFighterJetVisual(veh, idx = 0) {
   hudGlass.rotation.x = -0.45;
   hudGlass.castShadow = false;
 
-  root.add(fuse, radomeRing, pitot, spine, airbrake, lerxR, lerxL, wingR, wingL, elevonR, elevonL, canR, canL, canopy, canopyBow, seatBack, headrest, glareShield, mfdL, mfdR, hotasStick, hudGlass);
+  root.add(fuse, radomeCone, pitot, spine, airbrake, lerxR, lerxL, wingR, wingL, elevonR, elevonL, stabR, stabL, canR, canL, canopy, canopyBow, seatBack, headrest, ejectHandle, glareShield, mfdL, mfdR, hotasStick, hudGlass);
 
   // 7. Detailed Wingtip / Under-Wing Missiles (IR Seeker Domes, Tactical Bands, Fins — hide when fired)
   veh.fighterMissiles = [];

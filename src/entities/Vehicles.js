@@ -4863,6 +4863,8 @@ export class Vehicle {
         const rollCmd = isControlled ? THREE.MathUtils.clamp(steer * 0.32, -0.38, 0.38) : 0;
         if (this.fighterElevonL) this.fighterElevonL.rotation.x = THREE.MathUtils.lerp(this.fighterElevonL.rotation.x, pitchCmd - rollCmd, ctrlDamp);
         if (this.fighterElevonR) this.fighterElevonR.rotation.x = THREE.MathUtils.lerp(this.fighterElevonR.rotation.x, pitchCmd + rollCmd, ctrlDamp);
+        if (this.fighterStabL) this.fighterStabL.rotation.x = THREE.MathUtils.lerp(this.fighterStabL.rotation.x, pitchCmd * 0.85, ctrlDamp);
+        if (this.fighterStabR) this.fighterStabR.rotation.x = THREE.MathUtils.lerp(this.fighterStabR.rotation.x, pitchCmd * 0.85, ctrlDamp);
         if (this.fighterCanardL) this.fighterCanardL.rotation.x = THREE.MathUtils.lerp(this.fighterCanardL.rotation.x, -pitchCmd * 0.9, ctrlDamp);
         if (this.fighterCanardR) this.fighterCanardR.rotation.x = THREE.MathUtils.lerp(this.fighterCanardR.rotation.x, -pitchCmd * 0.9, ctrlDamp);
         if (this.fighterRudders) {
