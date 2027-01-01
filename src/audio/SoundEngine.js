@@ -1631,6 +1631,7 @@ export class SoundEngine {
 
   playFighterCannon() {
     if (!this.ctx || this.muted) return;
+    if (this.ctx.state === 'suspended') this.resumeIfNeeded?.();
     // Punchy rotary-cannon burst ("brrrt") — tight pulsed transient + low mechanical thump
     this.playTone(92, 0.045, 'triangle', 0.28, 48);
     this.playNoiseBurst(0.038, 'bandpass', 1100, 0.32, 1.3);
@@ -1639,6 +1640,7 @@ export class SoundEngine {
 
   playMissileLaunch() {
     if (!this.ctx || this.muted) return;
+    if (this.ctx.state === 'suspended') this.resumeIfNeeded?.();
     // 1. Pneumatic pylon release clunk/thump
     this.playTone(115, 0.08, 'triangle', 0.26, 52);
     this.playNoiseBurst(0.05, 'bandpass', 320, 0.20, 1.2);

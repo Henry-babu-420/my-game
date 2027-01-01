@@ -712,9 +712,9 @@ export class FighterJetSystem {
   _initPools() {
     const sh = getFighterShared();
 
-    // 1. Pooled Autocannon Tracer Streaks (60 InstancedMesh)
-    const bulletGeo = new THREE.BoxGeometry(0.11, 0.11, 4.6);
-    const bulletMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3, transparent: true, opacity: 0.96, blending: THREE.AdditiveBlending, depthWrite: false });
+    // 1. Pooled Autocannon Tracer Streaks (60 InstancedMesh — bold golden-white streaks visible from 3rd-person chase cam)
+    const bulletGeo = new THREE.BoxGeometry(0.24, 0.24, 7.2);
+    const bulletMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 1.0, blending: THREE.AdditiveBlending, depthWrite: false });
     this.bulletInst = new THREE.InstancedMesh(bulletGeo, bulletMat, 60);
     this.bulletInst.frustumCulled = false;
     this.bulletInst.castShadow = false;
@@ -726,20 +726,20 @@ export class FighterJetSystem {
     }
     this.bulletInst.instanceMatrix.needsUpdate = true;
 
-    // 2. Pooled Missiles (12 meshes with drop-launch ignition flash + exhaust glow dot)
-    const mGeo = new THREE.CylinderGeometry(0.08, 0.08, 2.1, 8);
+    // 2. Pooled Missiles (12 meshes with bold drop-launch ignition flare + exhaust glow dot)
+    const mGeo = new THREE.CylinderGeometry(0.11, 0.11, 2.4, 8);
     mGeo.rotateX(Math.PI / 2);
-    const mFlameMat = new THREE.MeshBasicMaterial({ color: 0xffedd5, transparent: true, opacity: 0.96, blending: THREE.AdditiveBlending, depthWrite: false });
-    const mGlowMat = new THREE.SpriteMaterial({ map: sh.smokeTex, color: 0xf97316, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+    const mFlameMat = new THREE.MeshBasicMaterial({ color: 0xffedd5, transparent: true, opacity: 0.98, blending: THREE.AdditiveBlending, depthWrite: false });
+    const mGlowMat = new THREE.SpriteMaterial({ map: sh.smokeTex, color: 0xf97316, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false });
     for (let i = 0; i < 12; i++) {
       const grp = new THREE.Group();
       const body = new THREE.Mesh(mGeo, sh.missileMat);
-      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.20, 1.45, 6), mFlameMat);
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.32, 2.4, 8), mFlameMat);
       flame.rotation.x = -Math.PI / 2;
-      flame.position.z = -1.55;
+      flame.position.z = -2.0;
       const glow = new THREE.Sprite(mGlowMat);
-      glow.scale.set(1.35, 1.35, 1);
-      glow.position.z = -1.15;
+      glow.scale.set(2.2, 2.2, 1);
+      glow.position.z = -1.3;
       grp.add(body, flame, glow);
       grp.visible = false;
       this.scene.add(grp);
@@ -753,6 +753,7 @@ export class FighterJetSystem {
         target: null,
         lastTgtPos: new THREE.Vector3(),
         life: 0,
+        distTraveled: 0,
         igniteTimer: 0,
         smokeTimer: 0,
       });
@@ -921,8 +922,9 @@ export class FighterJetSystem {
     for (const m of this.missiles) {
       if (!m.active) {
         m.active = true;
-        m.life = 5.8;
-        m.igniteTimer = 0.15; // 0.12-0.18s drop-launch ignition delay
+        m.life = 2.6;
+        m.distTraveled = 0;
+        m.igniteTimer = 0.12; // Stage 1: 0.12s drop-launch separation off wing pylon
         m.smokeTimer = 0;
         m.target = this.lockState === 'LOCKED' ? this.lockTarget : null;
         if (m.target) m.lastTgtPos.copy(m.target.pos);
@@ -1070,7 +1072,10 @@ export class FighterJetSystem {
       bulletDirty = true;
       b.life -= dt;
       b.pos.addScaledVector(b.vel, dt);
-      let hit = b.life <= 0 || b.pos.y <= Math.max(0, this.map?.getMountainHeight?.(b.pos.x, b.pos.z) ?? 0);
+      const terrainH = Math.max(0, this.map?.getMountainHeight?.(b.pos.x, b.pos.z) ?? 0);
+      const groundHit = b.pos.y <= terrainH;
+      if (groundHit) this._emitSparks(b.pos, 6, 26);
+      let hit = b.life <= 0 || groundHit;
       if (!hit) {
         for (const t of this.drones) {
           if (t.alive && b.pos.distanceToSquared(t.pos) <= (t.radius + 1.4) * (t.radius + 1.4)) {
@@ -1137,14 +1142,16 @@ export class FighterJetSystem {
         }
         m.smokeTimer -= dt;
         if (m.smokeTimer <= 0) {
-          m.smokeTimer = this.isLowGfx ? 0.045 : 0.022;
-          this._emitSmoke(m.pos, 2.85, 2.15, 0xf8fafc, 0.64);
+          m.smokeTimer = this.isLowGfx ? 0.045 : 0.020;
+          this._emitSmoke(m.pos, 4.2, 2.6, 0xffffff, 0.85);
         }
       }
+      const stepDist = m.vel.length() * dt;
+      m.distTraveled += stepDist;
       m.pos.addScaledVector(m.vel, dt);
       m.mesh.lookAt(this._v1.copy(m.pos).add(m.vel));
       const floorH = Math.max(0, this.map?.getMountainHeight?.(m.pos.x, m.pos.z) ?? 0);
-      let explode = m.life <= 0 || m.pos.y <= floorH;
+      let explode = m.life <= 0 || m.distTraveled >= 480 || m.pos.y <= floorH;
       for (const t of [...this.drones, ...groundTargets]) {
         if (t.alive && m.pos.distanceToSquared(t.pos) <= (t.radius + 3.2) * (t.radius + 3.2)) {
           this._damageTarget(t, 120, playerPos);
@@ -1155,7 +1162,7 @@ export class FighterJetSystem {
       if (explode) {
         m.active = false;
         m.mesh.visible = false;
-        this._spawnExplosion(m.pos, 8.5, playerPos);
+        this._spawnExplosion(m.pos, 11.5, playerPos);
       }
     }
 

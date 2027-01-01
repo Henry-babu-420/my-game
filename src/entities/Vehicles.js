@@ -4788,8 +4788,7 @@ export class Vehicle {
           this.speed = Math.max(minSpd, this.speed - (airborne ? (isFighter ? 28 : 18) : 26) * dt);
         } else {
           if (isFighter && airborne) {
-            const targetCruise = brake ? 58 : 74;
-            this.speed = THREE.MathUtils.lerp(this.speed, Math.max(targetCruise, this.speed * 0.997), 1 - Math.exp(-2.8 * dt));
+            this.speed = THREE.MathUtils.lerp(this.speed, Math.max(74, this.speed * 0.997), 1 - Math.exp(-2.8 * dt));
           } else {
             this.speed *= Math.pow(airborne ? 0.996 : 0.988, dt * 60);
           }
@@ -4875,7 +4874,7 @@ export class Vehicle {
           }
         }
         if (this.fighterAirbrake) {
-          const brakeCmd = isControlled && (brake || throttle < 0) ? 0.58 : 0;
+          const brakeCmd = isControlled && (throttle < 0) ? 0.58 : 0;
           this.fighterAirbrake.rotation.x = THREE.MathUtils.lerp(this.fighterAirbrake.rotation.x, brakeCmd, ctrlDamp);
         }
       }

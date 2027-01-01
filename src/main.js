@@ -2966,6 +2966,7 @@ class ChandilGame {
   updatePlayerAndAI(dt) {
     const typingInput = typeof document !== 'undefined' && document.activeElement?.id === 'dlg-input';
     const modalOpen = this.hud.isPhoneOpen() || this.hud.isCanteenOpen() || this.hud.isDJMenuOpen() || this.hud.isWorldMapOpen() || this.hud.isF1ResultsOpen?.() || typingInput;
+    this._lastModalOpen = modalOpen;
     const input = this.inputController.getMovementInput(modalOpen);
     this.physics.update(dt, input);
 
@@ -4044,7 +4045,7 @@ class ChandilGame {
     }
 
     this.updatePlayerAndAI(dt);
-    if (this.player.vehicle?.type === 'fighter' && this.input?.getMovementInput?.(this.isAnyModalOpen())?.fireCannon) {
+    if (this.player.vehicle?.type === 'fighter' && this.inputController?.getMovementInput?.(Boolean(this._lastModalOpen))?.fireCannon) {
       this.fighterSys?.fireCannon?.(this.player.vehicle);
     }
     this.fighterSys?.update?.(dt, this.player.vehicle, this.camera, this.player.pos, this.lighting.graphicsPreset === 'low');
