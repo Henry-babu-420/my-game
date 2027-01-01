@@ -154,6 +154,110 @@ function makeRotorBlurTex() {
 
 export const HELI_ROTOR_BLUR_TEX = makeRotorBlurTex();
 
+let POLICE_ASSETS_CACHE = null;
+function getPoliceVisualAssets() {
+  if (POLICE_ASSETS_CACHE) return POLICE_ASSETS_CACHE;
+  const makeTex = (w, h, fn, srgb = true) => {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    fn(c.getContext('2d'), w, h);
+    const t = new THREE.CanvasTexture(c);
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  };
+
+  const makePlateMat = (num) => {
+    const map = makeTex(256, 64, (ctx, w, h) => {
+      ctx.fillStyle = '#f1f5f9';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 5;
+      ctx.strokeRect(2, 2, w - 4, h - 4);
+      ctx.fillStyle = '#1d4ed8';
+      ctx.fillRect(4, 4, 28, h - 8);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.fillText('IND', 7, 42);
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 26px monospace';
+      ctx.fillText(num, 40, 42);
+    });
+    return new THREE.MeshStandardMaterial({ map, roughness: 0.45, metalness: 0.15 });
+  };
+
+  const doorLiveryTex = makeTex(512, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#182b49';
+    ctx.fillRect(0, 0, w, h);
+    // Red-gold diagonal chevron
+    ctx.fillStyle = '#b91c1c';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(75, 0); ctx.lineTo(35, h); ctx.lineTo(0, h); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#eab308';
+    ctx.beginPath(); ctx.moveTo(75, 0); ctx.lineTo(95, 0); ctx.lineTo(55, h); ctx.lineTo(35, h); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 40px sans-serif';
+    ctx.fillText('JHARKHAND POLICE', 105, 58);
+    ctx.fillStyle = '#facc15';
+    ctx.font = 'bold 24px monospace';
+    ctx.fillText('DIAL 112 • CHANDIL HQ', 110, 98);
+  });
+
+  const vanPanelTex = makeTex(512, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#16263f';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = 'rgba(10,16,28,0.55)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(8, 8, w - 16, h - 16);
+    ctx.beginPath(); ctx.moveTo(w / 2, 8); ctx.lineTo(w / 2, h - 8); ctx.stroke();
+    // Rivet dots
+    ctx.fillStyle = 'rgba(203,213,225,0.45)';
+    for (let rx = 20; rx < w - 16; rx += 36) {
+      ctx.fillRect(rx, 16, 4, 4);
+      ctx.fillRect(rx, h - 22, 4, 4);
+    }
+    ctx.fillStyle = '#b91c1c';
+    ctx.fillRect(0, 178, w, 24);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 48px sans-serif';
+    ctx.fillText('POLICE • RAPID ACTION', 28, 128);
+  });
+
+  const heliLiveryTex = makeTex(512, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#102038';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(0, 92, w, 16);
+    ctx.fillStyle = '#eab308';
+    ctx.fillRect(0, 108, w, 10);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 54px sans-serif';
+    ctx.fillText('POLICE', 28, 66);
+    ctx.fillStyle = '#facc15';
+    ctx.font = 'bold 28px monospace';
+    ctx.fillText('JH-CP-01', 278, 64);
+  });
+
+  const flareTex = makeTex(64, 64, (ctx, w, h) => {
+    const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    g.addColorStop(0, 'rgba(255,255,255,0.95)');
+    g.addColorStop(0.45, 'rgba(255,255,255,0.35)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  });
+
+  POLICE_ASSETS_CACHE = {
+    plates: [makePlateMat('JH 05 CP 0101'), makePlateMat('JH 05 CP 0102'), makePlateMat('JH 05 CP 0103')],
+    doorLiveryMat: new THREE.MeshStandardMaterial({ map: doorLiveryTex, roughness: 0.32, metalness: 0.25 }),
+    vanPanelMat: new THREE.MeshStandardMaterial({ map: vanPanelTex, roughness: 0.48, metalness: 0.32 }),
+    heliLiveryMat: new THREE.MeshStandardMaterial({ map: heliLiveryTex, roughness: 0.36, metalness: 0.22 }),
+    redFlareMat: new THREE.SpriteMaterial({ map: flareTex, color: 0xff3333, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 }),
+    blueFlareMat: new THREE.SpriteMaterial({ map: flareTex, color: 0x3b82f6, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 }),
+  };
+  return POLICE_ASSETS_CACHE;
+}
+
 export function createHeliTailboomGeometry() {
   const tailStations = [
     { z: -1.95, cy: 1.56, rx: 0.42, ry: 0.40 },
@@ -2687,9 +2791,12 @@ export class Vehicle {
         this.chassisVisual.add(tip);
       }
       this.chassisVisual.add(badge);
-      const plateF = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.12, 0.04), new THREE.MeshStandardMaterial({ color: 0xe6e8eb }));
+      const pAssets = isPolice ? getPoliceVisualAssets() : null;
+      const plateIdx = this.options.policeVariant === 'van' ? 2 : (this.name?.includes('2') ? 1 : 0);
+      const plateMat = pAssets ? pAssets.plates[plateIdx] : new THREE.MeshStandardMaterial({ color: 0xe6e8eb });
+      const plateF = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.13, 0.04), plateMat);
       plateF.position.set(0, 0.48, 2.24);
-      const plateR = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.12, 0.04), new THREE.MeshStandardMaterial({ color: 0xe6e8eb }));
+      const plateR = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.13, 0.04), plateMat);
       plateR.position.set(0, 0.56, -2.18);
       const lowerLip = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.08, 0.18), brushedMetalMat);
       lowerLip.position.set(0, 0.31, 2.19);
@@ -2734,15 +2841,32 @@ export class Vehicle {
       }
 
       if (isPolice) {
-        const pStripeMat = this.makePaintMat(0x1b3052, 0.58, 0.18, { clearcoatRoughness: 0.1 });
-        // Door-span police decals kept cleanly clear of semicircular wheel-well arches!
-        const doorStripe = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.18, 1.56), pStripeMat);
+        const pStripeMat = this.makePaintMat(0x182b49, 0.62, 0.16, { clearcoatRoughness: 0.1 });
+        // Crisp Jharkhand Police Door Livery + Chevron Decals (clear of wheel-well arches)
+        const doorStripe = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.24, 1.56), pAssets.doorLiveryMat);
         doorStripe.position.set(0, 0.90, 0);
         const frontStripe = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.16, 0.34), pStripeMat);
         frontStripe.position.set(0, 0.92, 1.98);
         const rearStripe = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.16, 0.34), pStripeMat);
         rearStripe.position.set(0, 0.92, -1.96);
         this.chassisVisual.add(doorStripe, frontStripe, rearStripe);
+        // Windshield Wipers + Lower Fog Lamps + Rear Spoiler
+        for (const wx of [-0.36, 0.26]) {
+          const wiper = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.02, 0.02), darkRubber);
+          wiper.position.set(wx, 1.12, 0.98);
+          wiper.rotation.z = 0.22;
+          this.chassisVisual.add(wiper);
+        }
+        const fogMat = new THREE.MeshStandardMaterial({ color: 0xfff8e6, emissive: 0xffe8a3, emissiveIntensity: 0.7 });
+        for (const fx of [-0.66, 0.66]) {
+          const fog = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.05, 10), fogMat);
+          fog.rotation.x = Math.PI / 2;
+          fog.position.set(fx, 0.46, 2.21);
+          this.chassisVisual.add(fog);
+        }
+        const spoiler = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.06, 0.24), pStripeMat);
+        spoiler.position.set(0, 1.66, -1.86);
+        this.chassisVisual.add(spoiler);
         // Heavy Steel Police Front Bullbar + Bash Plate
         const bullBase = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.08, 0.20), darkRubber);
         bullBase.position.set(0, 0.48, 2.34);
@@ -2753,7 +2877,7 @@ export class Vehicle {
           upright.position.set(bx, 0.64, 2.35);
           this.chassisVisual.add(upright);
         }
-        // Aerodynamic Lightbar Housing Center Bridge
+        // Aerodynamic Lightbar Housing Center Bridge + Additive Strobe Flares
         const barRack = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.06, 0.28), brushedMetalMat);
         barRack.position.set(0, 1.72, -0.3);
         const barCenter = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.17, 0.25), chromeMat);
@@ -2765,26 +2889,44 @@ export class Vehicle {
           new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: 0xff2222, emissiveIntensity: 0.25, roughness: 0.12 })
         );
         this.sirenRed.position.set(-0.34, 1.79, -0.3);
-        this.chassisVisual.add(this.sirenRed);
+        this.sirenRedFlare = new THREE.Sprite(pAssets.redFlareMat.clone());
+        this.sirenRedFlare.scale.set(1.35, 1.35, 1);
+        this.sirenRedFlare.position.copy(this.sirenRed.position);
+        this.chassisVisual.add(this.sirenRed, this.sirenRedFlare);
 
         this.sirenBlue = new THREE.Mesh(
           new THREE.BoxGeometry(0.46, 0.15, 0.24),
           new THREE.MeshStandardMaterial({ color: 0x2266ff, emissive: 0x2266ff, emissiveIntensity: 0.25, roughness: 0.12 })
         );
         this.sirenBlue.position.set(0.34, 1.79, -0.3);
-        this.chassisVisual.add(this.sirenBlue);
+        this.sirenBlueFlare = new THREE.Sprite(pAssets.blueFlareMat.clone());
+        this.sirenBlueFlare.scale.set(1.35, 1.35, 1);
+        this.sirenBlueFlare.position.copy(this.sirenBlue.position);
+        this.chassisVisual.add(this.sirenBlue, this.sirenBlueFlare);
 
         if (this.options.policeVariant === 'van') {
-          const vanShellMat = this.makePaintMat(0x1b3052, 0.55, 0.22);
-          const vanCage = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.72, 2.25), vanShellMat);
-          vanCage.position.set(0, 1.50, -0.95);
-          const vanMeshMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.65, metalness: 0.5 });
-          for (const sx of [-0.98, 0.98]) {
-            const winGrill = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.42, 1.45), vanMeshMat);
-            winGrill.position.set(sx, 1.56, -0.95);
-            this.chassisVisual.add(winGrill);
+          const vanCage = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.78, 2.30), pAssets.vanPanelMat);
+          vanCage.position.set(0, 1.52, -0.94);
+          const vanMeshMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.62, metalness: 0.62 });
+          // Protective steel jali bars over side & windshield glass + roof cargo rack + rear footsteps
+          for (const sx of [-0.99, 0.99]) {
+            for (let jz = -1.65; jz <= -0.25; jz += 0.22) {
+              const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.42, 6), vanMeshMat);
+              bar.position.set(sx, 1.56, jz);
+              this.chassisVisual.add(bar);
+            }
           }
-          this.chassisVisual.add(vanCage);
+          for (let wx = -0.62; wx <= 0.62; wx += 0.21) {
+            const wBar = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.66, 6), vanMeshMat);
+            wBar.position.set(wx, 1.36, 0.80);
+            wBar.rotation.x = -0.76;
+            this.chassisVisual.add(wBar);
+          }
+          const roofRack = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.12, 1.85), vanMeshMat);
+          roofRack.position.set(0, 1.97, -0.94);
+          const rearStep = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.08, 0.28), brushedMetalMat);
+          rearStep.position.set(0, 0.30, -2.26);
+          this.chassisVisual.add(vanCage, roofRack, rearStep);
         }
       }
 
@@ -3001,6 +3143,35 @@ export class Vehicle {
         this.mainRotor.add(arm);
       }
       this.chassisVisual.add(this.mainRotor);
+      this.heliBlurDisc = new THREE.Mesh(
+        new THREE.CircleGeometry(4.25, 28),
+        new THREE.MeshBasicMaterial({ map: HELI_ROTOR_BLUR_TEX, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide })
+      );
+      this.heliBlurDisc.rotation.x = -Math.PI / 2;
+      this.heliBlurDisc.position.y = 0.04;
+      this.heliBlurDisc.castShadow = false;
+      this.mainRotor.add(this.heliBlurDisc);
+
+      if (isPoliceHeli) {
+        const hpAssets = getPoliceVisualAssets();
+        for (const sx of [-1, 1]) {
+          const sideDecal = new THREE.Mesh(new THREE.PlaneGeometry(1.95, 0.44), hpAssets.heliLiveryMat);
+          sideDecal.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+          sideDecal.position.set(sx * 0.96, 1.06, -0.35);
+          this.chassisVisual.add(sideDecal);
+        }
+        this.sirenRed = new THREE.Mesh(
+          new THREE.SphereGeometry(0.08, 8, 8),
+          new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: 0xff2222, emissiveIntensity: 0.4 })
+        );
+        this.sirenRed.position.set(-0.42, 0.56, 2.02);
+        this.sirenBlue = new THREE.Mesh(
+          new THREE.SphereGeometry(0.08, 8, 8),
+          new THREE.MeshStandardMaterial({ color: 0x2266ff, emissive: 0x2266ff, emissiveIntensity: 0.4 })
+        );
+        this.sirenBlue.position.set(0.42, 0.56, 2.02);
+        this.chassisVisual.add(this.sirenRed, this.sirenBlue);
+      }
 
       // 6-Blade Shrouded Fenestron Tail Fan rotating inside the circular duct!
       this.tailRotor = new THREE.Group();
@@ -4382,14 +4553,21 @@ export class Vehicle {
       this.indicatorLensMat.emissiveIntensity = blink;
     }
 
-    if (this.type === 'police' && this.sirenRed && this.sirenBlue) {
+    if ((this.type === 'police' || (this.type === 'heli' && this.options.isPoliceHeli)) && this.sirenRed && this.sirenBlue) {
       if (this.sirenOn) {
-        const flash = Math.sin(performance.now() * 0.018) > 0;
-        this.sirenRed.material.emissiveIntensity = flash ? 3.4 : 0.0;
-        this.sirenBlue.material.emissiveIntensity = flash ? 0.0 : 3.4;
+        // Crisp alternating double-flash police strobe
+        const phase = (performance.now() * 0.008) % 2.0;
+        const redOn = (phase < 0.25) || (phase >= 0.40 && phase < 0.65);
+        const blueOn = (phase >= 1.0 && phase < 1.25) || (phase >= 1.40 && phase < 1.65);
+        this.sirenRed.material.emissiveIntensity = redOn ? 3.8 : 0.12;
+        this.sirenBlue.material.emissiveIntensity = blueOn ? 3.8 : 0.12;
+        if (this.sirenRedFlare) this.sirenRedFlare.material.opacity = redOn ? 0.78 : 0.0;
+        if (this.sirenBlueFlare) this.sirenBlueFlare.material.opacity = blueOn ? 0.78 : 0.0;
       } else {
-        this.sirenRed.material.emissiveIntensity = 0;
-        this.sirenBlue.material.emissiveIntensity = 0;
+        this.sirenRed.material.emissiveIntensity = 0.08;
+        this.sirenBlue.material.emissiveIntensity = 0.08;
+        if (this.sirenRedFlare) this.sirenRedFlare.material.opacity = 0.0;
+        if (this.sirenBlueFlare) this.sirenBlueFlare.material.opacity = 0.0;
       }
     }
 
@@ -4415,14 +4593,23 @@ export class Vehicle {
       }
       if (this.rotorArms) {
         const coneAng = -0.025 + this.rotorRpm * 0.058;
-        for (const arm of this.rotorArms) arm.rotation.z = coneAng;
+        const hideBlades = this.rotorRpm > 0.85;
+        for (const arm of this.rotorArms) {
+          arm.rotation.z = coneAng;
+          arm.visible = !hideBlades;
+        }
+      }
+      if (this.heliBlurDisc) {
+        const blurOp = THREE.MathUtils.clamp((this.rotorRpm - 0.50) / 0.45, 0, 0.72);
+        this.heliBlurDisc.material.opacity = blurOp;
+        this.heliBlurDisc.visible = blurOp > 0.02;
       }
       if (this.heliBeacon) {
         const pulse = Math.sin(performance.now() * 0.011) > 0.45;
         this.heliBeacon.material.emissiveIntensity = (occupied || this.rotorRpm > 0.2) && pulse ? 3.8 : 0.25;
       }
       if (this.heliSearchCone) {
-        this.heliSearchCone.visible = occupied && isNight;
+        this.heliSearchCone.visible = occupied && (isNight || this.sirenOn);
       }
 
       if (this.remoteControlled && !isControlled) {

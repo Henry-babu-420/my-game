@@ -1860,7 +1860,7 @@ class ChandilGame {
         this.sound.playTrainHorn(1.0, activeTrain?.hornVar || 0);
       } else if (this.player.vehicle) {
         if (this.player.vehicle.type === 'cycle') this.sound.playBell();
-        else if (this.player.vehicle.type === 'police') {
+        else if (this.player.vehicle.type === 'police' || (this.player.vehicle.type === 'heli' && this.player.vehicle.options?.isPoliceHeli)) {
           this.player.vehicle.sirenOn = !this.player.vehicle.sirenOn;
         } else this.sound.playHorn(this.player.vehicle.type);
       }
