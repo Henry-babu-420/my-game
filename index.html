@@ -427,17 +427,42 @@
 
         <!-- Bottom Right: Vehicle Telemetry -->
         <div id="fighter-hud" class="fighter-hud hidden">
-          <div class="fh-crosshair">+</div>
+          <div class="fh-compass-bar">
+            <span>HDG <b id="fh-hdg">000</b>°</span>
+          </div>
+          <div class="fh-roll-arc">
+            <div class="fh-roll-ticks"></div>
+            <div id="fh-roll-ptr" class="fh-roll-ptr">▼</div>
+          </div>
+          <div class="fh-pitch-clip">
+            <div id="fh-pitch-ladder" class="fh-pitch-ladder">
+              <div class="fh-pitch-rung" style="top:15%"><span>+20</span><i class="fh-bar"></i><i class="fh-bar"></i><span>+20</span></div>
+              <div class="fh-pitch-rung" style="top:32%"><span>+10</span><i class="fh-bar"></i><i class="fh-bar"></i><span>+10</span></div>
+              <div class="fh-pitch-rung fh-horizon" style="top:50%"><i class="fh-bar"></i><i class="fh-bar"></i></div>
+              <div class="fh-pitch-rung fh-neg" style="top:68%"><span>-10</span><i class="fh-bar"></i><i class="fh-bar"></i><span>-10</span></div>
+              <div class="fh-pitch-rung fh-neg" style="top:85%"><span>-20</span><i class="fh-bar"></i><i class="fh-bar"></i><span>-20</span></div>
+            </div>
+          </div>
+          <div id="fh-fpm" class="fh-fpm"><span>─○─</span></div>
+          <div class="fh-lcos" aria-hidden="true"><span></span></div>
+          <div class="fh-tape fh-tape-left">
+            <div class="fh-tape-val"><b id="fh-spd">0</b><small>KM/H</small></div>
+            <div class="fh-tape-sub">M <b id="fh-mach">0.00</b></div>
+            <div class="fh-tape-sub">G <b id="fh-gload">1.0</b> • AOA <b id="fh-aoa">0°</b></div>
+          </div>
+          <div class="fh-tape fh-tape-right">
+            <div class="fh-tape-val"><b id="fh-alt">0</b><small>m ALT</small></div>
+            <div class="fh-tape-sub">VSI <b id="fh-vsi">0</b> m/s</div>
+          </div>
           <div id="fh-lock-box" class="fh-lock-box hidden">
-            <span id="fh-lock-label">LOCK</span>
+            <span id="fh-lock-label">ACQUIRING</span>
+            <em id="fh-lock-range">0m</em>
           </div>
           <div class="fh-panel">
             <div class="fh-title" id="fh-jet-name">CAF-01 TEJAS</div>
-            <div class="fh-grid">
-              <span>SPD <b id="fh-spd">0</b> KM/H</span>
-              <span>ALT <b id="fh-alt">0</b> M</span>
-              <span>HDG <b id="fh-hdg">000</b>°</span>
-              <span>AB <b id="fh-ab">OFF</b></span>
+            <div class="fh-ab-row">
+              <span>THR <b id="fh-ab">MIL</b></span>
+              <div class="fh-ab-track"><div id="fh-ab-fill" class="fh-ab-fill"></div></div>
             </div>
             <div class="fh-missiles" id="fh-missiles"></div>
           </div>

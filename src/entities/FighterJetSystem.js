@@ -625,6 +625,7 @@ export class FighterJetSystem {
     this.scorchDecals = [];
     this.scorchCursor = 0;
     this.cannonRecoil = 0;
+    this.blastShake = 0;
     this.isLowGfx = false;
 
     // Fighter weapons & lock-on state
@@ -842,8 +843,10 @@ export class FighterJetSystem {
         }
         this._emitSparks(pos, 10, 42);
         this._spawnScorch(pos, scale * 1.15);
-        if (this.sound && playerPos) {
-          this.sound.playExplosion?.(pos.distanceTo(playerPos));
+        if (playerPos) {
+          const d = pos.distanceTo(playerPos);
+          this.blastShake = Math.max(this.blastShake, Math.max(0, 1 - d / 240) * 0.45);
+          if (this.sound) this.sound.playExplosion?.(d);
         }
         break;
       }
@@ -929,6 +932,7 @@ export class FighterJetSystem {
     dt = Math.min(Math.max(0, dt || 0), 0.05);
     this.isLowGfx = Boolean(isLowGfx);
     if (this.cannonRecoil > 0) this.cannonRecoil = Math.max(0, this.cannonRecoil - dt * 1.4);
+    if (this.blastShake > 0) this.blastShake = Math.max(0, this.blastShake - dt * 1.8);
     if (activeVeh?.fighterMuzzleFlashes) {
       if (activeVeh.fighterMuzzleTimer > 0) activeVeh.fighterMuzzleTimer = Math.max(0, activeVeh.fighterMuzzleTimer - dt);
       const mfVis = activeVeh.fighterMuzzleTimer > 0;

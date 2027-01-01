@@ -866,6 +866,14 @@ export class SoundEngine {
   handleVisibilityChange(hidden) {
     if (hidden) {
       this.f1Audio.stop();
+      if (this.ctx) {
+        const now = this.ctx.currentTime;
+        if (this.engGain) this.engGain.gain.setTargetAtTime(0, now, 0.02);
+        if (this.rotorBusGain) this.rotorBusGain.gain.setTargetAtTime(0, now, 0.02);
+        if (this.turbineGain) this.turbineGain.gain.setTargetAtTime(0, now, 0.02);
+        if (this.windGain) this.windGain.gain.setTargetAtTime(0, now, 0.02);
+        if (this.heliThumpGain) this.heliThumpGain.gain.setTargetAtTime(0, now, 0.02);
+      }
       if (this.f1CrowdBus && this.ctx) this.f1CrowdBus.gain.setTargetAtTime(0, this.ctx.currentTime, 0.02);
       for (const a of this.djAudioTracks) {
         if (a && !a.paused) { try { a.pause(); } catch (_) {} }
@@ -1001,6 +1009,31 @@ export class SoundEngine {
 
       this.windFilter.frequency.setTargetAtTime(420 + spd * 1150, now, 0.08);
       this.windGain.gain.setTargetAtTime(airborne ? 0.14 + spd * 0.28 : spd * 0.09, now, 0.08);
+    } else if (vehicleType === 'fighter') {
+      // Military fighter jet: dual-band turbine whine + exhaust roar -> crackling afterburner thunder + high-G buffet rumble
+      const ab = Boolean(extras.afterburner);
+      const highG = Boolean(extras.highG);
+      const rpm = 0.28 + spd * 0.72 + (ab ? 0.28 : 0) + (climbing ? 0.14 : 0);
+      this.engSubOsc.frequency.setTargetAtTime((ab ? 68 : 54) + rpm * 62, now, 0.06);
+      this.engMainOsc.frequency.setTargetAtTime((ab ? 136 : 112) + rpm * 135, now, 0.06);
+      this.engHarmOsc.frequency.setTargetAtTime(260 + rpm * 270, now, 0.06);
+      this.engFilter.frequency.setTargetAtTime((ab ? 980 : 480) + rpm * 1450, now, 0.06);
+      this.engPulseOsc.frequency.setTargetAtTime(ab ? 42 : 26, now, 0.06);
+      this.engPulseDepth.gain.setTargetAtTime(ab ? 0.16 : 0.06, now, 0.06);
+      this.engGain.gain.setTargetAtTime((ab ? 0.34 : 0.22) + rpm * 0.22, now, 0.06);
+
+      this.rotorBusGain.gain.setTargetAtTime((ab ? 0.42 : 0.18) + rpm * 0.22, now, 0.06);
+      this.rotorNoiseFilter.frequency.setTargetAtTime((ab ? 880 : 380) + rpm * 720, now, 0.06);
+      this.rotorLfoGain.gain.setTargetAtTime(ab ? 0.12 : 0.02, now, 0.06);
+
+      const fTurbHz = 760 + spd * 540 + (ab ? 210 : 0);
+      this.turbineOsc.frequency.setTargetAtTime(fTurbHz, now, 0.08);
+      if (this.turbineHarmOsc) this.turbineHarmOsc.frequency.setTargetAtTime(fTurbHz * 1.48, now, 0.08);
+      this.turbineGain.gain.setTargetAtTime(0.085 + rpm * 0.075, now, 0.08);
+
+      this.windFilter.frequency.setTargetAtTime(460 + spd * 1350, now, 0.07);
+      this.windGain.gain.setTargetAtTime(airborne ? 0.16 + spd * 0.32 : spd * 0.09, now, 0.07);
+      if (this.heliThumpGain) this.heliThumpGain.gain.setTargetAtTime(highG ? 0.22 : 0, now, 0.08);
     } else if (vehicleType === 'plane') {
       if (this.heliThumpGain) this.heliThumpGain.gain.setTargetAtTime(0, now, 0.08);
       // Cessna piston + propeller blade chop + roaring airspeed wind
@@ -1597,26 +1630,47 @@ export class SoundEngine {
 
   playFighterCannon() {
     if (!this.ctx || this.muted) return;
-    this.playNoiseBurst(0.055, 'bandpass', 620, 0.28, 1.2);
-    this.playTone(145, 0.05, 'sawtooth', 0.22);
+    // Metallic rotary-cannon buzz + crisp muzzle transient
+    this.playTone(112, 0.055, 'sawtooth', 0.26, 78);
+    this.playNoiseBurst(0.05, 'bandpass', 1450, 0.30, 1.4);
   }
 
   playMissileLaunch() {
     if (!this.ctx || this.muted) return;
-    this.playNoiseBurst(0.45, 'bandpass', 950, 0.36, 0.8);
-    this.playTone(220, 0.25, 'sawtooth', 0.20);
+    // Missile ignition whoosh + rocket motor thump
+    this.playTone(195, 0.34, 'sawtooth', 0.24, 92);
+    this.playNoiseBurst(0.55, 'bandpass', 1150, 0.42, 0.65);
   }
 
   playLockBeep(locked = false) {
     if (!this.ctx || this.muted) return;
-    this.playTone(locked ? 1320 : 880, locked ? 0.08 : 0.05, 'sine', 0.16);
+    if (locked) {
+      this.playTone(1480, 0.07, 'square', 0.14, 1520);
+    } else {
+      this.playTone(860, 0.045, 'sine', 0.14, 1060);
+    }
+  }
+
+  playLandChirp() {
+    if (!this.ctx || this.muted) return;
+    this.playNoiseBurst(0.11, 'bandpass', 2200, 0.22, 1.8);
+    this.playTone(120, 0.14, 'sine', 0.24, 48);
   }
 
   playExplosion(dist = 20) {
     if (!this.ctx || this.muted) return;
-    const atten = Math.max(0.15, Math.min(1.0, 1.0 - dist / 450));
-    this.playNoiseBurst(0.85, 'lowpass', 240, 0.55 * atten, 0.6);
-    this.playTone(68, 0.52, 'triangle', 0.42 * atten);
+    const atten = Math.max(0.18, Math.min(1.0, 1.0 - dist / 460));
+    const delayMs = Math.min(450, Math.round((dist / 340) * 1000));
+    const fire = () => {
+      if (!this.ctx || this.muted) return;
+      this.playTone(82, 0.78, 'sawtooth', 0.56 * atten, 22);
+      this.playNoiseBurst(1.05, 'lowpass', 360, 0.68 * atten, 0.55);
+      setTimeout(() => {
+        if (this.ctx && !this.muted) this.playNoiseBurst(0.65, 'bandpass', 950, 0.32 * atten, 0.7);
+      }, 75);
+    };
+    if (delayMs > 18) setTimeout(fire, delayMs);
+    else fire();
   }
 
   playSmsPing() {
@@ -1638,13 +1692,6 @@ export class SoundEngine {
       setTimeout(() => this.playNoiseBurst(0.18, 'highpass', 3200, Math.min(0.38, 0.22 * mag)), 35);
       setTimeout(() => this.playTone(3650, 0.08, 'sine', 0.12, 2400), 65);
     }
-  }
-
-  playExplosion() {
-    if (!this.ctx || this.muted) return;
-    this.playTone(98, 0.85, 'sawtooth', 0.7, 20);
-    this.playNoiseBurst(1.15, 'lowpass', 520, 0.78, 0.5);
-    setTimeout(() => this.playNoiseBurst(0.8, 'bandpass', 1100, 0.42, 0.7), 90);
   }
 
   playSplash() {

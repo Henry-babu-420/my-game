@@ -304,6 +304,7 @@ class ChandilGame {
     this.bindUIEvents();
     this._onWindowResize = () => this.onResize();
     this._onVisibilityChange = () => this.sound.handleVisibilityChange(document.hidden);
+    this._onWindowBlur = () => this.sound.handleVisibilityChange(true);
     this._onBeforeUnload = () => {
       this.voice?.destroy?.();
       this.f1Race?.resetToIdle?.({ silent: true });
@@ -316,6 +317,7 @@ class ChandilGame {
       this.inputController.unbind();
     };
     window.addEventListener('resize', this._onWindowResize);
+    window.addEventListener('blur', this._onWindowBlur);
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this._onVisibilityChange);
     window.addEventListener('beforeunload', this._onBeforeUnload);
 
@@ -3673,7 +3675,7 @@ class ChandilGame {
       const localEye = vehType === 'heli'
         ? this._tmpWorkA.set(-0.34, 1.64, 1.52)
         : vehType === 'fighter'
-          ? this._tmpWorkA.set(0, 1.82, 1.95)
+          ? this._tmpWorkA.set(0, 1.82, 1.92)
           : vehType === 'jet'
           ? this._tmpWorkA.set(-0.30, 1.92, 3.25)
           : vehType === 'plane'
@@ -3691,7 +3693,10 @@ class ChandilGame {
                       : this._tmpWorkA.set(-0.38, vehType === 'suv' || vehType === 'police' ? 1.42 : 1.28, 0.52);
       const eyeW = localEye.applyMatrix4(v.group.matrixWorld);
       this._camTarget.copy(eyeW);
-      if (isF1Veh && !dragging && this.freeLookHoldTimer <= 0) {
+      if (vehType === 'fighter' && !dragging && this.freeLookHoldTimer <= 0) {
+        this._tmpWorkB.set(0, 1.80, 42).applyMatrix4(v.group.matrixWorld);
+        this._camFocus.copy(this._tmpWorkB);
+      } else if (isF1Veh && !dragging && this.freeLookHoldTimer <= 0) {
         const vy = v.group.rotation.y;
         this._camFocus.set(eyeW.x + Math.sin(vy) * 42, eyeW.y - 0.14, eyeW.z + Math.cos(vy) * 42);
       } else {
@@ -3821,7 +3826,8 @@ class ChandilGame {
       ? (this.player.flightCamMode === 'sky' ? 72 : (this.player.flightCamMode === 'window' || tailWingFlightMode) ? 68 : 64)
       : (this.player.trainCoachIdx > 0)
         ? (exteriorTrainMode ? 72 : (windowTrainMode || roofTrainMode) ? 68 : 62)
-        : (vehType === 'plane' || vehType === 'jet' || vehType === 'fighter' || vehType === 'heli') ? (this.airCockpitCam ? 70 : 65) : (baseVehFov + speedFovGain);
+        : (vehType === 'fighter') ? ((this.airCockpitCam ? 68 : 65) + ((this.keys?.ShiftLeft || this.keys?.ShiftRight) ? (this.airCockpitCam ? 6 : 8) : 0))
+        : (vehType === 'plane' || vehType === 'jet' || vehType === 'heli') ? (this.airCockpitCam ? 70 : 65) : (baseVehFov + speedFovGain);
 
     // Heroic F1 Chase LookAt Horizon Lead (aims ahead down track during driving + apex lean, orbits car smoothly when dragging)
     if (isF1Veh && f1Mode !== 'tcam' && !isSkyPitch) {
@@ -4016,10 +4022,17 @@ class ChandilGame {
     this.checkAutoGreetFamily(dt);
     this.updateWantedPolice(dt);
     this.updateCamera(dt);
-    if (this.fighterSys?.cannonRecoil > 0.002) {
-      const rec = this.fighterSys.cannonRecoil;
-      this.camera.position.x += (Math.random() - 0.5) * rec;
-      this.camera.position.y += (Math.random() - 0.5) * rec;
+    const fVeh = this.player.vehicle?.type === 'fighter' ? this.player.vehicle : null;
+    if (fVeh?._touchdownSoundReq) {
+      fVeh._touchdownSoundReq = false;
+      this.sound?.playLandChirp?.();
+    }
+    const abShake = fVeh && (this.keys?.ShiftLeft || this.keys?.ShiftRight) && Math.abs(fVeh.speed || 0) > 30 ? 0.035 : 0;
+    const gShake = fVeh?.audioFlags?.highG ? 0.025 : 0;
+    const totalFighterShake = (this.fighterSys?.cannonRecoil || 0) + (this.fighterSys?.blastShake || 0) + abShake + gShake;
+    if (totalFighterShake > 0.002) {
+      this.camera.position.x += (Math.random() - 0.5) * totalFighterShake;
+      this.camera.position.y += (Math.random() - 0.5) * totalFighterShake;
     }
 
     // Auto-Open DJ Kabir Playlist Menu when player walks right up to the DJ Console on stage
