@@ -650,7 +650,6 @@ export class FighterJetSystem {
     this._one = new THREE.Vector3(1, 1, 1);
 
     this._initPools();
-    this._spawnDrones();
   }
 
   _initPools() {
@@ -747,42 +746,7 @@ export class FighterJetSystem {
     }
   }
 
-  _spawnDrones() {
-    const droneBodyMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.5 });
-    const droneGlowMat = new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: 0xff3322, emissiveIntensity: 2.2 });
-    const wingGeo = new THREE.BoxGeometry(4.4, 0.10, 1.1);
-    const fuseGeo = new THREE.BoxGeometry(0.65, 0.45, 3.2);
-    const stripGeo = new THREE.BoxGeometry(4.5, 0.14, 0.25);
-
-    const orbits = [
-      { cx: 372, cz: -480, rx: 115, rz: 145, alt: 92, spd: 0.36, phase: 0.0 },
-      { cx: 372, cz: -480, rx: 145, rz: 105, alt: 112, spd: -0.32, phase: 1.7 },
-      { cx: 350, cz: -460, rx: 95, rz: 130, alt: 128, spd: 0.40, phase: 3.4 },
-      { cx: 400, cz: -500, rx: 130, rz: 110, alt: 104, spd: -0.35, phase: 5.0 },
-    ];
-    for (let i = 0; i < orbits.length; i++) {
-      const o = orbits[i];
-      const grp = new THREE.Group();
-      const fuse = new THREE.Mesh(fuseGeo, droneBodyMat);
-      const wing = new THREE.Mesh(wingGeo, droneBodyMat);
-      const glow = new THREE.Mesh(stripGeo, droneGlowMat);
-      grp.add(fuse, wing, glow);
-      this.scene.add(grp);
-      this.drones.push({
-        ...o,
-        id: `TARGET DRONE ${i + 1}`,
-        kind: 'air',
-        mesh: grp,
-        pos: grp.position,
-        angle: o.phase,
-        hp: 60,
-        maxHp: 60,
-        radius: 3.8,
-        alive: true,
-        respawnTimer: 0,
-      });
-    }
-  }
+    // Test drones removed — keep Air Force Base clean & real; weapons remain free-firing anytime.
 
   _emitSmoke(pos, scale = 1.6, maxLife = 1.3, colorHex = 0xf1f5f9, baseOp = 0.56) {
     const s = this.smokeSprites[this.smokeCursor];

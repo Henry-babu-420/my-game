@@ -3675,7 +3675,7 @@ class ChandilGame {
       const localEye = vehType === 'heli'
         ? this._tmpWorkA.set(-0.34, 1.64, 1.52)
         : vehType === 'fighter'
-          ? this._tmpWorkA.set(0, 1.82, 1.92)
+          ? this._tmpWorkA.set(0, 1.88, 1.96)
           : vehType === 'jet'
           ? this._tmpWorkA.set(-0.30, 1.92, 3.25)
           : vehType === 'plane'
@@ -3694,8 +3694,10 @@ class ChandilGame {
       const eyeW = localEye.applyMatrix4(v.group.matrixWorld);
       this._camTarget.copy(eyeW);
       if (vehType === 'fighter' && !dragging && this.freeLookHoldTimer <= 0) {
-        this._tmpWorkB.set(0, 1.80, 42).applyMatrix4(v.group.matrixWorld);
+        this._tmpWorkB.set(0, 1.84, 42).applyMatrix4(v.group.matrixWorld);
         this._camFocus.copy(this._tmpWorkB);
+        this._tmpFlyVec.set(0, 1, 0).transformDirection(v.group.matrixWorld).normalize();
+        this.camera.up.lerp(this._tmpFlyVec, 1 - Math.exp(-10 * dt)).normalize();
       } else if (isF1Veh && !dragging && this.freeLookHoldTimer <= 0) {
         const vy = v.group.rotation.y;
         this._camFocus.set(eyeW.x + Math.sin(vy) * 42, eyeW.y - 0.14, eyeW.z + Math.cos(vy) * 42);
@@ -3705,6 +3707,34 @@ class ChandilGame {
         const dz = -Math.cos(this.camYaw) * Math.cos(pitch) * 40;
         this._camFocus.set(eyeW.x + dx, eyeW.y + dy, eyeW.z + dz);
       }
+    } else if (vehType === 'fighter' && this.player.vehicle && !this.airCockpitCam) {
+      // Heroic Ace Combat / GTA V 3rd-Person Fighter Chase Camera (Full 9.56m wingspan + exhaust framed at ~40% from bottom)
+      const v = this.player.vehicle;
+      v.group.updateMatrixWorld(true);
+      const spdRatio = Math.min(1, Math.abs(v.speed || 0) / 110);
+      const abExtra = (this.keys?.ShiftLeft || this.keys?.ShiftRight) ? 1.8 : 0;
+      const chaseBack = 13.8 + spdRatio * 1.2 + abExtra;
+      if (!dragging && this.freeLookHoldTimer <= 0) {
+        this._tmpWorkA.set(0, 3.8, -chaseBack).applyMatrix4(v.group.matrixWorld);
+        this._tmpWorkB.set(0, 2.2, 10.5).applyMatrix4(v.group.matrixWorld);
+      } else {
+        this._tmpWorkB.set(0, 1.8, 2.0).applyMatrix4(v.group.matrixWorld);
+        this._tmpWorkA.set(
+          this._tmpWorkB.x + Math.sin(this.camYaw) * Math.cos(pitch) * chaseBack,
+          this._tmpWorkB.y + Math.sin(pitch) * chaseBack + 2.8,
+          this._tmpWorkB.z + Math.cos(this.camYaw) * Math.cos(pitch) * chaseBack
+        );
+      }
+      const terrainFloor = Math.max(1.2, (this.map?.getSurfaceHeight?.(this._tmpWorkA.x, this._tmpWorkA.z, 0) ?? 0) + 1.5);
+      if (this._tmpWorkA.y < terrainFloor) this._tmpWorkA.y = terrainFloor;
+      if (!this._fighterChasePos) this._fighterChasePos = this._tmpWorkA.clone();
+      else this._fighterChasePos.lerp(this._tmpWorkA, 1 - Math.exp(-14 * dt));
+      this._camTarget.copy(this._fighterChasePos);
+      this._camFocus.copy(this._tmpWorkB);
+      // Gentle 30% bank sync on camera up
+      const bankRoll = (v.group.rotation.z || 0) * 0.30;
+      this._tmpFlyVec.set(-Math.sin(bankRoll), Math.cos(bankRoll), 0).applyAxisAngle(this._tmpWorkC.set(0, 1, 0), v.group.rotation.y || 0).normalize();
+      this.camera.up.lerp(this._tmpFlyVec, 1 - Math.exp(-8 * dt)).normalize();
     } else if ((onTrainSeated || onTrainWalking) && this.map.train) {
       const tSys = this.map.train;
       const coach = tSys.getTrain(this.player.trainIdx)?.coaches[this.player.trainCoachIdx];
@@ -3919,6 +3949,13 @@ class ChandilGame {
       const smoothRate = (this.player.isPassenger && this.player.vehicle) ? 12 : 22;
       const camSmooth = 1 - Math.exp(-smoothRate * dt);
       this.camera.position.lerp(this._camTarget, camSmooth);
+    }
+    if (this.player?.group) {
+      this.player.group.visible = !(vehType === 'fighter' && this.airCockpitCam);
+    }
+    if (vehType !== 'fighter') {
+      this._fighterChasePos = null;
+      if (this.camera.up.y < 0.999) this.camera.up.set(0, 1, 0);
     }
     this.camera.lookAt(this._camFocus);
   }

@@ -453,42 +453,7 @@ export function buildChandilAirbase(map) {
     lampPools.push(pool);
   }
 
-  // 6. Ground Practice Target Range (West outer pad edge X: 324..342, Z: -410..-535)
-  const airbaseTargets = [];
-  const tgtBodyMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.65 });
-  const tgtBandMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65 });
-  const targetCoords = [
-    [328, 0, -415, 'TARGET TRUCK 1'],
-    [334, 0, -445, 'RADAR BUNKER 2'],
-    [326, 0, -475, 'FUEL DEPOT TARGET 3'],
-    [335, 0, -505, 'ARMOR TARGET 4'],
-    [328, 0, -535, 'AAA EMPLACEMENT 5'],
-    [340, 0, -430, 'COMM RELAY TARGET 6'],
-  ];
-  for (const [tx, ty, tz, label] of targetCoords) {
-    const tGrp = new THREE.Group();
-    tGrp.position.set(tx, ty, tz);
-    const body = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.2, 5.4), tgtBodyMat);
-    body.position.y = 1.1;
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.65, 5.5), tgtBandMat);
-    stripe.position.y = 1.25;
-    tGrp.add(body, stripe);
-    scene.add(tGrp);
-    airbaseTargets.push({
-      id: label,
-      kind: 'ground',
-      mesh: tGrp,
-      pos: tGrp.position,
-      basePos: new THREE.Vector3(tx, ty, tz),
-      hp: 100,
-      maxHp: 100,
-      radius: 3.4,
-      respawnTimer: 0,
-      alive: true,
-    });
-  }
-
-  map._airbaseTargets = airbaseTargets;
+  map._airbaseTargets = [];
   map._airbaseAnim = { radarDish, atcBeaconMat, windsock, lampHeadMat, lampPools };
   map.zones.push({ id: 'air_force_base', name: 'Chandil Air Force Base', pos: new THREE.Vector3(390, 0, -480), radius: 28 });
 }
