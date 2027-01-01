@@ -3997,7 +3997,7 @@ class ChandilGame {
     if (this.player.vehicle?.type === 'fighter' && this.input?.getMovementInput?.(this.isAnyModalOpen())?.fireCannon) {
       this.fighterSys?.fireCannon?.(this.player.vehicle);
     }
-    this.fighterSys?.update?.(dt, this.player.vehicle, this.camera, this.player.pos);
+    this.fighterSys?.update?.(dt, this.player.vehicle, this.camera, this.player.pos, this.lighting.graphicsPreset === 'low');
     this.hud?.updateFighterHUD?.(this.player.vehicle, this.fighterSys, Boolean(this.keys?.ShiftLeft || this.keys?.ShiftRight));
     this.map.schoolCampus?.update(dt, this.sky.timeHours, this.player.pos, this.sound, this.hud);
     this.npcs.update(dt, this.sky.isNight(), false, this.player.pos, this.vehicles);
@@ -4016,6 +4016,11 @@ class ChandilGame {
     this.checkAutoGreetFamily(dt);
     this.updateWantedPolice(dt);
     this.updateCamera(dt);
+    if (this.fighterSys?.cannonRecoil > 0.002) {
+      const rec = this.fighterSys.cannonRecoil;
+      this.camera.position.x += (Math.random() - 0.5) * rec;
+      this.camera.position.y += (Math.random() - 0.5) * rec;
+    }
 
     // Auto-Open DJ Kabir Playlist Menu when player walks right up to the DJ Console on stage
     const nearDJ = !this.player.vehicle && this.player.trainCoachIdx <= 0 && this.player.flightIdx < 0

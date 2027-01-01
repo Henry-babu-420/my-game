@@ -48,7 +48,7 @@ function getFighterShared() {
   lerxShape.lineTo(0.62, 0.85);
   lerxShape.closePath();
   const lerxRGeo = new THREE.ExtrudeGeometry(lerxShape, { depth: 0.08, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.03, bevelSegments: 1 });
-  lerxRGeo.rotateX(-Math.PI / 2);
+  lerxRGeo.rotateX(Math.PI / 2);
   lerxRGeo.computeVertexNormals();
   const lerxLGeo = lerxRGeo.clone();
   lerxLGeo.scale(-1, 1, 1);
@@ -61,7 +61,7 @@ function getFighterShared() {
   wShape.lineTo(0.70, -3.38);
   wShape.closePath();
   const wingRGeo = new THREE.ExtrudeGeometry(wShape, { depth: 0.09, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.03, bevelSegments: 1 });
-  wingRGeo.rotateX(-Math.PI / 2);
+  wingRGeo.rotateX(Math.PI / 2);
   wingRGeo.computeVertexNormals();
   const wingLGeo = wingRGeo.clone();
   wingLGeo.scale(-1, 1, 1);
@@ -74,7 +74,7 @@ function getFighterShared() {
   cShape.lineTo(0, -0.56);
   cShape.closePath();
   const canardRGeo = new THREE.ExtrudeGeometry(cShape, { depth: 0.055, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.015, bevelSegments: 1 });
-  canardRGeo.rotateX(-Math.PI / 2);
+  canardRGeo.rotateX(Math.PI / 2);
   canardRGeo.computeVertexNormals();
   const canardLGeo = canardRGeo.clone();
   canardLGeo.scale(-1, 1, 1);
@@ -225,6 +225,24 @@ function getFighterShared() {
     ctx.fillRect(0, 0, w, h);
   }, true);
 
+  const vaporTex = makeTex(128, 64, (ctx, w, h) => {
+    const g = ctx.createRadialGradient(w / 2, h / 2, 4, w / 2, h / 2, w * 0.48);
+    g.addColorStop(0, 'rgba(248,250,252,0.52)');
+    g.addColorStop(0.55, 'rgba(226,232,240,0.22)');
+    g.addColorStop(1, 'rgba(226,232,240,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  }, true);
+
+  const scorchTex = makeTex(128, 128, (ctx, w, h) => {
+    const g = ctx.createRadialGradient(64, 64, 6, 64, 64, 60);
+    g.addColorStop(0, 'rgba(10,10,12,0.88)');
+    g.addColorStop(0.5, 'rgba(24,22,20,0.52)');
+    g.addColorStop(1, 'rgba(24,22,20,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  }, true);
+
   const tailAccents = [0xf97316, 0x15803d, 0x1d4ed8, 0xb91c1c, 0xeab308];
 
   FIGHTER_SHARED = {
@@ -256,9 +274,15 @@ function getFighterShared() {
     missileSeekerMat: new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.12, metalness: 0.75 }),
     missileBandYellowMat: new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.45 }),
     missileBandBlueMat: new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.45 }),
-    abConeMat: new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
-    abCoreMat: new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+    abSheathMat: new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.44, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+    abCoreMat: new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+    abDiamondMat: new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+    abHaloMat: new THREE.SpriteMaterial({ map: smokeTex, color: 0xfb923c, transparent: true, opacity: 0.52, blending: THREE.AdditiveBlending, depthWrite: false }),
+    muzzleFlashMat: new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+    vortexMat: new THREE.MeshBasicMaterial({ map: vaporTex, transparent: true, opacity: 0.0, depthWrite: false, side: THREE.DoubleSide }),
+    vaporMat: new THREE.MeshBasicMaterial({ map: vaporTex, transparent: true, opacity: 0.0, depthWrite: false, side: THREE.DoubleSide }),
     smokeTex,
+    scorchTex,
     accentMats: tailAccents.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.48, metalness: 0.25 })),
   };
   return FIGHTER_SHARED;
@@ -405,22 +429,68 @@ export function buildFighterJetVisual(veh, idx = 0) {
     root.add(fin, fillet, rudder, flash, codePlane, intakeHousing, splitter, intakeHole, intakeDecal, shroud, flameHolder, nozzleGrp, tipRail, muzzle);
   }
 
-  // 5. Afterburner Cones (Blue outer + Amber inner shock-diamond)
+  // 5. Mach Shock-Diamond Afterburner (Blue-white inner core + 4 shock-diamond rings + Amber-violet sheath + Rear halo)
   veh.fighterAfterburners = [];
+  const sheathGeo = new THREE.ConeGeometry(0.32, 3.0, 10, 1, true);
+  sheathGeo.rotateX(-Math.PI / 2);
+  const coreGeo = new THREE.ConeGeometry(0.18, 2.0, 10, 1, true);
+  coreGeo.rotateX(-Math.PI / 2);
+  const diamondGeo = new THREE.RingGeometry(0.05, 0.14, 10);
   for (const sx of [-0.44, 0.44]) {
     const abGrp = new THREE.Group();
     abGrp.position.set(sx, 1.28, -6.38);
-    const outer = new THREE.Mesh(new THREE.ConeGeometry(0.28, 2.6, 10, 1, true), s.abConeMat);
-    outer.rotation.x = -Math.PI / 2;
-    outer.position.z = -1.3;
-    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.16, 1.5, 8, 1, true), s.abCoreMat);
-    inner.rotation.x = -Math.PI / 2;
-    inner.position.z = -0.75;
-    abGrp.add(outer, inner);
+    const sheath = new THREE.Mesh(sheathGeo, s.abSheathMat);
+    sheath.position.z = -1.5;
+    const core = new THREE.Mesh(coreGeo, s.abCoreMat);
+    core.position.z = -1.0;
+    abGrp.add(sheath, core);
+    const diamonds = [];
+    for (let d = 0; d < 4; d++) {
+      const dm = new THREE.Mesh(diamondGeo, s.abDiamondMat);
+      dm.position.z = -0.38 - d * 0.52;
+      abGrp.add(dm);
+      diamonds.push(dm);
+    }
+    const halo = new THREE.Sprite(s.abHaloMat);
+    halo.scale.set(1.35, 1.35, 1);
+    halo.position.z = -0.3;
+    abGrp.add(halo);
+    abGrp.userData.diamonds = diamonds;
     abGrp.visible = false;
     root.add(abGrp);
     veh.fighterAfterburners.push(abGrp);
   }
+
+  // 5b. High-G Wingtip Vortex Ribbons + Over-Wing Condensation Vapor Sheet
+  veh.fighterVortexMat = s.vortexMat.clone();
+  veh.fighterVaporMat = s.vaporMat.clone();
+  const vortexGeo = new THREE.PlaneGeometry(0.24, 5.2);
+  vortexGeo.rotateX(-Math.PI / 2);
+  for (const sx of [-4.78, 4.78]) {
+    const rib = new THREE.Mesh(vortexGeo, veh.fighterVortexMat);
+    rib.position.set(sx, 1.25, -5.9);
+    rib.castShadow = false;
+    root.add(rib);
+  }
+  const vaporSheet = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 2.4), veh.fighterVaporMat);
+  vaporSheet.rotation.x = -Math.PI / 2;
+  vaporSheet.position.set(0, 1.40, -1.85);
+  vaporSheet.castShadow = false;
+  root.add(vaporSheet);
+
+  // 5c. Wing-Root Muzzle Flash Flares
+  veh.fighterMuzzleFlashes = [];
+  const mfGeo = new THREE.ConeGeometry(0.14, 0.72, 6, 1, true);
+  mfGeo.rotateX(Math.PI / 2);
+  for (const sx of [-0.85, 0.85]) {
+    const mf = new THREE.Mesh(mfGeo, s.muzzleFlashMat);
+    mf.position.set(sx, 1.32, 2.52);
+    mf.visible = false;
+    mf.castShadow = false;
+    root.add(mf);
+    veh.fighterMuzzleFlashes.push(mf);
+  }
+  veh.fighterMuzzleTimer = 0;
 
   // 6. Gold/Iridium Smoked Bubble Canopy + Detailed Cockpit (Headrest, HOTAS, Glare Shield, Twin MFDs, HUD Combiner)
   const canopy = new THREE.Mesh(new THREE.CapsuleGeometry(0.46, 2.08, 8, 16), s.canopyMat);
@@ -550,6 +620,12 @@ export class FighterJetSystem {
     this.explosions = [];
     this.smokeSprites = [];
     this.smokeCursor = 0;
+    this.sparks = [];
+    this.sparkCursor = 0;
+    this.scorchDecals = [];
+    this.scorchCursor = 0;
+    this.cannonRecoil = 0;
+    this.isLowGfx = false;
 
     // Fighter weapons & lock-on state
     this.ammoLoaded = [true, true, true, true, true, true];
@@ -579,9 +655,9 @@ export class FighterJetSystem {
   _initPools() {
     const sh = getFighterShared();
 
-    // 1. Pooled Autocannon Tracer Bolts (60 InstancedMesh)
-    const bulletGeo = new THREE.BoxGeometry(0.14, 0.14, 3.2);
-    const bulletMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
+    // 1. Pooled Autocannon Tracer Streaks (60 InstancedMesh)
+    const bulletGeo = new THREE.BoxGeometry(0.11, 0.11, 4.6);
+    const bulletMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3, transparent: true, opacity: 0.96, blending: THREE.AdditiveBlending, depthWrite: false });
     this.bulletInst = new THREE.InstancedMesh(bulletGeo, bulletMat, 60);
     this.bulletInst.frustumCulled = false;
     this.bulletInst.castShadow = false;
@@ -593,50 +669,80 @@ export class FighterJetSystem {
     }
     this.bulletInst.instanceMatrix.needsUpdate = true;
 
-    // 2. Pooled Missiles (12 meshes)
+    // 2. Pooled Missiles (12 meshes with drop-launch rocket flare)
     const mGeo = new THREE.CylinderGeometry(0.08, 0.08, 2.1, 8);
     mGeo.rotateX(Math.PI / 2);
-    const mFlameMat = new THREE.MeshBasicMaterial({ color: 0xf97316, blending: THREE.AdditiveBlending, depthWrite: false });
+    const mFlameMat = new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false });
     for (let i = 0; i < 12; i++) {
       const grp = new THREE.Group();
       const body = new THREE.Mesh(mGeo, sh.missileMat);
-      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.9, 6), mFlameMat);
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.16, 1.15, 6), mFlameMat);
       flame.rotation.x = -Math.PI / 2;
-      flame.position.z = -1.35;
+      flame.position.z = -1.42;
       grp.add(body, flame);
       grp.visible = false;
       this.scene.add(grp);
       this.missiles.push({
         active: false,
         mesh: grp,
+        flame,
         pos: grp.position,
         vel: new THREE.Vector3(),
         target: null,
+        lastTgtPos: new THREE.Vector3(),
         life: 0,
+        igniteTimer: 0,
         smokeTimer: 0,
       });
     }
 
-    // 3. Pooled Billowing White Smoke Sprites (140 sprites)
+    // 3. Pooled Billowing Smoke Sprites (140 sprites — white missile trail & dark charcoal explosion smoke)
     const smokeMatBase = new THREE.SpriteMaterial({ map: sh.smokeTex, transparent: true, opacity: 0.55, depthWrite: false });
     for (let i = 0; i < 140; i++) {
       const sp = new THREE.Sprite(smokeMatBase.clone());
       sp.visible = false;
       this.scene.add(sp);
-      this.smokeSprites.push({ sp, life: 0, maxLife: 1.4, vel: new THREE.Vector3() });
+      this.smokeSprites.push({ sp, life: 0, maxLife: 1.4, vel: new THREE.Vector3(), baseOp: 0.55 });
     }
 
-    // 4. Pooled Explosions (12 rings + fireballs, ZERO shadow lights)
+    // 4. Pooled Multi-Stage Explosions (12 flash cores + fireballs + shockwave rings, ZERO shadow lights)
     const expGeo = new THREE.SphereGeometry(1, 12, 10);
-    const ringGeo = new THREE.RingGeometry(0.7, 1.0, 18);
+    const ringGeo = new THREE.RingGeometry(0.7, 1.0, 20);
     for (let i = 0; i < 12; i++) {
+      const flash = new THREE.Mesh(expGeo, new THREE.MeshBasicMaterial({ color: 0xfef9c3, transparent: true, opacity: 0.98, blending: THREE.AdditiveBlending, depthWrite: false }));
       const fire = new THREE.Mesh(expGeo, new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
       const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
       ring.rotation.x = -Math.PI / 2;
+      flash.visible = false;
       fire.visible = false;
       ring.visible = false;
-      this.scene.add(fire, ring);
-      this.explosions.push({ active: false, fire, ring, t: 0, maxT: 0.85, scale: 1.0 });
+      this.scene.add(flash, fire, ring);
+      this.explosions.push({ active: false, flash, fire, ring, t: 0, maxT: 0.9, scale: 1.0 });
+    }
+
+    // 5. Pooled Metallic Hit & Debris Sparks (48 InstancedMesh)
+    const sparkGeo = new THREE.BoxGeometry(0.10, 0.10, 0.85);
+    const sparkMat = new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
+    this.sparkInst = new THREE.InstancedMesh(sparkGeo, sparkMat, 48);
+    this.sparkInst.frustumCulled = false;
+    this.sparkInst.castShadow = false;
+    this.scene.add(this.sparkInst);
+    for (let i = 0; i < 48; i++) {
+      this.sparks.push({ active: false, pos: new THREE.Vector3(), vel: new THREE.Vector3(), life: 0 });
+      this._mtx.makeScale(0, 0, 0);
+      this.sparkInst.setMatrixAt(i, this._mtx);
+    }
+    this.sparkInst.instanceMatrix.needsUpdate = true;
+
+    // 6. Pooled Expiring Ground Scorch Decals (10 planes with polygonOffset)
+    const scorchGeo = new THREE.PlaneGeometry(1, 1);
+    const scorchMatBase = new THREE.MeshBasicMaterial({ map: sh.scorchTex, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+    for (let i = 0; i < 10; i++) {
+      const m = new THREE.Mesh(scorchGeo, scorchMatBase.clone());
+      m.rotation.x = -Math.PI / 2;
+      m.visible = false;
+      this.scene.add(m);
+      this.scorchDecals.push({ mesh: m, life: 0, maxLife: 12.0 });
     }
   }
 
@@ -677,16 +783,43 @@ export class FighterJetSystem {
     }
   }
 
-  _emitSmoke(pos, scale = 1.6, maxLife = 1.3) {
+  _emitSmoke(pos, scale = 1.6, maxLife = 1.3, colorHex = 0xf1f5f9, baseOp = 0.56) {
     const s = this.smokeSprites[this.smokeCursor];
     this.smokeCursor = (this.smokeCursor + 1) % this.smokeSprites.length;
     s.sp.position.copy(pos);
     s.sp.scale.set(scale, scale, 1);
-    s.sp.material.opacity = 0.58;
+    s.sp.material.color.setHex(colorHex);
+    s.sp.material.opacity = baseOp;
+    s.baseOp = baseOp;
     s.sp.visible = true;
     s.life = maxLife;
     s.maxLife = maxLife;
-    s.vel.set((Math.random() - 0.5) * 1.2, 0.8 + Math.random() * 0.8, (Math.random() - 0.5) * 1.2);
+    s.vel.set((Math.random() - 0.5) * 1.4, 1.0 + Math.random() * 1.1, (Math.random() - 0.5) * 1.4);
+  }
+
+  _emitSparks(pos, count = 6, speed = 28) {
+    const n = this.isLowGfx ? Math.max(2, Math.floor(count * 0.5)) : count;
+    for (let k = 0; k < n; k++) {
+      const spk = this.sparks[this.sparkCursor];
+      this.sparkCursor = (this.sparkCursor + 1) % this.sparks.length;
+      spk.active = true;
+      spk.life = 0.35 + Math.random() * 0.35;
+      spk.pos.copy(pos);
+      spk.vel.set((Math.random() - 0.5) * speed, Math.random() * speed * 0.75 + 4, (Math.random() - 0.5) * speed);
+    }
+  }
+
+  _spawnScorch(pos, size = 7.5) {
+    const sc = this.scorchDecals[this.scorchCursor];
+    this.scorchCursor = (this.scorchCursor + 1) % this.scorchDecals.length;
+    const groundY = Math.max(0, this.map?.getSurfaceHeight?.(pos.x, pos.z, pos.y) ?? 0);
+    if (pos.y - groundY > 4.5) return;
+    sc.mesh.position.set(pos.x, groundY + 0.055, pos.z);
+    sc.mesh.scale.set(size, size, 1);
+    sc.mesh.material.opacity = 0.85;
+    sc.mesh.visible = true;
+    sc.life = 12.0;
+    sc.maxLife = 12.0;
   }
 
   _spawnExplosion(pos, scale = 8.5, playerPos = null) {
@@ -694,16 +827,21 @@ export class FighterJetSystem {
       if (!e.active) {
         e.active = true;
         e.t = 0;
-        e.maxT = 0.85;
+        e.maxT = 0.9;
         e.scale = scale;
+        e.flash.position.copy(pos);
         e.fire.position.copy(pos);
         e.ring.position.copy(pos);
+        e.flash.visible = true;
         e.fire.visible = true;
         e.ring.visible = true;
-        for (let k = 0; k < 5; k++) {
+        const smokeCnt = this.isLowGfx ? 3 : 7;
+        for (let k = 0; k < smokeCnt; k++) {
           this._v1.copy(pos).addScaledVector(this._v2.set(Math.random() - 0.5, Math.random() * 0.6, Math.random() - 0.5), scale * 0.35);
-          this._emitSmoke(this._v1, scale * 0.75, 1.8);
+          this._emitSmoke(this._v1, scale * 0.85, 2.2, 0x27272a, 0.72); // Dark charcoal smoke
         }
+        this._emitSparks(pos, 10, 42);
+        this._spawnScorch(pos, scale * 1.15);
         if (this.sound && playerPos) {
           this.sound.playExplosion?.(pos.distanceTo(playerPos));
         }
@@ -715,6 +853,8 @@ export class FighterJetSystem {
   fireCannon(veh) {
     if (!veh || veh.type !== 'fighter' || this.cannonCooldown > 0) return false;
     this.cannonCooldown = 0.085;
+    this.cannonRecoil = Math.min(0.22, this.cannonRecoil + 0.08);
+    veh.fighterMuzzleTimer = 0.045;
     veh.group.updateMatrixWorld(true);
     this._fwd.set(0, 0, 1).transformDirection(veh.group.matrixWorld).normalize();
     const side = (Math.random() > 0.5 ? 1 : -1) * 0.85;
@@ -723,10 +863,10 @@ export class FighterJetSystem {
         b.active = true;
         b.life = 1.6;
         b.pos.set(side, 1.32, 2.5).applyMatrix4(veh.group.matrixWorld);
-        b.vel.copy(this._fwd).multiplyScalar(220 + Math.abs(veh.speed || 0));
-        b.vel.x += (Math.random() - 0.5) * 3.5;
-        b.vel.y += (Math.random() - 0.5) * 3.5;
-        b.vel.z += (Math.random() - 0.5) * 3.5;
+        b.vel.copy(this._fwd).multiplyScalar(235 + Math.abs(veh.speed || 0));
+        b.vel.x += (Math.random() - 0.5) * 2.8;
+        b.vel.y += (Math.random() - 0.5) * 2.8;
+        b.vel.z += (Math.random() - 0.5) * 2.8;
         this.sound?.playFighterCannon?.();
         return true;
       }
@@ -752,15 +892,19 @@ export class FighterJetSystem {
     for (const m of this.missiles) {
       if (!m.active) {
         m.active = true;
-        m.life = 5.5;
+        m.life = 5.8;
+        m.igniteTimer = 0.15; // 0.12-0.18s drop-launch ignition delay
         m.smokeTimer = 0;
         m.target = this.lockState === 'LOCKED' ? this.lockTarget : null;
+        if (m.target) m.lastTgtPos.copy(m.target.pos);
         if (veh.fighterMissiles?.[slot]) {
           veh.fighterMissiles[slot].getWorldPosition(m.pos);
         } else {
           m.pos.set(0, 1.0, 1.0).applyMatrix4(veh.group.matrixWorld);
         }
-        m.vel.copy(this._fwd).multiplyScalar(Math.max(115, Math.abs(veh.speed || 0) + 65));
+        m.vel.copy(this._fwd).multiplyScalar(Math.max(55, Math.abs(veh.speed || 0)));
+        m.vel.y -= 4.5; // Initial drop separation
+        m.flame.visible = false;
         m.mesh.visible = true;
         m.mesh.lookAt(this._v1.copy(m.pos).add(m.vel));
         this.sound?.playMissileLaunch?.();
@@ -781,8 +925,17 @@ export class FighterJetSystem {
     }
   }
 
-  update(dt, activeVeh, camera, playerPos) {
+  update(dt, activeVeh, camera, playerPos, isLowGfx = false) {
     dt = Math.min(Math.max(0, dt || 0), 0.05);
+    this.isLowGfx = Boolean(isLowGfx);
+    if (this.cannonRecoil > 0) this.cannonRecoil = Math.max(0, this.cannonRecoil - dt * 1.4);
+    if (activeVeh?.fighterMuzzleFlashes) {
+      if (activeVeh.fighterMuzzleTimer > 0) activeVeh.fighterMuzzleTimer = Math.max(0, activeVeh.fighterMuzzleTimer - dt);
+      const mfVis = activeVeh.fighterMuzzleTimer > 0;
+      for (let i = 0; i < activeVeh.fighterMuzzleFlashes.length; i++) {
+        activeVeh.fighterMuzzleFlashes[i].visible = mfVis;
+      }
+    }
     const groundTargets = this.map?._airbaseTargets || [];
 
     // 1. Update Drones & Respawns
@@ -889,6 +1042,7 @@ export class FighterJetSystem {
       if (!hit) {
         for (const t of this.drones) {
           if (t.alive && b.pos.distanceToSquared(t.pos) <= (t.radius + 1.4) * (t.radius + 1.4)) {
+            this._emitSparks(b.pos, 4, 24);
             this._damageTarget(t, 22, playerPos);
             hit = true;
             break;
@@ -898,6 +1052,7 @@ export class FighterJetSystem {
       if (!hit) {
         for (const gt of groundTargets) {
           if (gt.alive && b.pos.distanceToSquared(gt.pos) <= (gt.radius + 1.2) * (gt.radius + 1.2)) {
+            this._emitSparks(b.pos, 4, 24);
             this._damageTarget(gt, 25, playerPos);
             hit = true;
             break;
@@ -916,23 +1071,41 @@ export class FighterJetSystem {
     }
     if (bulletDirty) this.bulletInst.instanceMatrix.needsUpdate = true;
 
-    // 4. Update Missiles
+    // 4. Update Missiles (0.15s drop-launch ignition delay + Damped PN homing + billowing white trail)
     for (const m of this.missiles) {
       if (!m.active) continue;
       m.life -= dt;
-      if (m.target && m.target.alive) {
-        this._v1.subVectors(m.target.pos, m.pos).normalize();
+      if (m.igniteTimer > 0) {
+        m.igniteTimer -= dt;
+        m.vel.y -= 9.8 * dt;
+        if (m.igniteTimer <= 0) {
+          m.flame.visible = true;
+          this._emitSmoke(m.pos, 2.4, 1.4, 0xf8fafc, 0.65);
+        }
+      } else {
+        m.flame.visible = true;
+        m.flame.scale.setScalar(0.92 + Math.random() * 0.2);
         const spd = m.vel.length();
-        this._v2.copy(m.vel).normalize().lerp(this._v1, 1 - Math.exp(-5.5 * dt)).normalize();
-        m.vel.copy(this._v2).multiplyScalar(Math.min(240, spd + 45 * dt));
+        const nextSpd = Math.min(245, spd + 110 * dt);
+        if (m.target && m.target.alive) {
+          // Damped Proportional Navigation (PN) lead prediction
+          this._v3.subVectors(m.target.pos, m.lastTgtPos).divideScalar(Math.max(0.005, dt));
+          m.lastTgtPos.copy(m.target.pos);
+          const tti = Math.min(1.6, m.pos.distanceTo(m.target.pos) / Math.max(40, nextSpd));
+          this._v1.copy(m.target.pos).addScaledVector(this._v3, tti * 0.65).sub(m.pos).normalize();
+          this._v2.copy(m.vel).normalize().lerp(this._v1, 1 - Math.exp(-6.2 * dt)).normalize();
+          m.vel.copy(this._v2).multiplyScalar(nextSpd);
+        } else {
+          m.vel.normalize().multiplyScalar(nextSpd);
+        }
+        m.smokeTimer -= dt;
+        if (m.smokeTimer <= 0) {
+          m.smokeTimer = this.isLowGfx ? 0.052 : 0.026;
+          this._emitSmoke(m.pos, 2.35, 1.45, 0xf1f5f9, 0.56);
+        }
       }
       m.pos.addScaledVector(m.vel, dt);
       m.mesh.lookAt(this._v1.copy(m.pos).add(m.vel));
-      m.smokeTimer -= dt;
-      if (m.smokeTimer <= 0) {
-        m.smokeTimer = 0.032;
-        this._emitSmoke(m.pos, 2.2, 1.35);
-      }
       const floorH = Math.max(0, this.map?.getMountainHeight?.(m.pos.x, m.pos.z) ?? 0);
       let explode = m.life <= 0 || m.pos.y <= floorH;
       for (const t of [...this.drones, ...groundTargets]) {
@@ -949,14 +1122,14 @@ export class FighterJetSystem {
       }
     }
 
-    // 5. Update Smoke & Explosions
+    // 5. Update Smoke, Multi-Stage Explosions, Sparks & Scorch Decals
     for (const s of this.smokeSprites) {
       if (s.life <= 0) continue;
       s.life -= dt;
       if (s.life <= 0) { s.sp.visible = false; continue; }
       s.sp.position.addScaledVector(s.vel, dt);
       s.sp.scale.multiplyScalar(1 + dt * 1.1);
-      s.sp.material.opacity = 0.55 * (s.life / s.maxLife);
+      s.sp.material.opacity = s.baseOp * (s.life / s.maxLife);
     }
     for (const e of this.explosions) {
       if (!e.active) continue;
@@ -964,15 +1137,49 @@ export class FighterJetSystem {
       const u = e.t / e.maxT;
       if (u >= 1) {
         e.active = false;
+        e.flash.visible = false;
         e.fire.visible = false;
         e.ring.visible = false;
         continue;
       }
-      const fs = e.scale * (0.4 + Math.sin(u * Math.PI) * 0.9);
+      if (u < 0.14) {
+        e.flash.visible = true;
+        e.flash.scale.setScalar(e.scale * (0.6 + (u / 0.14) * 0.7));
+        e.flash.material.opacity = 1 - u / 0.14;
+      } else {
+        e.flash.visible = false;
+      }
+      const fs = e.scale * (0.4 + Math.sin(u * Math.PI) * 0.92);
       e.fire.scale.setScalar(fs);
-      e.fire.material.opacity = (1 - u) * 0.9;
-      e.ring.scale.setScalar(e.scale * (0.5 + u * 2.2));
-      e.ring.material.opacity = (1 - u) * 0.85;
+      e.fire.material.opacity = (1 - u) * 0.88;
+      e.ring.scale.setScalar(e.scale * (0.5 + u * 2.4));
+      e.ring.material.opacity = (1 - u) * 0.82;
+    }
+    let sparkDirty = false;
+    for (let i = 0; i < this.sparks.length; i++) {
+      const spk = this.sparks[i];
+      if (!spk.active) continue;
+      sparkDirty = true;
+      spk.life -= dt;
+      if (spk.life <= 0) {
+        spk.active = false;
+        this._mtx.makeScale(0, 0, 0);
+      } else {
+        spk.vel.y -= 28 * dt;
+        spk.pos.addScaledVector(spk.vel, dt);
+        this._v1.copy(spk.pos).add(spk.vel);
+        this._mtx.lookAt(spk.pos, this._v1, this._v2.set(0, 1, 0));
+        this._mtx.setPosition(spk.pos);
+      }
+      this.sparkInst.setMatrixAt(i, this._mtx);
+    }
+    if (sparkDirty) this.sparkInst.instanceMatrix.needsUpdate = true;
+
+    for (const sc of this.scorchDecals) {
+      if (sc.life <= 0) continue;
+      sc.life -= dt;
+      if (sc.life <= 0) { sc.mesh.visible = false; continue; }
+      if (sc.life < 3.0) sc.mesh.material.opacity = 0.85 * (sc.life / 3.0);
     }
   }
 }

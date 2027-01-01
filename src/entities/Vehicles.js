@@ -4735,9 +4735,19 @@ export class Vehicle {
       if (this.fighterAfterburners && this.fighterAfterburners.length) {
         const abOn = occupied && (throttle > 0 || input.shiftBoost || this.speed > 26);
         const abScale = input.shiftBoost ? 1.55 : THREE.MathUtils.clamp(0.45 + this.speed / 95, 0.45, 1.1);
+        const tPulse = performance.now() * 0.025;
         for (const ab of this.fighterAfterburners) {
           ab.visible = abOn;
-          if (abOn) ab.scale.set(1, 1, abScale * (0.92 + Math.random() * 0.16));
+          if (abOn) {
+            ab.scale.set(1, 1, abScale * (0.92 + Math.random() * 0.16));
+            const dm = ab.userData.diamonds;
+            if (dm) {
+              for (let di = 0; di < dm.length; di++) {
+                const s = 0.78 + 0.32 * Math.sin(tPulse - di * 1.3);
+                dm[di].scale.setScalar(s);
+              }
+            }
+          }
         }
       }
       if (this.jetStrobes && this.jetStrobes.length) {
@@ -4807,6 +4817,13 @@ export class Vehicle {
         this.group.rotation.x = THREE.MathUtils.lerp(this.group.rotation.x, 0, levelDamp);
       }
 
+      if (isFighter && this.fighterVortexMat && this.fighterVaporMat) {
+        const highG = isControlled && this.group.position.y > groundH + 2.5 && this.speed > 42 && Math.abs(steer) > 0.32;
+        const vTarget = highG ? THREE.MathUtils.clamp(Math.abs(steer) * (this.speed / 110), 0.15, 0.65) : 0;
+        const vLerp = 1 - Math.exp(-6 * dt);
+        this.fighterVortexMat.opacity = THREE.MathUtils.lerp(this.fighterVortexMat.opacity, vTarget, vLerp);
+        this.fighterVaporMat.opacity = THREE.MathUtils.lerp(this.fighterVaporMat.opacity, vTarget * 0.72, vLerp);
+      }
       if (this.fighterGearGrp) {
         const gTarget = this.group.position.y > groundH + 3.0 ? 0 : 1;
         this.fighterGearDeploy = THREE.MathUtils.lerp(this.fighterGearDeploy, gTarget, 1 - Math.exp(-3.5 * dt));
