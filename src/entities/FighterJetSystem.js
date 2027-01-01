@@ -681,6 +681,7 @@ export class FighterJetSystem {
     this.scorchDecals = [];
     this.scorchCursor = 0;
     this.cannonRecoil = 0;
+    this.missileKick = 0;
     this.blastShake = 0;
     this.isLowGfx = false;
 
@@ -725,23 +726,28 @@ export class FighterJetSystem {
     }
     this.bulletInst.instanceMatrix.needsUpdate = true;
 
-    // 2. Pooled Missiles (12 meshes with drop-launch rocket flare)
+    // 2. Pooled Missiles (12 meshes with drop-launch ignition flash + exhaust glow dot)
     const mGeo = new THREE.CylinderGeometry(0.08, 0.08, 2.1, 8);
     mGeo.rotateX(Math.PI / 2);
-    const mFlameMat = new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false });
+    const mFlameMat = new THREE.MeshBasicMaterial({ color: 0xffedd5, transparent: true, opacity: 0.96, blending: THREE.AdditiveBlending, depthWrite: false });
+    const mGlowMat = new THREE.SpriteMaterial({ map: sh.smokeTex, color: 0xf97316, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
     for (let i = 0; i < 12; i++) {
       const grp = new THREE.Group();
       const body = new THREE.Mesh(mGeo, sh.missileMat);
-      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.16, 1.15, 6), mFlameMat);
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.20, 1.45, 6), mFlameMat);
       flame.rotation.x = -Math.PI / 2;
-      flame.position.z = -1.42;
-      grp.add(body, flame);
+      flame.position.z = -1.55;
+      const glow = new THREE.Sprite(mGlowMat);
+      glow.scale.set(1.35, 1.35, 1);
+      glow.position.z = -1.15;
+      grp.add(body, flame, glow);
       grp.visible = false;
       this.scene.add(grp);
       this.missiles.push({
         active: false,
         mesh: grp,
         flame,
+        glow,
         pos: grp.position,
         vel: new THREE.Vector3(),
         target: null,
@@ -925,9 +931,10 @@ export class FighterJetSystem {
         } else {
           m.pos.set(0, 1.0, 1.0).applyMatrix4(veh.group.matrixWorld);
         }
-        m.vel.copy(this._fwd).multiplyScalar(Math.max(55, Math.abs(veh.speed || 0)));
-        m.vel.y -= 4.5; // Initial drop separation
+        m.vel.copy(this._fwd).multiplyScalar(Math.max(45, Math.abs(veh.speed || 0)));
+        m.vel.y -= 5.8; // Stage 1: Clean straight-down drop separation off wing pylon
         m.flame.visible = false;
+        m.glow.visible = false;
         m.mesh.visible = true;
         m.mesh.lookAt(this._v1.copy(m.pos).add(m.vel));
         this.sound?.playMissileLaunch?.();
@@ -952,6 +959,7 @@ export class FighterJetSystem {
     dt = Math.min(Math.max(0, dt || 0), 0.05);
     this.isLowGfx = Boolean(isLowGfx);
     if (this.cannonRecoil > 0) this.cannonRecoil = Math.max(0, this.cannonRecoil - dt * 1.4);
+    if (this.missileKick > 0) this.missileKick = Math.max(0, this.missileKick - dt * 1.6);
     if (this.blastShake > 0) this.blastShake = Math.max(0, this.blastShake - dt * 1.8);
     if (activeVeh?.fighterMuzzleFlashes) {
       if (activeVeh.fighterMuzzleTimer > 0) activeVeh.fighterMuzzleTimer = Math.max(0, activeVeh.fighterMuzzleTimer - dt);
@@ -1103,14 +1111,19 @@ export class FighterJetSystem {
         m.igniteTimer -= dt;
         m.vel.y -= 9.8 * dt;
         if (m.igniteTimer <= 0) {
+          // Stage 2: Motor ignition burst + wing/camera kick
           m.flame.visible = true;
-          this._emitSmoke(m.pos, 2.4, 1.4, 0xf8fafc, 0.65);
+          m.glow.visible = true;
+          m.flame.scale.setScalar(1.65);
+          this.missileKick = Math.max(this.missileKick, 0.24);
+          this._emitSmoke(m.pos, 3.2, 2.0, 0xf8fafc, 0.75);
         }
       } else {
         m.flame.visible = true;
-        m.flame.scale.setScalar(0.92 + Math.random() * 0.2);
+        m.glow.visible = true;
+        m.flame.scale.setScalar(0.95 + Math.random() * 0.25);
         const spd = m.vel.length();
-        const nextSpd = Math.min(245, spd + 110 * dt);
+        const nextSpd = Math.min(255, spd + 145 * dt);
         if (m.target && m.target.alive) {
           // Damped Proportional Navigation (PN) lead prediction
           this._v3.subVectors(m.target.pos, m.lastTgtPos).divideScalar(Math.max(0.005, dt));
@@ -1124,8 +1137,8 @@ export class FighterJetSystem {
         }
         m.smokeTimer -= dt;
         if (m.smokeTimer <= 0) {
-          m.smokeTimer = this.isLowGfx ? 0.052 : 0.026;
-          this._emitSmoke(m.pos, 2.35, 1.45, 0xf1f5f9, 0.56);
+          m.smokeTimer = this.isLowGfx ? 0.045 : 0.022;
+          this._emitSmoke(m.pos, 2.85, 2.15, 0xf8fafc, 0.64);
         }
       }
       m.pos.addScaledVector(m.vel, dt);

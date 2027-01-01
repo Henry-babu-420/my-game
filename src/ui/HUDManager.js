@@ -2194,6 +2194,24 @@ export class HUDManager {
         pipWrap.innerHTML = fighterSys.ammoLoaded.map((a) => `<span class="fh-pip${a ? '' : ' empty'}"></span>`).join('');
       }
     }
+    const gunBtn = document.getElementById('fh-btn-gun');
+    if (gunBtn) {
+      const isFiring = fighterSys.cannonCooldown > 0.01;
+      gunBtn.textContent = isFiring ? 'GUN · FIRING' : 'GUN · READY';
+      gunBtn.classList.toggle('firing', isFiring);
+    }
+    const mslCnt = document.getElementById('fh-msl-cnt');
+    const mslReload = document.getElementById('fh-msl-reload-fill');
+    if (mslCnt || mslReload) {
+      let ready = 0;
+      let minCd = 99;
+      for (let i = 0; i < 6; i++) {
+        if (fighterSys.ammoLoaded[i]) ready++;
+        else if (fighterSys.ammoCooldown[i] < minCd) minCd = fighterSys.ammoCooldown[i];
+      }
+      if (mslCnt) mslCnt.textContent = `${ready}/6`;
+      if (mslReload) mslReload.style.width = `${ready === 6 ? 100 : Math.round((1 - minCd / 9.0) * 100)}%`;
+    }
     if (lockBox) {
       const showLock = fighterSys.screenLockPos.visible && fighterSys.lockState !== 'NONE';
       lockBox.classList.toggle('hidden', !showLock);

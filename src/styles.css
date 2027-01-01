@@ -2764,7 +2764,56 @@ input[type="text"], input[type="password"] {
 .fh-missiles {
   display: flex;
   gap: 5px;
+  margin-top: 6px;
+}
+.fh-wpn-row {
+  display: flex;
+  gap: 6px;
   margin-top: 8px;
+}
+.fh-wpn-btn {
+  flex: 1;
+  pointer-events: auto;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(74, 222, 128, 0.55);
+  color: #4ade80;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 4px 6px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.fh-wpn-btn.firing {
+  background: rgba(245, 158, 11, 0.28);
+  border-color: #f59e0b;
+  color: #fde047;
+}
+.fh-msl-reload {
+  height: 4px;
+  margin-top: 5px;
+  background: rgba(74, 222, 128, 0.14);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.fh-msl-reload-fill {
+  height: 100%;
+  width: 100%;
+  background: #38bdf8;
+  transition: width 0.08s linear;
+}
+.fh-hint-pill {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(4, 16, 10, 0.72);
+  border: 1px solid rgba(74, 222, 128, 0.4);
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 11px;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
 }
 .fh-pip {
   width: 26px;

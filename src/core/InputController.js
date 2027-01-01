@@ -230,7 +230,7 @@ export class InputController {
       brake: spaceHeld,
       sprint: shiftHeld,
       shiftBoost: shiftHeld,
-      fireCannon: Boolean(spaceHeld || this.mouseFire.left),
+      fireCannon: Boolean(spaceHeld || (this.mouseFire.left && this._mouseDragDist < 8)),
       boost: eHeld,
       crouch: cOrCtrl,
       up: Boolean(spaceHeld || shiftHeld || eHeld),

@@ -1912,6 +1912,10 @@ class ChandilGame {
     const lobbyGfxBtn = document.getElementById('btn-lobby-gfx');
     if (gfxBtn) gfxBtn.onclick = cycleGfx;
     if (lobbyGfxBtn) lobbyGfxBtn.onclick = cycleGfx;
+    const fhGunBtn = document.getElementById('fh-btn-gun');
+    const fhMslBtn = document.getElementById('fh-btn-msl');
+    if (fhGunBtn) fhGunBtn.onclick = () => { if (this.player.vehicle?.type === 'fighter') this.fighterSys?.fireCannon?.(this.player.vehicle); };
+    if (fhMslBtn) fhMslBtn.onclick = () => { if (this.player.vehicle?.type === 'fighter') this.fighterSys?.fireMissile?.(this.player.vehicle); };
     this.hud?.setGfxPresetLabel?.(this.lighting.graphicsPreset || 'med');
     this.hud.setAmusementRideCallbacks?.({
       onCam: (m) => this.setAmusementCamMode(m),
@@ -4066,7 +4070,7 @@ class ChandilGame {
     }
     const abShake = fVeh && (this.keys?.ShiftLeft || this.keys?.ShiftRight) && Math.abs(fVeh.speed || 0) > 30 ? 0.035 : 0;
     const gShake = fVeh?.audioFlags?.highG ? 0.025 : 0;
-    const totalFighterShake = (this.fighterSys?.cannonRecoil || 0) + (this.fighterSys?.blastShake || 0) + abShake + gShake;
+    const totalFighterShake = (this.fighterSys?.cannonRecoil || 0) + (this.fighterSys?.missileKick || 0) + (this.fighterSys?.blastShake || 0) + abShake + gShake;
     if (totalFighterShake > 0.002) {
       this.camera.position.x += (Math.random() - 0.5) * totalFighterShake;
       this.camera.position.y += (Math.random() - 0.5) * totalFighterShake;
