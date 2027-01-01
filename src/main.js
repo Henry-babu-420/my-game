@@ -3957,8 +3957,15 @@ class ChandilGame {
       const camSmooth = 1 - Math.exp(-smoothRate * dt);
       this.camera.position.lerp(this._camTarget, camSmooth);
     }
+    const inFighterCockpit = vehType === 'fighter' && Boolean(this.airCockpitCam);
     if (this.player?.group) {
-      this.player.group.visible = !(vehType === 'fighter' && this.airCockpitCam);
+      this.player.group.visible = !inFighterCockpit;
+    }
+    if (this.player?.vehicle?.fighterCanopy) {
+      this.player.vehicle.fighterCanopy.visible = !inFighterCockpit;
+    }
+    if (this.player?.vehicle?.fighterCanopyBow) {
+      this.player.vehicle.fighterCanopyBow.visible = !inFighterCockpit;
     }
     if (vehType !== 'fighter') {
       this._fighterChasePos = null;

@@ -556,6 +556,8 @@ export function buildFighterJetVisual(veh, idx = 0) {
   canopyBow.position.set(0, 1.66, 2.25);
   canopyBow.rotation.x = -0.22;
   canopyBow.castShadow = false;
+  veh.fighterCanopy = canopy;
+  veh.fighterCanopyBow = canopyBow;
 
   const seatBack = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.88, 0.14), s.darkMat);
   seatBack.position.set(0, 1.56, 1.02);
